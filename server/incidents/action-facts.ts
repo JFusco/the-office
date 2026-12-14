@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Incident, IncidentSubjectRecord } from '../../src/contracts/incidents';
 import { workKey, type WorkRef } from '../../src/contracts/work';
 import type { Store } from '../store/store';
 import type { ActionFact } from './action-fact';
 import { spentHours } from './action-hours';
+import { planningAction, type PlanningOwner } from './action-planning';
 import { maintenanceAction } from './action-maintenance';
 import { DISPLAY_PROBE, DISPLAY_PROJECT, displayIncident, isDisplayRecovery, knownDisplay, type DisplayReading } from './display-check';
 import { fingerprint } from './fingerprint';
@@ -34,16 +36,18 @@ function currentContract(incident: Incident, s: IncidentSubjectRecord, { state }
 
 /** Consult only the work-key indexes. Historical claims have no general work-key index.
  * Classifying a retained interruption as history makes no assertion about an ended claim. */
-function stoppedAction(store: Source, s: IncidentSubjectRecord, work: WorkRef): Finding {
+function stoppedAction(store: Source, s: IncidentSubjectRecord, work: WorkRef, owner?: PlanningOwner): Finding {
     const { db, state } = store;
     const record = stoppedRecord(state, work, s.stage);
     if (record?.standing !== 'stopped' || record.episode !== s.episode || record.head !== s.head ||
         record.lastWorker !== s.lastWorker || (record.stage && record.stage !== s.stage) ||
-        record.stop?.kind !== s.stop?.kind || record.stop?.at !== s.stop?.at) return unknown;
+        record.stop?.kind !== s.stop?.kind || record.stop?.at !== s.stop?.at ||
+        work.kind === 'delivery' && !isDeepStrictEqual(record.stop, s.stop)) return unknown;
     const pending = db.prepare("SELECT 1 FROM effects WHERE work_key=? AND status IN ('uncertain','dispatching') LIMIT 1");
     if (record.effects.some(ref => pending.get(workKey(ref)))) return readback;
     const active = db.prepare("SELECT 1 FROM work_claims WHERE work_key=? AND status IN ('running','stopping')");
     if (record.effects.some(ref => active.get(workKey(ref)))) return unknown;
+    if (work.kind === 'delivery') return record.uncertainWrite ? readback : planningAction(store, work.id, owner);
     if (work.kind === 'reconciliation') {
         const matches = state.coordination?.requests?.filter(row => row.id === work.id) ?? [];
         const request = matches[0];
@@ -59,7 +63,7 @@ function stoppedAction(store: Source, s: IncidentSubjectRecord, work: WorkRef): 
     return maintenanceAction(state, s);
 }
 
-function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, now: Date): Finding {
+function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, now: Date, owner?: PlanningOwner): Finding {
     const { project, state } = store;
     if (s.projectId !== project.id || state.project && state.project.id !== project.id || !s.sources.includes(incident.cause.source)) return unknown;
     const { kind, projectId, id } = s;
@@ -80,6 +84,9 @@ function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, no
         if (pending.get(workKey({ projectId, kind: 'issue', id }))) return readback;
         return { basis: 'proposal', harper: true };
     }
+    if (incident.cause.source === 'stopped-work' && kind === 'delivery' && s.stage === 'implement' &&
+        incident.cause.stage === s.stage && incident.cause.author === 'harness' && incident.cause.kind === 'unclassified')
+        return stoppedAction(store, s, { kind, projectId, id }, owner);
     if (incident.cause.source === 'stopped-work' &&
         (kind === 'reconciliation' || kind === 'conversation' || kind === 'maintenance' || kind === 'checkpoint'))
         return stoppedAction(store, s, { kind, projectId, id });
@@ -87,7 +94,7 @@ function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, no
 }
 
 /** Only the binding and a fixed vocabulary leave the service. An unavailable owner never authorizes diagnosis. */
-export function actionFacts(incident: Incident, stores: ActionStores, now = new Date(), display?: DisplayReading | null): ActionFact[] {
+export function actionFacts(incident: Incident, stores: ActionStores, now = new Date(), display?: DisplayReading | null, owner?: PlanningOwner): ActionFact[] {
     const reserved = isDisplayRecovery(incident);
     return incident.subjects.filter(s => s.status === 'open').map(s => {
         const binding = { projectId: s.projectId, revision: incident.revision, ...repairSubject(s) };
@@ -98,7 +105,7 @@ export function actionFacts(incident: Incident, stores: ActionStores, now = new 
                     displayIncident(incident, display.release.commit, display.probe ?? DISPLAY_PROBE);
                 return { ...binding, basis: current ? 'current' as const : 'unknown' as const, harper: false };
             }
-            return { ...binding, ...(store ? finding(incident, s, store, now) : unknown) };
+            return { ...binding, ...(store ? finding(incident, s, store, now, owner) : unknown) };
         } catch { return { ...binding, ...unknown }; }
     });
 }

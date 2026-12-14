@@ -1,3 +1,4 @@
+import { independentPlan } from './planning-reroute';
 import { creditedTechnicalReview } from './technical-review/review-credit';
 import { assertFeatureApproach } from '../../features/delivery-binding';
 import { needsDecision } from '../parking/needs-decision';
@@ -146,6 +147,13 @@ export function assertRecoveredImplementationApproach(job: TicketJob, next: Work
  * its advisory notes pass the findings gate, never to skip the review that judges them. */
 export function recordJobApproach(job: TicketJob, approach: WorkApproach, role: Role, workerFailure = false, advisoryFindings = false, incoming?: StageResult) {
     const next = ApproachSchema.parse(approach), prior = job.approach;
+    const planned = job.steps[0]?.stage === 'plan' && job.repairReason !== 'conflicts';
+    const requesting = advisoryFindings && !job.steps.length && !job.pr && !job.head && !job.featureBinding &&
+        job.stage === 'implement' && incoming?.outcome === 'reroute' && next.plan === 'reviewed';
+    if (planned && job.stage === 'implement' && incoming?.outcome === 'reroute' ||
+        (planned || requesting) && (!independentPlan(next) || prior?.validation === 'browser' && next.validation !== 'browser' ||
+            prior?.checks.some(check => !next.checks.includes(check))))
+        throw new Error('Keep the approved implementation plan, full review and independent checks');
     if (job.improvementId?.startsWith('employee-')) {
         next.review = 'full';
         if (next.validation === 'developer-checks') next.validation = 'independent-checks';

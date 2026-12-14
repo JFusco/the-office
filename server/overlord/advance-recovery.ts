@@ -2,6 +2,7 @@ import type { Store } from '../store/store';
 import { recoverReadOnly } from '../conversations/recover-read-only';
 import { eligibleSourceStop, recoverSourceScan, sourceScanBusy } from '../maintenance/recover-source-scan';
 import { recoverNative } from '../maintenance/recover-native';
+import { planningHold } from './planning-recovery';
 import type { RecoveryCase } from './recovery-cases';
 import { due, finishCases, priorCase, recheckCase, reserveCases, type Outcome } from './recovery-journal';
 
@@ -45,6 +46,7 @@ export async function advanceRecovery(store: Store, release: string, read: () =>
         let result: Outcome;
         try {
             if (!current()) result = { state: 'waiting', reason: 'Ownership or evidence changed. Recheck before admission.' };
+            else if (first.route === 'planningWorker' || first.route === 'planningHarness') result = planningHold(first.route);
             else if (first.route === 'reader') result = handlers.reader(store, first.id, commit);
             else if (first.route === 'source') result = await handlers.source(store, batch.map(item => item.id), current, commit);
             else result = await handlers.native(store, first.id, current, commit);

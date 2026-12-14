@@ -376,7 +376,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             }
             // A move to Backlog can retire a stopped job the Office may act on in any mode.
             const stopped = delivery.observableJobs(), cards = ownedAssignments(stopped);
-            await retireBacklogged(this.store, this.execute, stopped, cards);
+            await retireBacklogged(this.store, this.execute, stopped, cards, delivery.sessionBridge);
             await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory));
             if (attempt) attempt.publication = 'started';
             await withGitHubSource('pr-observation', () => {

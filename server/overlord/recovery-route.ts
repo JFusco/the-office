@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { planningOwner } from '../incidents/action-planning';
 import { DATA, ROOT } from '../office/config';
 import type { ServiceContext } from '../office/http/context';
 import { declaredWithin } from '../office/http/declared-length';
@@ -95,7 +96,7 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
                 if (status.fresh && status.complete && !store.state.paused && !store.state.draining) fresh.add(project);
             }
             if (!fresh.has(id)) return [];
-            const subjects = eligibleSubjects(current, batch.targets, stores, fresh, owners, inspect);
+            const subjects = eligibleSubjects(current, batch.targets, stores, fresh, owners, inspect, planningOwner(stores, offices.sessions));
             if (inspect) return [];
             return recoveryCases(entry.store, offices.projection(entry), subjects);
         };

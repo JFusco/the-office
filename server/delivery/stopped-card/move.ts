@@ -4,6 +4,7 @@ import { projectCards, statusField, type Execute } from '../board/project-graphq
 import { resolveLane } from '../board/move-lane';
 import { readBackLegacyLane } from '../board/legacy-lane-readback';
 import { priorMove, writeBoard } from './board-write';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
@@ -15,7 +16,7 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
         await writeBoard(store, execute, job, card, card.route, returning, async () => { throw new Error('A dispatched board move is read-only'); });
         return true;
     }
-    const allowed = () => returning ? !card.humanMoved && !['blocked', 'interrupted'].includes(job.status) : shouldBlock();
+    const allowed = () => returning ? !protectedPlanning(job) && !card.humanMoved && !['blocked', 'interrupted'].includes(job.status) : shouldBlock();
     if (returning && ['blocked', 'interrupted'].includes(job.status)) throw new Error('The delivery stopped again before its lane return');
     if (!allowed()) return false;
     const config = store.project.githubProject;

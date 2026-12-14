@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { clearPlanningOwner, protectedPlanning } from '../pipeline/planning-reroute';
 import type { DependencyStores } from '../pipeline/dependencies';
 import { assertMayMutate } from '../harness/guards';
 import { ownerCompletionCheckout } from '../recovery/owner-completion/checkout';
@@ -20,9 +21,13 @@ export async function cleanupRetiredCheckouts(delivery: GitHubDelivery, stores: 
     const { store, execute } = delivery;
     for (const job of delivery.observableJobs()) {
         if (job.status !== 'cancelled' || !job.candidateCleanup?.retired || job.candidateCleanup.status !== 'pending') continue;
-        const { branch, worktree, head, candidateBase } = job, tip = head || candidateBase;
+        const { id, key, branch, worktree, head, candidateBase } = job, tip = head || candidateBase;
+        const planning = protectedPlanning(job);
         const guard = () => {
             assertMayMutate(store, delivery.observableJobs(), job, head);
+            if (planning !== protectedPlanning(job) || planning && (job.id !== id || job.key !== key ||
+                !clearPlanningOwner(delivery.sessionBridge?.forProject(store, key), store.project.id, key)))
+                throw Error('Planning checkout cleanup needs clear ownership of the original ticket');
             if (store.state.draining || job.status !== 'cancelled' || !job.candidateCleanup?.retired ||
                 job.head !== head || job.candidateBase !== candidateBase || job.worktree !== worktree || job.branch !== branch ||
                 notOwned(store, job) || job.pr || job.prUrl || job.existingPR || job.adoptedRepairCheckout ||
@@ -37,6 +42,10 @@ export async function cleanupRetiredCheckouts(delivery: GitHubDelivery, stores: 
             if (!tip || !/^[a-f0-9]{40}$/.test(tip)) throw Error('Missing original candidate commit');
             if (existsSync(worktree))
                 await ownerCompletionCheckout(delivery, job, { head: tip, branch, worktree });
+            // Recheck after the remote and checkout reads, then again in the guard at each removal.
+            if (planning) {
+                try { await delivery.sessionBridge?.refresh(); } catch { continue; }
+            }
             guard();
             const removal = await removeCandidate(store, execute, job, guard, tip, true);
             guard();

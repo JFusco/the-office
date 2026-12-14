@@ -6,6 +6,7 @@ import { runStoppedCardRequest } from '../../../../server/delivery/stopped-card/
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { CREATED, cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { planningFixture } from '../support/planning-fixture';
 import { markAwaitingRepair, unmark } from '../../incidents/repair/mark-fixture';
 import { stoppedCardEligible } from '../../../../server/delivery/stopped-card/eligible';
 import type { Store } from '../../../../server/store/store';
@@ -31,6 +32,68 @@ async function run(store: Store, delivery: GitHubDelivery, request: HarnessReque
         request.status = 'completed';
     } finally { store.finishClaim(claim.id, 'completed'); store.save(); }
 }
+
+/** A request admitted before the planning refusal was recognized. */
+async function queuedPlanningCard() {
+    const f = planningFixture();
+    f.proposal.findings[0].advisory = false;
+    await f.step();
+    const { job, delivery } = f, { store } = delivery;
+    expect(job.stop?.planningReroute?.blocking).toBe(1);
+    const refusal = { stop: job.stop, detail: job.detail };
+    job.stop = { kind: 'unclassified', at: job.stop!.at };
+    job.detail = 'Stopped during implementation.';
+    scheduleStoppedCards(store);
+    const request = store.state.coordination!.requests!.at(-1)!;
+    expect(request.head).toBe(job.stoppedCard!.id);
+    return { ...f, store, request, recognize: () => Object.assign(job, refusal) };
+}
+
+test.each(['owned', 'uncertain'])('the claimed handler drops an unsent request for a planning refusal with %s ownership', async status => {
+    const f = await queuedPlanningCard();
+    f.recognize();
+    f.ownership.ownership.status = status;
+    const writes = structuredClone(f.state.mutations);
+    await run(f.store, f.delivery, f.request);
+    scheduleStoppedCards(f.store);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(f.request.status).toBe('completed');
+    expect(f.state.mutations).toEqual(writes);
+});
+
+test.each(['block', 'comment'])('a protected planning stop verifies a lost %s response without sending anything else', async operation => {
+    const f = await queuedPlanningCard();
+    f.state.loseResponse = (_program, args) => operation === 'block' ? args[1] === 'graphql' : args.includes('POST');
+    await expect(run(f.store, f.delivery, f.request)).rejects.toThrow();
+    const id = `harness:${f.job.id}:stopped-card:${f.job.stoppedCard!.id}:${operation}`;
+    expect(f.store.getEffect(id)?.status).toBe('uncertain');
+    f.recognize();
+    f.ownership.ownership.status = 'owned';
+    f.state.loseResponse = () => false;
+    const writes = structuredClone(f.state.mutations);
+    f.request.status = 'blocked';
+    scheduleStoppedCards(f.store);
+    expect(f.request.status).toBe('queued');
+    await run(f.store, f.delivery, f.request);
+    scheduleStoppedCards(f.store);
+    expect(f.store.getEffect(id)?.status).toBe('verified');
+    expect(f.job.stoppedCard?.phase).toBe(operation === 'block' ? 'released' : 'commented');
+    expect(f.request.status).toBe('completed');
+    expect(f.state.mutations).toEqual(writes);
+});
+
+test('a planning handoff does not return an earlier Block move to its old lane', async () => {
+    const f = await queuedPlanningCard();
+    await run(f.store, f.delivery, f.request);
+    const writes = structuredClone(f.state.mutations);
+    f.recognize();
+    f.job.status = 'queued';
+    scheduleStoppedCards(f.store);
+    await run(f.store, f.delivery, f.request);
+    expect(f.job.stoppedCard?.phase).toBe('released');
+    expect(f.state.cards[0].status).toBe('block');
+    expect(f.state.mutations).toEqual(writes);
+});
 
 test('one comment and two moves across a PR recheck; a second stop gets its own episode', async () => {
     const f = stopped();
