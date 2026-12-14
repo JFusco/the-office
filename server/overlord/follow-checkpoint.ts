@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { displayEnabled } from '../incidents/display-installation';
+import { confirmDeliveredDisplay, type Confirmation, type DisplayResult } from './confirm-delivered-display';
 import { displayPolicy, displayScope } from './display-authority';
 import { acquireDeployLock, deployLockPath } from '../release/deploy-lock';
 import { deployPaths } from '../release/deploy-paths';
@@ -45,13 +46,17 @@ export function followStatus(dir: string) {
                 THEN json_extract(body,'$.reviews.preflight.outcome') END proposalReview,
             CASE WHEN json_extract(body,'$.reviews.approve.outcome') IN ('approved','refused','scope','fingerprint','session')
                 THEN json_extract(body,'$.reviews.approve.outcome') END candidateReview,
-            json_extract(body,'$.issue') issue, json_extract(body,'$.pr') pr, json_extract(body,'$.merge') commitId
+            json_extract(body,'$.issue') issue, json_extract(body,'$.pr') pr, json_extract(body,'$.merge') commitId,
+            json_extract(body,'$.independent.commit') independentRelease
             FROM overlord_follow ORDER BY rowid DESC LIMIT 20`).all();
     });
 }
 
 /** Hold the private lock only during local checks or a claimed step. Never through controller backup. */
-export async function withFollowCheckpoint<T>(data: string, selected: boolean, run: (session: Session) => Promise<T>) {
+export function withFollowCheckpoint<T>(data: string, selected: boolean, run: (session: Session) => Promise<T>): Promise<T | undefined>;
+export function withFollowCheckpoint<T>(data: string, selected: boolean, run: (session: Session) => Promise<T>,
+    check: Confirmation | undefined): Promise<T | DisplayResult | undefined>;
+export async function withFollowCheckpoint<T>(data: string, selected: boolean, run: (session: Session) => Promise<T>, check?: Confirmation) {
     const dir = join(data, 'overlord');
     if (!stat(dir)?.isDirectory() || !stat(join(dir, 'repair-policy.json')) || closed(data, dir)) return;
     const lock = acquireDeployLock(dir, 'follow');
@@ -80,6 +85,10 @@ export async function withFollowCheckpoint<T>(data: string, selected: boolean, r
         else {
             // Reconstruct the original scope even after merge, during controller handoff and on restart.
             const bound = displayPolicy(policy.policy, row);
+            if (check && (policy.policy.mode === 'diagnose' || bound && scope.probe && policy.hash === row.policy)) {
+                const result = await confirmDeliveredDisplay(data, row, { dir, current, store: live, journal, ...policy }, check);
+                if (result) return result;
+            }
             if (!bound || scope.probe && policy.hash !== row.policy) return;
             if (scope.probe && row.merge) {
                 const { key, source, issue, pr, candidate, review, verified } = row;

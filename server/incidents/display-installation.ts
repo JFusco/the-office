@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReleaseIdentity } from '../office/release-identity';
+import { installedPins } from './display-release';
 import { deployPaths } from '../release/deploy-paths';
 import { readBoundedBytesNoFollowSync } from '../store/owned-artifact';
 import { displaySpec, DISPLAY_INPUT, DISPLAY_PROBE, knownDisplay, type DisplayReading } from './display-check';
@@ -57,7 +58,7 @@ export type { DisplayReading };
 
 /** Only run the selector imported with this process, against its startup manifest. */
 export function readDisplay(data: string, loaded: Loaded, identity: () => ReleaseIdentity,
-    renderSummary?: (input: typeof DISPLAY_INPUT) => string): DisplayReading | null {
+    renderSummary?: (input: typeof DISPLAY_INPUT) => string, root?: string): DisplayReading | null {
     const spec = displaySpec(selectedDisplay(data));
     if (!spec) return null;
     try {
@@ -65,12 +66,15 @@ export function readDisplay(data: string, loaded: Loaded, identity: () => Releas
         if (release.status !== 'verified' || release.hash !== loaded.hash || files.length !== 1) return null;
         const selector = files[0].hash;
         if (selector !== spec.before && selector !== spec.after) return null;
-        if (spec.control && !isDeepStrictEqual(spec.control.read(), spec.control.expected)) return null;
+        const control = spec.control?.read();
+        if (spec.control && !isDeepStrictEqual(control, spec.control.expected)) return null;
         const legacy = spec.probe === DISPLAY_PROBE;
         const actual = legacy && renderSummary ? renderSummary(DISPLAY_INPUT) : spec.render();
         const passed = selector === spec.after;
+        const pins = root && passed && spec.control ? installedPins(root, spec) : undefined;
         if (!isDeepStrictEqual(actual, passed ? spec.expected : spec.observed) || !displayEnabled(data, spec.probe)) return null;
         const reading: DisplayReading = { release, selector, result: passed ? 'passed' : 'failed',
+            ...pins && { comparison: { ...pins, control, observed: actual } },
             ...legacy ? {} : { probe: spec.probe } };
         return knownDisplay(reading) ? reading : null;
     } catch { return null; }

@@ -153,11 +153,12 @@ export interface IncidentFix {
     deployed?: { event: string; release: { commit: string; hash: string; operation: string; activatedAt: string; manifestDigest?: string }; at: string };
     /**
      * The last time the mark was removed: the release it named, when it had been set, and why.
+     * `display-release-changed`: a display check needs fresh evidence on the next activation.
      * `not-in-release`: the verified release then running did not contain the commit.
      * `release-identity-unknown`: the running release could not be verified, so nothing showed
      * the commit was running.
      */
-    withdrawn?: { event: string; reason: 'not-in-release' | 'release-identity-unknown'; release: { commit: string; hash: string; operation: string; activatedAt: string }; deployedAt: string; at: string };
+    withdrawn?: { event: string; reason: 'not-in-release' | 'release-identity-unknown' | 'display-release-changed'; release: { commit: string; hash: string; operation: string; activatedAt: string }; deployedAt: string; at: string };
     /** What became of each resume admitted for this fix, one entry per subject judged so far (see server/incidents/repair/judge-resumes.ts). */
     outcomes?: ResumeOutcome[];
 }

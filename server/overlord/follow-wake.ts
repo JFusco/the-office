@@ -78,6 +78,7 @@ export async function followWake(data: string, port: number, result: Wake, wirin
 async function progress(data: string, port: number, observed: Observation | undefined, wiring: typeof live,
     reserve: (dir: string) => void) {
     const office = wiring.followOffice(data, port);
+    const confirmation = observed?.commit ? { commit: observed.commit, office } : observed ? undefined : { office };
     const outcome = await withFollowCheckpoint(data, !!observed?.selected, async session => {
         const selection = await choose(data, session, observed, office);
         if (!selection?.row) return selection?.wait;
@@ -122,7 +123,7 @@ async function progress(data: string, port: number, observed: Observation | unde
                 return { reason: saved.reason };
             }
         });
-    });
+    }, confirmation);
     if (!outcome || !('progress' in outcome)) return outcome;
     if (!outcome.launch) return outcome.progress;
     const { launch: row, policy, dir } = outcome;

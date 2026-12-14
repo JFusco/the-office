@@ -103,12 +103,39 @@ A saved result cannot grant a retry, execute a change or replace a live check.
 
 ## Verify or stop
 
-After the exact fix is active, the Office runs the selected check again.
+Once the repair is active, Office runs the selected check again.
 The repair resume switch and deployment fence still apply. The incident ledger
 records the admission, result and verdict together. Verification requires
 the passing file hash, output, deployed release and matching event history.
 A display result cannot resume a ticket, dispatch a worker or grant another
 attempt. An unexpected result leaves the case unresolved.
+
+### When another release carries the fix
+
+A newer Office deployment may already contain the merged correction while
+the Overlord is waiting for idle. Leave the original check selected for
+verification. The Slack expiry and build timer checks have fixed controls.
+For these checks Office can verify a later release without deploying the
+older merge. The summary and historical Slack checks still require the
+exact merge.
+
+Office checks GitHub's comparison of the original merge and the running
+commit, including both endpoints and the common ancestor. It checks the
+startup manifest and reads the installed selector and regression bytes.
+It runs the loaded selector and its control again before clearing the
+original episode. A change of activation before clearance requires a fresh
+deployment mark. A missing file, different behavior or inconclusive
+comparison leaves the incident open.
+
+The incident keeps the repair merge in `commit` and the actual activation
+in `release`. The Overlord checks that activation against the local receipt
+and two health readings. It also checks the original episode, both reviews,
+the candidate and all five App receipts. A drive wake can finish the original
+private case in diagnosis mode after the grant is removed. Look for
+`independentRelease` alongside the original `commitId` in repair status.
+No controller launch, publication, worker run or ticket retry follows from
+this evidence. A reserved launch or unresolved write keeps its original
+reconciliation procedure.
 
 To stop, pause the agent. Preserve the checkpoint and reconcile outstanding
 requests before changing policy. Remove the selection and restore diagnosis

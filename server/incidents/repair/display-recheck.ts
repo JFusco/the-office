@@ -1,6 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util';
 import type { Incident, IncidentEvent, ResumeOutcome } from '../../../src/contracts/incidents';
 import { displayBinding, displayIncident, DISPLAY_PROBE, displaySpec, knownDisplay, type DisplayReading } from '../display-check';
+import { confirmsDisplay, expectedComparison } from '../display-release';
 import { eventId } from '../event-id';
 import type { IncidentChange } from '../incident-ledger';
 import { OFFICE_REPOSITORY } from '../office-repository';
@@ -10,10 +11,10 @@ import { admittedId, resumeIdentity } from './resume-binding';
 import { projectVerdict } from './verify-incident';
 
 /** Bind the projection back to the immutable events that opened this episode and recorded its fix. */
-function original(incident: Incident, events: readonly IncidentEvent[], probe?: string) {
+export function originalDisplay(incident: Incident, events: readonly IncidentEvent[], probe?: string) {
     const { repair, id } = incident, fix = incident.fixes?.at(-1), mark = fix?.deployed, s = incident.subjects[0];
     if (!repair || repair.issue.repository !== OFFICE_REPOSITORY || !fix?.onMain || !mark ||
-        mark.release.commit !== fix.commit || !/^[0-9a-f]{64}$/.test(mark.release.manifestDigest ?? '') ||
+        !/^[0-9a-f]{64}$/.test(mark.release.manifestDigest ?? '') ||
         !displayIncident(incident, undefined, probe) || fix.commit === s.head ||
         events[0]?.kind !== 'incident-observed' || events[0].body.fingerprint !== incident.fingerprint ||
         !same(events[0].body.cause, incident.cause)) return false;
@@ -23,6 +24,18 @@ function original(incident: Incident, events: readonly IncidentEvent[], probe?: 
     const start = events.findIndex(e => e.id === repair.event), bind = events.findIndex(e => e.id === fix.event);
     const deployed = events.findIndex(e => e.id === mark.event);
     if (start < 0 || bind <= start || deployed <= bind) return false;
+    if (mark.release.commit !== fix.commit) {
+        const comparison = expectedComparison(s.id);
+        const { commit, hash, operation, activatedAt, manifestDigest } = mark.release;
+        const request = events[bind].body.request as { reference?: string };
+        if (!comparison || !manifestDigest || !/^(?!0{40})[a-f0-9]{40}$/.test(fix.commit) ||
+            commit === s.head || !knownDisplay({ result: 'passed', selector: comparison.selector, probe: s.id,
+                release: { status: 'verified', commit, hash, operation, activatedAt, manifestDigest } }) ||
+            !same(events[deployed].body.independent, { ancestor: fix.commit, descendant: commit, comparison }) ||
+            events[deployed].at !== mark.at || mark.event !== eventId(id, 'fix-deployed', fix.event, ...(fix.withdrawn ? [fix.withdrawn.event] : [])) ||
+            events[bind].at !== fix.boundAt || request?.reference !== fix.commit ||
+            !(Date.parse(fix.boundAt) <= Date.parse(activatedAt) && Date.parse(activatedAt) <= Date.parse(mark.at))) return false;
+    } else if ('independent' in events[deployed].body) return false;
     if (events.slice(deployed + 1).some(e =>
         (e.kind === 'fix-deployed' || e.kind === 'fix-withdrawn') && e.body.fix === fix.event ||
         e.kind === 'fix-withdrawn' && (e.body.deployed as { event?: unknown } | undefined)?.event === mark.event)) return false;
@@ -51,7 +64,8 @@ function receipts(incident: Incident, passed: boolean, at: string) {
         : `The deployed display check ${probe} ${passed ? 'passed' : 'failed again'}.`;
     const result: IncidentEvent = { incident: incident.id, at, id: eventId(incident.id, 'resume-outcome', resume, outcome), kind: 'resume-outcome',
         body: { ...proof, outcome, detail, replaces: null, selector: passed ? after : before,
-            observed: passed ? expected : observed } };
+            observed: passed ? expected : observed,
+            ...mark.release.commit !== fix.commit && { comparison: expectedComparison(probe) } } };
     const record: ResumeOutcome = { subject, outcome, detail, event: result.id, at };
     return { admitted, result, record };
 }
@@ -61,9 +75,11 @@ function receipts(incident: Incident, passed: boolean, at: string) {
 export function displayRecheck(incident: Incident, events: readonly IncidentEvent[], reading: DisplayReading, now: Date): IncidentChange | null {
     const fix = incident.fixes?.at(-1), mark = fix?.deployed;
     if (incident.state !== 'deployed' || !fix || !mark || fix.outcomes?.length || !knownDisplay(reading) ||
-        !original(incident, events, reading.probe ?? DISPLAY_PROBE)) return null;
+        !originalDisplay(incident, events, reading.probe ?? DISPLAY_PROBE)) return null;
     const { commit, hash, operation, activatedAt, manifestDigest } = reading.release;
     if (!same(mark.release, { commit, hash, operation, activatedAt, manifestDigest })) return null;
+    if (commit !== fix.commit && (!confirmsDisplay(reading, incident.subjects[0].id, reading.release) ||
+        !(now.getTime() >= Date.parse(mark.at)))) return null;
     const passed = reading.result === 'passed';
     const at = now.toISOString(), { admitted, result, record } = receipts(incident, passed, at);
     if (events.some(e => e.id === admitted.id || e.id === result.id)) return null;
@@ -83,7 +99,8 @@ export function verifiedDisplayOutcome(incident: Incident, events: readonly Inci
             s.status !== 'cleared' || s.clearedAt !== verified.at || incident.subjects.length !== 1) return false;
         const prior: Incident = { ...incident, state: 'deployed', revision: incident.revision - 1,
             subjects: [{ ...s, status: 'open', clearedAt: null }] };
-        if (!original(prior, events)) return false;
+        if (!originalDisplay(prior, events) || fix.commit !== fix.deployed.release.commit &&
+            !(Date.parse(verified.at) >= Date.parse(fix.deployed.at))) return false;
         const { admitted, result, record } = receipts(incident, true, verified.at);
         const { event } = projectVerdict(prior, { state: 'verified', subjects: [record.subject], detail: record.detail }, verified.at);
         const index = events.findIndex(e => e.id === admitted.id), cleared = events[index + 3];
