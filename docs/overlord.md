@@ -74,6 +74,9 @@ If the original stop lacks counts, the service can inspect the sealed result whi
 the candidate remains intact. A missing result or unresolved blocker keeps the hold.
 Only an advisory-only rejection with a verified original assignment, current open
 issue, clear ownership and untouched candidate can return to independent Lead review.
+Every open pull request must be linked to other work before an automatic return.
+Known competition is checked again after 30 minutes. It spends no handoff and
+transient read failures retain their separate bounded budget.
 The recovery receipt records one local handoff per job. It grants no writer approval,
 board change or lesson credit. See [reviewed planning](office-process.md#reviewed-planning-requests-during-github-implementation).
 Another session's work can settle through the Office's existing
