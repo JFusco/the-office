@@ -1,7 +1,9 @@
+import { protectIgnoredFiles } from './ignored-files';
+import { retiredBranchMerged } from './retired-branch';
 import { removeAdoptedClone } from './remove-adopted-clone';
 import { maintenanceCandidate } from './maintenance-candidate';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { moveAside, moveBack, purgeRemoved } from './move-aside';
+import { existsSync } from 'node:fs';
+import { registrationPath, unregisterWorktree } from './unregister-worktree';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { harnessEffect } from '../harness/effect';
 import { interruptedRemoval } from './interrupted-removal';
@@ -11,7 +13,7 @@ import { likePrefix } from '../../store/like-prefix';
 import type { TicketJob } from '../../../src/shared';
 
 type Execute = typeof command;
-export interface CandidateRemoval { worktree: boolean; local: boolean; remote: boolean; skipped?: string; /** The candidate was one a maintenance run created (`maintenance-candidate.ts`). */ created?: boolean }
+export interface CandidateRemoval { worktree: boolean; local: boolean; remote: boolean; keptLocal?: boolean; skipped?: string; /** The candidate was one a maintenance run created (`maintenance-candidate.ts`). */ created?: boolean }
 
 /** Only a candidate the Office created for this issue is removable: never an adopted PR branch or another checkout. */
 export function notOwned(store: Store, job: TicketJob): string {
@@ -74,7 +76,8 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
         const branchLine = `branch refs/heads/${branch}`;
         if (entries.some(block => block !== entry && block.includes(branchLine)))
             throw new Error(`Another worktree holds ${branch}; preserved`);
-        if (entry ? !entry.includes(branchLine) || !entry.includes(`HEAD ${tip}`) : required)
+        if (entry?.some(line => /^locked(?: |$)/.test(line))) throw Error(worktree + ' is locked; preserved');
+        if (entry ? !entry.includes(branchLine) || !entry.includes('HEAD ' + (local || checkoutHead)) : required)
             throw new Error(`Worktree registration for ${path} changed; preserved`);
         return entry;
     };
@@ -89,17 +92,18 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
         await execute('git', ['fetch', '--quiet', 'origin', tip], { cwd: repo, timeout: 120000, readOnly: true }).catch(() => undefined);
         await git(['merge-base', '--is-ancestor', sha, tip]).catch(() => { throw new Error(`${what} is at ${sha.slice(0, 7)}, which could not be shown to be in the delivered ${tip.slice(0, 7)}; preserved`); });
     };
-    let interrupted = false;
+    let interrupted = false, checkoutHead = '';
     if (present) {
         const read = (...args: string[]) => execute('git', args, { cwd: worktree, timeout: 30000, readOnly: true }).then(out => out.trim());
         if (await read('branch', '--show-current') !== branch)
             throw new Error(`${worktree} is no longer on ${branch}; preserved`);
         // Untrimmed: porcelain status columns are significant.
         const status = await execute('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: worktree, timeout: 30000, readOnly: true });
-        interrupted = !unpublished && interruptedRemoval(status);
+        interrupted = !!tip && !unpublished && interruptedRemoval(status);
         if (status.trim() && !interrupted)
             throw new Error(`${worktree} has uncommitted changes; preserved`);
-        await delivered(await read('rev-parse', 'HEAD'), worktree);
+        checkoutHead = await read('rev-parse', 'HEAD');
+        await delivered(checkoutHead, worktree);
     }
     const local = await localRef(), remote = await remoteSha();
     const pendingRemoteDelete = () => store.db.prepare("SELECT 1 FROM effects WHERE id LIKE ? ESCAPE '\\' AND status IN ('dispatching','uncertain')").get(likePrefix(`harness:${job.id}:remove-remote:${branch}`));
@@ -108,6 +112,10 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
     if (unpublished && present) atTip(local, `Local branch ${branch}`);
     if (local)
         await delivered(local, `Local branch ${branch}`);
+    const retirement = !tip || unpublished;
+
+    if (local && retirement && !remote && !await retiredBranchMerged(store, execute, job, local))
+        removed.keptLocal = true;
     if (remote) {
         // The name goes into a provider path: one that could be read as anything but this ref is not sent.
         if (!/^[A-Za-z0-9._\/-]+$/.test(branch))
@@ -117,49 +125,29 @@ async function removeOwned(store: Store, execute: Execute, job: TicketJob, workt
             if (JSON.parse(await execute('gh', ['pr', 'list', '--repo', store.project.repository, side, branch, '--state', 'open', '--json', 'number'], { cwd: repo, timeout: 60000, readOnly: true })).length)
                 throw new Error(`Remote branch ${branch} has an open PR ${side === '--base' ? 'into it' : 'from it'}; preserved`);
     }
+    if (retirement && remote) {
+        guard();
+        throw Error('Published branch needs verified closeout. Deletion will not be resent');
+    }
     if (present) {
         guard();
+        await protectIgnoredFiles(execute, repo, worktree);
         // Re-read just before acting: anything written during the network checks above is real work.
         const now = await execute('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: worktree, timeout: 30000, readOnly: true });
         if (now.trim() && !(interrupted && interruptedRemoval(now)))
             throw new Error(`${worktree} changed during cleanup; preserved`);
-        if (unpublished && await localRef() !== local) throw new Error(`Local branch ${branch} changed during cleanup; preserved`);
-        const path = unpublished ? realpathSync(worktree) : worktree;
-        const entries = await registered();
-        const registration = unpublished ? verifyRegistration(entries, path, true) : entries.find(block => block[0] === `worktree ${path}`);
-        if (registration?.some(line => /^locked(?: |$)/.test(line)))
-            throw new Error(`${worktree} is locked; preserved`);
-        if (unpublished) guard();
-        if (lstatSync(worktree).isSymbolicLink() || existsSync(resolve(worktree, '.gitmodules')))
-            // Git's own removal handles submodules and linked trees; it refuses anything it would lose.
-            await execute('git', ['worktree', 'remove', ...(interrupted ? ['--force'] : []), '--', worktree], { cwd: repo, timeout: 10 * 60 * 1000 });
-        else {
-            // Deleting a worktree's dependencies can take minutes; set it aside instantly, unregister it, then delete in the background.
-            const aside = moveAside(worktree);
-            await git(['worktree', 'prune'], true);
-            if ((await registered()).some(block => block[0] === `worktree ${path}`)) {
-                moveBack(aside, worktree);
-                throw new Error(`${worktree} stayed registered after it was set aside; restored in place`);
-            }
-            purgeRemoved(execute, repo);
-        }
-        if (existsSync(worktree))
-            throw new Error(`${worktree} remains after removal`);
+        if ((local && local !== checkoutHead) || await localRef() !== local)
+            throw Error('Local branch changed during cleanup; preserved');
+    }
+    const path = registrationPath(worktree);
+    if (verifyRegistration(await registered(), path, present)) {
+        await unregisterWorktree(execute, repo, worktree, registered, guard, interrupted);
         removed.worktree = true;
     }
-    else if (worktree) {
-        // A worktree directory deleted outside Git leaves a stale registration that pins the branch.
-        const path = unpublished ? resolve(realpathSync(dirname(worktree)), basename(worktree)) : worktree;
-        if (!unpublished || verifyRegistration(await registered(), path)) {
-            guard();
-            await git(['worktree', 'prune'], true);
-        }
-    }
-    if (local) {
-        if (unpublished) verifyRegistration(await registered(), '');
+    if (local && !removed.keptLocal) {
+        verifyRegistration(await registered(), '');
         guard();
-        if (unpublished) await git(['update-ref', '-d', `refs/heads/${branch}`, local], true);
-        else await git(['branch', '-D', branch], true);
+        await git(['update-ref', '-d', `refs/heads/${branch}`, local], true);
         if (await localRef())
             throw new Error(`Local branch ${branch} remains after deletion`);
         removed.local = true;

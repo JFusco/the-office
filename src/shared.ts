@@ -395,7 +395,7 @@ export interface TicketJob {
     existingPR?: boolean;
     /** Removal of the Office-created worktree and branches after closeout or Backlog retirement. */
     /** `created`: the removal covered a candidate a maintenance run created (`server/delivery/candidate/maintenance-candidate.ts`). */
-    candidateCleanup?: { status: 'pending' | 'done' | 'skipped'; detail: string; at: string; created?: boolean };
+    candidateCleanup?: { status: 'pending' | 'done' | 'skipped'; detail: string; at: string; created?: boolean; keptLocal?: boolean; retired?: boolean };
     dependsOnPR?: number;
     updatedAt?: string;
     automaticStatus?: string;

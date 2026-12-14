@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { cleanupFakes, fakeGitHub, HEAD } from '../support/fake-github';
 import { removeCandidate } from '../../../../server/delivery/candidate/remove-candidate';
@@ -54,7 +54,7 @@ test('uncommitted work, a changed branch, an open PR from or into it, a later ti
 });
 test('an uncertain earlier remote delete is settled by read-back once the branch is gone, never resent', async () => {
     const x = owned();x.f.state.fail = (_p, args) => args[2] === 'DELETE';
-    await expect(removeCandidate(x.f.store, x.f.execute as any, x.job, x.guard)).rejects.toThrow();
+    await expect(removeCandidate(x.f.store, x.f.execute as any, x.job, x.guard, HEAD)).rejects.toThrow();
     const id = `harness:${x.job.id}:remove-remote:${x.job.branch}`;expect(['uncertain', 'dispatching']).toContain(x.f.store.getEffect(id)?.status);
     x.f.state.fail = () => false;x.f.state.remote[x.job.branch] = '';
     await removeCandidate(x.f.store, x.f.execute as any, x.job, x.guard);
@@ -64,7 +64,7 @@ test('a removal cut off midway (only committed files deleted) is finished; real 
     const { f, job, guard } = owned();
     f.state.local.status = ' D catalog/catalog.json\n D LICENSE';
     expect(await removeCandidate(f.store, f.execute as any, job, guard, HEAD)).toEqual({ worktree: true, local: true, remote: true });
-    expect(existsSync(job.worktree)).toBe(false);expect(f.state.calls).toContain('git worktree prune');
+    expect(existsSync(job.worktree)).toBe(false);expect(f.state.calls.some(line => line.startsWith('git worktree remove -- '))).toBe(true);
     const kept = owned();kept.f.state.local.status = ' D LICENSE\n M src/index.ts';
     await expect(removeCandidate(kept.f.store, kept.f.execute as any, kept.job, kept.guard, HEAD)).rejects.toThrow('uncommitted changes');
     expect(existsSync(kept.job.worktree)).toBe(true);expect(kept.f.state.calls.some(c => c.includes('worktree prune') || c.startsWith('rm '))).toBe(false);
@@ -75,9 +75,9 @@ test('removal sets the worktree aside instantly and deletes it in the background
     await removeCandidate(f.store, f.execute as any, job, guard, HEAD);
     const aside = resolve(dirname(job.worktree), '.office-removed');
     expect(existsSync(job.worktree)).toBe(false);
-    expect(existsSync(aside)).toBe(true);
+    expect(existsSync(dirname(aside))).toBe(false);
     expect(f.state.calls.some(c => c.startsWith(`rm -rf -- ${aside}/`))).toBe(true);
-    expect(f.state.calls.some(c => c.includes('worktree remove'))).toBe(false);
+    expect(f.state.calls.some(c => c.includes('worktree prune'))).toBe(false);
 });
 
 test('a worktree edited during the network checks, or locked, is preserved in place', async () => {
@@ -89,7 +89,7 @@ test('a worktree edited during the network checks, or locked, is preserved in pl
     expect(existsSync(edited.job.worktree)).toBe(true);
     const locked = owned();
     const run = locked.f.execute;
-    (locked.f as any).execute = async (program: string, args: string[], options: any) => args[0] === 'worktree' && args[1] === 'list' ? `worktree ${locked.job.worktree}\nHEAD ${HEAD}\nlocked agent session\n` : run(program, args, options);
+    (locked.f as any).execute = async (program: string, args: string[], options: any) => args[0] === 'worktree' && args[1] === 'list' ? `worktree ${realpathSync(locked.job.worktree)}\nHEAD ${HEAD}\nlocked agent session\n` : run(program, args, options);
     await expect(removeCandidate(locked.f.store, (locked.f as any).execute, locked.job, locked.guard, HEAD)).rejects.toThrow('is locked');
     expect(existsSync(locked.job.worktree)).toBe(true);
 });
@@ -97,7 +97,7 @@ test('a worktree Git keeps registered after it was set aside is restored in plac
     const x = owned();
     const run = x.f.execute;
     let lists = 0;
-    (x.f as any).execute = async (program: string, args: string[], options: any) => args[0] === 'worktree' && args[1] === 'list' ? (++lists > 1 ? `worktree ${x.job.worktree}\n` : '') : run(program, args, options);
+    (x.f as any).execute = async (program: string, args: string[], options: any) => args[0] === 'worktree' && args[1] === 'list' ? (++lists > 1 ? `worktree ${realpathSync(dirname(x.job.worktree))}/${x.job.branch.slice(6)}\n` : run(program, args, options)) : run(program, args, options);
     await expect(removeCandidate(x.f.store, (x.f as any).execute, x.job, x.guard, HEAD)).rejects.toThrow('restored in place');
     expect(existsSync(x.job.worktree)).toBe(true);
 });

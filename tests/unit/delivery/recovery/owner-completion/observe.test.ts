@@ -39,7 +39,7 @@ test('an ended writer whose result was never accepted retires with its checkout,
     job.ownerCompletionWait = { stopAt: job.stop!.at, detail: 'Missing closing pull request on the latest issue closure.' };
     await retireCompletedIssues(f.delivery);
     expect(job.status).toBe('cancelled');
-    expect(job.detail).toContain('its history, worktree and branch are kept');
+    expect(job.detail).toContain('its history is kept and checkout cleanup is scheduled');
     expect(job.ownerCompletionWait).toBeUndefined();
     expect(existsSync(job.worktree)).toBe(true);
     expect(job.steps.at(-1)!.result).toMatchObject({ worktree: job.worktree, branch: job.branch });

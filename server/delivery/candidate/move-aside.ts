@@ -1,37 +1,59 @@
-import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { command } from '../../workers/process';
 
-/** Where verified-removable worktrees wait for background deletion: `<repo>-worktrees/.office-removed`, on the same disk. */
 export function removedRoot(repo: string): string {
-    return resolve(dirname(repo), `${basename(repo)}-worktrees`, '.office-removed');
+    return resolve(dirname(repo), basename(repo) + '-worktrees', '.office-removed');
 }
 
-/** A rename on the same filesystem is instant, so the poll never waits for dependency trees to be deleted. */
+function directory(path: string) {
+    return lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
+}
+
+// Never walk upward or recursively delete a shared parent. rmdir arbitrates concurrent creation.
+function trim(root: string) {
+    if (!directory(dirname(root))) return;
+    for (const path of [root, dirname(root)]) {
+        try { rmdirSync(path); } catch { /* missing, busy or still in use */ }
+    }
+}
+
+/** Keep the original identity in the staged name. Only a confirmed unregister makes this tree disposable. */
 export function moveAside(worktree: string): string {
-    const root = resolve(dirname(worktree), '.office-removed'), aside = resolve(root, `${basename(worktree)}-${Date.now()}`);
-    mkdirSync(root, { recursive: true });
+    const root = resolve(dirname(worktree), '.office-removed'), stat = lstatSync(worktree);
+    if (!directory(dirname(worktree)) || !stat.isDirectory()) throw Error('Candidate location changed');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    if (!directory(root)) throw Error('Unsafe candidate disposal directory');
+    const aside = resolve(root, basename(worktree) + '.' + stat.dev + '.' + stat.ino);
+    if (lstatSync(aside, { throwIfNoEntry: false })) throw Error('Candidate disposal path already occupied');
     renameSync(worktree, aside);
     return aside;
 }
 
-/** Puts a set-aside worktree back when Git kept its registration. */
 export function moveBack(aside: string, worktree: string): void {
+    if (existsSync(worktree)) throw Error('Candidate path reoccupied during removal');
     renameSync(aside, worktree);
+    trim(dirname(aside));
 }
 
 const purging = new Set<string>();
 
-/** Deletes everything set aside, including leftovers from an interrupted purge; never awaited and never fails the caller. */
-export function purgeRemoved(execute: typeof command, repo: string): void {
+/** Only the exact directory marked after Git read-back is retried. A failed restore or foreign file stays put. */
+export function purgeRemoved(execute: typeof command, repo: string, confirmed?: string): void {
+    const root = removedRoot(repo);
+    if (confirmed) renameSync(confirmed, confirmed + '.removed');
     try {
-        const root = removedRoot(repo);
-        if (!existsSync(root))
-            return;
-        for (const path of readdirSync(root).map(entry => resolve(root, entry)).filter(path => !purging.has(path))) {
+        if (!directory(dirname(root))) return;
+        if (directory(root)) for (const entry of readdirSync(root)) {
+            const path = resolve(root, entry);
+            if (purging.has(path) || !/^\d+-[\w.-]+\.\d+\.\d+\.removed$/.test(entry)) continue;
+            const stat = lstatSync(path);
+            if (!stat.isDirectory() || !entry.endsWith('.' + stat.dev + '.' + stat.ino + '.removed')) continue;
             purging.add(path);
-            void execute('rm', ['-rf', '--', path], { timeout: 30 * 60 * 1000 }).catch(() => { /* retried by the next purge */ }).finally(() => purging.delete(path));
+            void execute('rm', ['-rf', '--', path], { timeout: 30 * 60 * 1000 })
+                .catch(() => { /* retry on the next poll */ })
+                .finally(() => { purging.delete(path); trim(root); });
         }
-    }
-    catch { /* the next removal retries the purge */ }
+        trim(root);
+    } catch { /* recheck the same directory on the next poll */ }
 }

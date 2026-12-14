@@ -1,3 +1,4 @@
+import { scheduleRetiredCheckout } from '../../candidate/retired-checkout';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../../src/shared';
 import type { DependencyStores } from '../../pipeline/dependencies';
@@ -42,7 +43,8 @@ export async function retireCompletedIssues(delivery: GitHubDelivery,
                 job.status = 'cancelled';
                 delete job.ownerCompletionWait;
                 job.updatedAt = store.clock.now().toISOString();
-                job.detail = `${job.key} was closed as completed. Retired the Office job at ${prior.stage}; its history${job.worktree ? ', worktree and branch are' : ' is'} kept. Office completion is not claimed.`;
+                scheduleRetiredCheckout(delivery, job);
+                job.detail = `${job.key} was closed as completed. Retired the Office job at ${prior.stage}; its history${job.candidateCleanup?.retired ? ' is kept and checkout cleanup is scheduled' : job.worktree ? ', worktree and branch are kept' : ' is kept'}. Office completion is not claimed.`;
                 job.steps.push({ stage: 'external-delivery-readback', result: { outcome: 'passed', summary: job.detail, commit: job.head || '', evidence: [], findings: [],
                     receipts: [{ id: 'external-delivery:' + job.id, action: 'external-delivery-readback', target: closure.issue, verified: true, uncertain: false,
                         detail: JSON.stringify({ prior, closure, observedAt: job.updatedAt }) }],
