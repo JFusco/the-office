@@ -100,6 +100,8 @@ export interface ReviewBatch {
     terminal?: 'completed' | 'retired';
 }
 export interface PendingRetrospective {
+    /** A second completion shares the scheduler claim while its paired review is active. */
+    pairedClaimId?: string;
     /** An empty set of keys is routine evidence waiting for a material change or completion. */
     review?: ReviewBatch;
     source?: LearningSubject;

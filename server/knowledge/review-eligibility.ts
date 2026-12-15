@@ -31,8 +31,10 @@ export function subjectReviewClaimed(knowledge: KnowledgeState, subject: Learnin
     return knowledge.pending.some(other => other !== except && sameSubject(other, subject) && reviewClaimed(other, claimed));
 }
 
-export function reviewWait(knowledge: KnowledgeState, pending: PendingRetrospective, claimed: ReadonlySet<string> = new Set(), store?: Store) {
+export function reviewWait(knowledge: KnowledgeState, pending: PendingRetrospective, claimed: ReadonlySet<string> = new Set(), store?: Store, ownClaimId?: string) {
     const review = pending.review;
+    if (pending.pairedClaimId && pending.pairedClaimId !== ownClaimId && store?.activeClaims().some(claim => claim.id === pending.pairedClaimId))
+        return 'Another retrospective holds this subject';
     if (knowledge.consumed.includes(pending.id)) return 'Already consumed';
     const subject = reviewSubject(pending);
     if (subjectReviewClaimed(knowledge, subject, claimed, pending)) return 'Another retrospective holds this subject';
