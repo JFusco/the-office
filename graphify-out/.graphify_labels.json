@@ -3,7 +3,6 @@
   "24": "linked-pickup.ts",
   "32": "read-inventory.ts",
   "39": "ref_node_sqlite",
-  "47": "requireProof",
   "51": "enrollment-gate.ts",
   "55": "pr-observation-graphql.ts",
   "67": "OfficeScene.tsx",
