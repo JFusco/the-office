@@ -10,7 +10,6 @@
   "74": "blocker-followups.ts",
   "110": "common.cjs",
   "111": "routing.cjs",
-  "113": "JiraIssuePublisher",
   "116": "audit-plan-candidates.cjs",
   "118": "session-context-client.ts",
   "119": "session-bridge.ts",
