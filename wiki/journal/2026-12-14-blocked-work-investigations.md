@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-14-office-wide-investigation-of-blocked-work-cdb831b652.md]
+issue: 'https://github.com/jfusco/the-office/issues/1962'
+issues: ['https://github.com/jfusco/the-office/issues/1962']
 ---
 
 # Working sessions for blocked items
