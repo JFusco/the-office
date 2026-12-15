@@ -100,7 +100,7 @@ function original(store: Store, work: CaseWork): CaseWork {
     return run ? { ...work, kind: 'maintenance', id: run.id } : work;
 }
 
-export type Lead = ReturnType<typeof leads>[number];
+export type Lead = ReturnType<typeof leads>[number] & { deliveryLane?: boolean };
 export function leads(store: Store, progress: ProgressionItem[], incidents: Incident[],
     ownership: (key: string, run?: MaintenanceRun, checkpoint?: DailyCheckpoint, hold?: string) => string) {
     const groups = new Map<string, { work: CaseWork; rows: ProgressionItem[]; signals: { identity: string; detail: string }[] }>();

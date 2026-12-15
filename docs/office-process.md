@@ -3479,6 +3479,8 @@ unknown. The projections neither change verdicts nor authorize any work.
 
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes.
 
+Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.
+
 Every normal drive follows the original work, including after an IT request finishes. A changed stop or answer returns to the investigator. An active delivery is progressing, a missing record has an unconfirmed outcome, and only the owning record can confirm completion. The project health view shows the investigator's findings and next step.
 
 ### Incident ledger
