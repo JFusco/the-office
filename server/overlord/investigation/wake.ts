@@ -14,12 +14,39 @@ import { due, latest, observe, record, type Entry } from './journal';
 import { investigate } from './session';
 import { leads, sourceFacts, type Lead } from './sources';
 
-export function candidates(store: Store, read: () => Lead[]) {
+function deliverBrief(store: Store, entry: Entry) {
+    const advice = entry.pendingAdvice;
+    if (!advice || entry.owner !== 'clear' || store.state.paused || store.state.draining) return;
+    const { follow, hold } = sourceFacts(store, entry.work, entry);
+    if (!follow || hold) return;
+    const material = digest(withoutProviderOccurrence(advice).trim().replace(/\s+/g, ' '));
+    if (!entry.referredAdvice?.includes(material)) {
+        const handoffId = referInvestigation(store, follow, advice);
+        if (!handoffId) return;
+        entry.handoffId = handoffId;
+        entry.referredAdvice = [...(entry.referredAdvice ?? []), material];
+        store.save();
+    }
+    delete entry.pendingAdvice;
+    return true;
+}
+
+export function candidates(store: Store, read: () => Lead[], enabled = () => true) {
     const current = read();
     observe(store, latest(store), current);
     const history = new Map(latest(store).map(e => [e.id, e]));
     return current.flatMap(lead => {
         const last = history.get(lead.id);
+        // A previous worker can finish after its reply was recorded. Recheck admission
+        // without paying for a model turn. Changed evidence needs fresh judgment.
+        if (last?.state === 'waiting' && last.pendingAdvice && last.evidence === lead.evidence && enabled()) {
+            const delivered = store.transaction(() => {
+                if (!deliverBrief(store, last)) return false;
+                record(store, last);
+                return true;
+            });
+            if (delivered) return [];
+        }
         return due(last, lead, store.clock.now()) ? [{ store, read, lead, last }] : [];
     });
 }
@@ -35,7 +62,7 @@ export function reserve({ store, lead, last }: Candidate, release: string) {
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
             at: now, nextAt: null, attempts: last?.evidence === lead.evidence ? last.attempts + 1 : 1,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
-            referredAdvice: same ? last.referredAdvice : undefined,
+            referredAdvice: same ? last.referredAdvice : undefined, pendingAdvice: same ? last.pendingAdvice : undefined,
             finding: last?.finding || '', next: last?.next || 'Investigate the original stop.' };
         record(store, entry);
         return entry;
@@ -55,18 +82,9 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
         if (!current()) return;
         store.transaction(() => {
             const now = store.clock.now();
-            const { follow, hold } = sourceFacts(store, entry.work, entry);
-            if (result?.briefTeam && follow && !hold && entry.owner === 'clear') {
-                const advice = entry.finding + '\n' + entry.next;
-                const material = digest(withoutProviderOccurrence(advice).trim().replace(/\s+/g, ' '));
-                if (!entry.referredAdvice?.includes(material)) {
-                    const handoffId = referInvestigation(store, follow, advice);
-                    if (handoffId) {
-                        entry.handoffId = handoffId;
-                        entry.referredAdvice = [...(entry.referredAdvice ?? []), material];
-                        store.save();
-                    }
-                }
+            if (result) {
+                entry.pendingAdvice = result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
+                deliverBrief(store, entry);
             }
             entry.state = result ? 'waiting' : 'continue';
             const delay = result ? result.revisitMinutes : 1;
@@ -135,7 +153,7 @@ export function wake(offices: Offices, data: string, release: string, open: () =
         const { store } = item;
         if (store.state.paused || store.state.draining) continue;
         const read = () => projectLeads(offices, item, key => owner(project, key));
-        queue.push(...candidates(store, read));
+        queue.push(...candidates(store, read, available));
     }
     if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === 'overlord-investigation'))) return 'busy';
     const candidate = queue.sort((a, b) => (a.last?.at || '').localeCompare(b.last?.at || '') ||

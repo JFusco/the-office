@@ -174,3 +174,31 @@ test('an IT-lane stop without an incident is revalidated against the same lane b
     expect(latest(store)[0].state).toBe('interrupted');
     expect(store.state.messages.filter(message => message.from === 'knowledge')).toHaveLength(0);
 });
+
+test('a blocked brief survives a silent worker and reaches Harper once without a new model turn', async () => {
+    const { store, blocked, commit } = stopped();
+    const ticket = { key: 'ABC-23', runId: 'blocked-run', stage: 'qa', pilot: true,
+        parked: { marker: 'parked', reason: 'Check the deployment' } };
+    store.state.tickets = [ticket] as never;
+    blocked[0].work = { projectId: store.project.id, kind: 'delivery', id: 'ticket:' + ticket.key };
+    store.state.knowledge!.enabled = true;
+    reconcileBlockerFollowups(store);
+    const request = store.state.messages.find(message => message.from === 'knowledge')!;
+    request.status = 'answered';
+    const worker = { requestId: request.requestId, status: 'running' };
+    store.state.workLog = [worker] as never;
+    const read = () => leads(store, blocked, [], () => 'clear');
+    const candidate = candidates(store, read)[0], entry = reserve(candidate, commit)!;
+    entry.finding = 'Compare the build id';
+    await runInvestigation(candidate, entry, () => true, async () => answer);
+    expect(candidates(store, read)).toHaveLength(0);
+    expect(latest(store)[0].pendingAdvice).toContain(entry.finding);
+    worker.status = 'completed';
+    candidates(store, read, () => false);
+    candidates(store, () => leads(store, blocked, [], () => 'owned'));
+    expect(store.state.messages.filter(message => message.from === 'knowledge')).toHaveLength(1);
+    expect(candidates(store, read)).toHaveLength(0);
+    candidates(store, read);
+    expect(latest(store)[0].pendingAdvice).toBeUndefined();
+    expect(store.state.messages.filter(message => message.from === 'knowledge' && message.body.includes(entry.finding))).toHaveLength(1);
+});

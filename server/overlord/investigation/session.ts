@@ -27,6 +27,7 @@ const assignment = [
     'Tracked files are under project/ and office/ when available. No network, credentials, live worktrees or publication.',
     'read requests scoped provider evidence: issue, pr, runs, checks, releases, history or changes. Leave unused tool strings empty.',
     'While using tools, put progress in finding. Finish with both tool strings empty and concrete evidence, remaining dependency, owner and next action.',
+    'Reassess pendingAdvice against any new evidence. Ask again if still useful. Avoid repeating a request already answered.',
     'briefTeam requests Harper to pass advice to Morgan for read-back. RevisitMinutes schedules fresh work if needed, zero waits for changed evidence.',
     'The Office independently checks permissions and outcomes. Never treat a successful check, a missing row or a proposal as resolution.',
 ].join(' ');
@@ -38,7 +39,7 @@ export async function investigate(store: Store, entry: Entry, data: string, poli
     const { job, run, ticket, candidateCommit, guidance, hold, recoveries, diagnosis, nudge, handoff, reply } =
         sourceFacts(store, entry.work, entry);
     const context = clean(JSON.stringify({ repository: store.project.repository, work: entry.work,
-        owner: entry.owner, hold, handoff: handoff?.status, reply, guidance, nudge: nudge?.status,
+        owner: entry.owner, hold, pendingAdvice: entry.pendingAdvice, handoff: handoff?.status, reply, guidance, nudge: nudge?.status,
         diagnosis, recoveries, signals: entry.signals, previous: entry.finding, next: entry.next,
         rows: entry.rows, job: job && { key: job.key, stage: job.stage, detail: job.detail,
             head: job.head, merge: job.mergeCommit, pr: job.pr, branch: job.branch, stop: job.stop,

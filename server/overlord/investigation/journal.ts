@@ -7,7 +7,7 @@ export type Entry = Lead & {
     state: 'working' | 'continue' | 'waiting' | 'interrupted' | 'progressing' | 'unconfirmed' | 'verified';
     at: string; first: string; nextAt: string | null; claim: string; release: string;
     finding: string; next: string; turns: number; attempts: number; folder: string; session?: string;
-    handoffId?: string;
+    handoffId?: string; pendingAdvice?: string;
     referredAdvice?: string[];
 };
 export function latest(store: Store): Entry[] {
