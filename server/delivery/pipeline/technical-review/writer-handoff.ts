@@ -46,14 +46,20 @@ function sealInput(store: Store, root: string, dir: string, input: ReviewInput, 
     }
 }
 
-function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: StageResult, dir: string): ReviewInput[] {
+export function writerEvidenceRoot(store: Store, job: TicketJob, worker: WorkTime, dir: string) {
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
     const saved = JSON.parse(readReviewBytes(store.dataRoot, resolve(dir, 'result.json')).toString('utf8'));
     const assignment = JSON.parse(readReviewBytes(store.dataRoot, resolve(dir, 'assignment.json')).toString('utf8'));
     const boundDir = assignment.writerBinding?.outputs;
     const verifiedBound = worker.writerRouteSha256 && worker.writerRouteSha256 === saved.writerRouteSha256 &&
         assignment.id === worker.id && assignment.claimId === worker.claimId && typeof boundDir === 'string' && pathWithin(root, boundDir);
-    const leaf = verifiedBound ? boundDir : resolve(root, `review-writer-${worker.id}`);
+    return verifiedBound ? boundDir : resolve(root, `review-writer-${worker.id}`);
+}
+
+function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: StageResult, dir: string): ReviewInput[] {
+    const root = resolve(store.dataRoot, 'ticket-work', job.id);
+    const saved = JSON.parse(readReviewBytes(store.dataRoot, resolve(dir, 'result.json')).toString('utf8'));
+    const leaf = writerEvidenceRoot(store, job, worker, dir);
     const inputs = result.evidence.slice(0, 16).map((item, index): ReviewInput => {
         const sealed = saved.checks?.find((check: { file?: { path: string; sha256: string } }) => check.file?.path === item.path);
         const owned = !!sealed || pathWithin(leaf, item.path);
