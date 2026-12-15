@@ -3477,6 +3477,9 @@ unknown. The projections neither change verdicts nor authorize any work.
 
 ### Working through blocked items
 
+When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The next worker starts from the saved local merge, includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
+
+
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes.
 
 Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.

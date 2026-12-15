@@ -1,3 +1,4 @@
+import { verifyResumedBaseUpdate } from '../recovery/stale-base-update';
 import { deliveryHints } from '../../knowledge/delivery-hints';
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
 import { completedBoardContinuation } from '../recovery/board-block-history';
@@ -242,6 +243,7 @@ export class GitHubDelivery {
                 if (current.state !== 'open' || current.head.sha !== expectedRemote || current.head.ref !== job.branch)
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
+            if (job.stage === 'update-base' && job.baseRefreshResume) await verifyResumedBaseUpdate(this, job);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base') {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
