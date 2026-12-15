@@ -19914,8 +19914,15 @@
       "label": "Working sessions for blocked items",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 854,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1962,
+          "url": "https://github.com/jfusco/the-office/issues/1962"
+        }
+      ],
+      "bytes": 973,
       "degree": 4,
       "x": 0.481211,
       "y": -0.876605,
