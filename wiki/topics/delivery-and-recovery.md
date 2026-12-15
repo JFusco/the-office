@@ -257,3 +257,5 @@ dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-wo
 A verified executable refusal can establish that the Office capture stopped before
 launch. The original worker's own tool effects and workflow failure cause remain
 separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)
+
+An unresolved stop can reach Overlord for isolated investigation even when its cause has no automatic remedy. The team keeps authority over delivery. An IT check, a command result and the disappearance of a blocked row do not prove that the original objective was met. See the [investigation journal](../journal/2026-12-14-blocked-work-investigations.md).

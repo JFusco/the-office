@@ -214,3 +214,13 @@ proposal, and Joe reviews the original attempts and board history by hand.
 Disabling active recovery stops new admissions. Existing provider
 writes still need read-back. There is no authority here to run a ticket, change
 an estimate, write a Jira worklog, send a message or update any other field.
+
+## Investigating unfamiliar stops
+
+Set `investigate` to `true` in the private repair policy to enable working sessions. Older policies leave them off. Keep the existing worker qualification and mode. Both the pinned drive and the running service must include this capability. A successful drive reports `investigation` as started, idle, busy, disabled or held. Check the selected project's **Service health** → **Blocked work investigations** for the original item, latest finding, owner and next review. A queued check or a model's conclusion is never proof of delivery.
+
+The authenticated drive wakes the service without specifying a project, target or command. The service consults blocked scheduler rows and open incident subjects, even when no existing automatic recovery applies. A project pause, drain, deployment fence, disabled repair resumes or Overlord pause stops admission. The worker may research when ownership is unclear. A team referral needs clear ownership and Harper's ordinary admission checks.
+
+A qualified model can request scoped repository reads or execute scripts against tracked source archives in a private macOS sandbox. The sandbox has no network or service environment. The investigator can prepare edits and regression tests there. Those edits require the project's ordinary delivery and review process. Neither mode adds publication authority to this session.
+
+The private project journal records claims, evidence changes and next steps. A team brief that cannot be delivered stays pending. The drive retries admission while the evidence is current. When new evidence arrives, the investigator reassesses the unsent brief. Only a bound, eligible Harper follow-up can reach Morgan. Other findings remain with Overlord in Service health. The private Overlord investigations directory holds per-episode scratch work, tool outputs and worker receipts. Keep these files private. Each wake admits at most one investigation, with up to six model turns. An unfinished experiment can continue later. The drive rechecks unchanged waits without paying for another turn until new evidence or a requested deadline. A stopped worker leaves its evidence and a timed recheck. To roll back, remove the opt-in, let the running operation drain and retain the journal and pending Effects.

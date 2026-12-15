@@ -1426,6 +1426,8 @@ export interface ITState {
     services: ServiceHealth[];
 }
 export interface HealthReport {
+    investigations?: { id: string; subject: string; first: string; at: string; stage: string; state: string;
+        owner: string; finding: string; next: string; nextAt: string | null; rows: number }[];
     checkedAt: string;
     context: string;
     services: ServiceHealth[];

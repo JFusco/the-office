@@ -1,3 +1,4 @@
+import { wake } from './investigation/wake';
 import { timingSafeEqual } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ const body = z.strictObject({
         id: z.string().regex(/^inc-[a-f0-9]{16}$/), revision: z.int().positive(),
         digests: z.array(hash).min(1).max(100),
     })).min(1).max(16),
-});
+}).or(z.strictObject({ instance: z.string().min(1).max(128), commit: z.string().regex(/^[a-f0-9]{40}$/), investigate: z.literal(true) }));
 const ownerMap = z.record(z.string().regex(/^inc-[a-f0-9]{16}$/), z.string().min(1));
 const exists = (path: string) => !!lstatSync(path, { throwIfNoEntry: false });
 type Context = Pick<ServiceContext, 'offices' | 'loadedRevision'>;
@@ -68,7 +69,7 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
     if (!declaredWithin(req, limit)) return json({ error: 'Invalid recovery request size' }, 413);
     const raw = await req.text();
     const batch = Buffer.byteLength(raw) <= limit && body.safeParse((() => { try { return JSON.parse(raw); } catch { return null; } })()).data;
-    if (!batch || batch.targets.reduce((n, t) => n + t.digests.length, 0) > 100 || new Set(batch.targets.map(t => t.id)).size !== batch.targets.length)
+    if (!batch || 'targets' in batch && (batch.targets.reduce((n, t) => n + t.digests.length, 0) > 100 || new Set(batch.targets.map(t => t.id)).size !== batch.targets.length))
         return json({ error: 'Invalid recovery identity' }, 400);
 
     const release = options.release ?? (() => {
@@ -80,6 +81,7 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
         ![join(dir, 'PAUSE'), lock, lock + '.reclaim', deployPaths(data).stop].some(exists);
     if (req.signal.aborted || !open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
 
+    if ('investigate' in batch) return json({ investigation: wake(offices, data, batch.commit, open) });
     const cases = [];
     const hours: HoursReport[] = [];
     const grant = hoursApproval(dir, batch.commit, new Date());
