@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-14-office-merges-during-npm-publication-20481098db.md]
+issue: 'https://github.com/jfusco/the-office/issues/1963'
+issues: ['https://github.com/jfusco/the-office/issues/1963']
 ---
 
 # Waiting for publisher workflows

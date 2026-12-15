@@ -20348,8 +20348,15 @@
       "label": "Waiting for publisher workflows",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 655,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1963,
+          "url": "https://github.com/jfusco/the-office/issues/1963"
+        }
+      ],
+      "bytes": 774,
       "degree": 4,
       "x": 0.588241,
       "y": -0.808685,
