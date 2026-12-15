@@ -2407,11 +2407,11 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` whose head is the board-preflight head its job admits;
+  - `reconcile-base-update` for a bound board preflight or the completed writer of a stale base update;
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
   Other work keeps running. The startup wait ends at the first read with complete coverage.
-  Of these requests, only the headed recovery of a declined technical review also waits before
+  A headed recovery of a declined technical review or stale base update also waits before
   claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
   return as inventory or ownership changes. The request's own ownership check still runs at
   execution. A startup wait alone records no stopped work. A hold on the request's key and a
@@ -3480,6 +3480,9 @@ unknown. The projections neither change verdicts nor authorize any work.
 A stopped push publisher can reconcile an original failed release with an exact successor attempt. Office checks the original merge and unrelated workflow outcomes, verifies the successor still contains the merged source after wiki reconciliation, checks the release commit and tag, and verifies the npm archive against signed provenance for the configured workflow. A completed audit of the original diagnostic worker must account for every call. The capture’s own pre-launch refusal remains separate. Only then do the original issue and PR enter the usual closeout. No new release or workflow attempt is dispatched.
 
 ### Working through blocked items
+
+When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
+
 
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes.
 

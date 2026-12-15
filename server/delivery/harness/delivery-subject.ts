@@ -43,7 +43,9 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         }
         else if (request.action === 'reconcile-base-update') bound =
             request.head === job.head && !!job.head && !!job.boardUpdates?.some(u => u.head === request.head && u.stage === 'update-base') ||
-            original.length === 1 && original[0].stage === 'github-update-base' && original[0].status === 'interrupted' && !original[0].executionStatus;
+            original.length === 1 && original[0].stage === 'github-update-base' && (original[0].status === 'interrupted' && !original[0].executionStatus ||
+                job.stage === 'update-base' && job.repairReason === 'conflicts' &&
+                original[0].status === 'completed' && original[0].executionStatus === 'completed');
         else if (originalReads.has(request.action)) {
             bound = original.length === 1;
             if (request.action === 'reconcile-activation' && !bound) {

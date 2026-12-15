@@ -1,3 +1,4 @@
+import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { writerRestartPending } from '../../delivery/attempts/restart-writer';
 import { boardPreflightCandidate } from '../../delivery/recovery/board-preflight';
 import { closeoutRecoveryCandidate } from '../../delivery/recovery/closeout/closeout-recovery-evidence';
@@ -86,7 +87,7 @@ const ACCEPTS: Record<string, (store: Store, job: TicketJob, head: string, rules
         if (lease) return lease.head;
         // A base update whose dead writer run qualifies for the harness's own restart is refused in either form.
         if (rules.writerRestartPending(store, job)) return null;
-        return job.stage === 'update-base' && STOPPED.includes(job.status) ? '' : null;
+        return job.stage === 'update-base' && STOPPED.includes(job.status) ? savedStaleBaseWriter(store, job)?.worker.id ?? '' : null;
     },
     'reconcile-closeout': (store, job, _head, rules) => {
         // A pending cleanup anywhere under this key sends a request with a head to the cleanup, which reads this job's own.
