@@ -1,7 +1,8 @@
-import { linkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
+import { captureReviewDirectory } from '../../../../../server/delivery/pipeline/technical-review/directory-evidence';
 import { reviewRepairEvidence } from '../../../../../server/delivery/pipeline/technical-review/repair-evidence';
 import { technicalReviewAssignmentSchema, type TechnicalReviewAssignment } from '../../../../../server/delivery/pipeline/technical-review/assignment';
 import { decideTechnicalReview } from '../../../../../server/delivery/pipeline/technical-review/decide-review';
@@ -332,6 +333,28 @@ test.each([
         mutate(issued, world);
         world.job.technicalReviewWriter = issued.writer;
         expect(() => reviewRepairEvidence(world.store, world.job, original, issued, world.negative)).toThrow(reason);
+    } finally { world.close(); }
+});
+
+test('source repair can cite an exact issued directory member and refuses an unissued neighbor', async () => {
+    const world = await reviewFixture();
+    try {
+        const issued = technicalReviewAssignmentSchema.parse(world.manifest);
+        const input = issued.writer.inputs[0], dir = dirname(input.artifact!.path);
+        const source = resolve(world.root, 'writer-evidence-source');
+        mkdirSync(source);
+        writeFileSync(resolve(source, 'comparison.json'), '{"comparison":"fresh"}');
+        const capture = captureReviewDirectory(world.store, world.root, {
+            ...input, locator: source, artifact: null, gap: 'unowned', expectedSha256: null,
+        }, world.job.head, resolve(dir, 'directory-review-' + crypto.randomUUID() + '-0'), world.store.clock.now().toISOString());
+        issued.writer.inputs[0] = capture;
+        world.job.technicalReviewWriter = issued.writer;
+        world.negative.evidence[1].path = capture.directoryCapture!.files[0].artifact.path;
+        expect(reviewRepairEvidence(world.store, world.job, attempt(world), issued, world.negative).assigned).toBe(true);
+        world.negative.evidence[1].path += '-unissued';
+        writeFileSync(world.negative.evidence[1].path, '{"comparison":"unissued"}');
+        expect(() => reviewRepairEvidence(world.store, world.job, attempt(world), issued, world.negative))
+            .toThrow('source-repair-input-unissued');
     } finally { world.close(); }
 });
 

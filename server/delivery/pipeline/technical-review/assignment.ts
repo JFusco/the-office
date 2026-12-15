@@ -13,6 +13,9 @@ export const reviewInputSchema = z.strictObject({
     expectedSha256: sha256Schema.nullable(),
     artifact: artifactSchema.nullable(),
     gap: z.enum(['missing', 'partial', 'oversized', 'unowned', 'altered']).nullable(),
+    directoryCapture: z.strictObject({ observedAt: z.iso.datetime(),
+        files: z.array(z.strictObject({ name: z.string().min(1), artifact: artifactSchema })).min(1).max(64),
+    }).optional(),
 });
 
 export const declaredReviewInputSchema = z.strictObject({

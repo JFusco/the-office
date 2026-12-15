@@ -50,6 +50,7 @@ export function reviewEvidenceProblem(dataRoot: string, inputs: readonly ReviewI
         if (input.artifact && !input.gap) {
             try {
                 verifyReviewBytes(dataRoot, input.artifact);
+                for (const { artifact } of input.directoryCapture?.files ?? []) verifyReviewBytes(dataRoot, artifact);
                 available.add(input.id);
                 continue;
             } catch (error) {

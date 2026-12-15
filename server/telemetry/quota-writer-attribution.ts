@@ -14,12 +14,15 @@ interface Receipt {
     guardian: {id: string; sha256: string} | null; usage: string; cost: string;
 }
 
+// These versions preserve the request, turn and completion records used below.
+const attributedCliVersions = new Set(['0.171.0', '0.177.3']);
+
 async function nativeThread(thread: NativeThread, role: 'writer' | 'guardian', model: string, effort: string) {
     const file = await readCodexRollout(thread.path);
     if ('reason' in file || nativeFileIdentity(thread.path) !== thread.identity)
         throw new Error('Quota writer native evidence is unavailable or changed');
     const usage = attributedThread(file.text,thread,role,model,effort);
-    if (usage.cliVersion !== '0.171.0' || !usage.requests.length)
+    if (!usage.cliVersion || !attributedCliVersions.has(usage.cliVersion) || !usage.requests.length)
         throw new Error('Unsupported or empty quota writer attribution');
     return {file,usage};
 }

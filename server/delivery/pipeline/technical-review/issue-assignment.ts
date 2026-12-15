@@ -34,10 +34,11 @@ export function createReviewDispatch(delivery: GitHubDelivery, job: TicketJob, i
                 throw new Error('Technical review assignment or qualified instructions changed');
             if (harnessDelivers(store, job)) requireDeliveryAuthority(store, job);
             const approved = writer.inputs.map(input => ({ id: input.id, path: input.artifact?.path ?? null, required: input.required,
-                gap: input.gap ?? (input.artifact ? null : 'missing') }));
+                gap: input.gap ?? (input.artifact ? null : 'missing'), freshDirectoryCapture: input.directoryCapture?.observedAt }));
             const manifestPath = resolve(dir, 'technical-review-assignment.json');
             const fullPrompt = `${prompt()}\nTECHNICAL REVIEW ASSIGNMENT: ${manifestPath}\n` +
                 `Read supplied writer evidence through the verified paths below. Original locators are provenance. Use the frozen issue and comments as the instructions. ` +
+                `For a fresh directory capture, use the manifest's file paths and digests and verify source provenance independently. Its timestamp is a fresh observation. ` +
                 `Report independent provider reads as your own observations. In citedInputIds list only the supplied IDs relied on. ` +
                 `For a served Office knowledge lookup, cite lookup:<assignment>:<index> alongside the applicable knowledge citation. ` +
                 `Report required gaps explicitly. SUPPLIED INPUTS: ${JSON.stringify(approved)}`;
