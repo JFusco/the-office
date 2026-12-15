@@ -2422,6 +2422,13 @@ Morgan or Joe:
   pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
   A write refused before it took effect is a known outcome and does not stop a completed run.
+  Morgan receives the last read-back summary, open or changed effects with their latest saved disposition
+  and a bounded evidence excerpt, and the scheduler's provisional next observation when one remains.
+  Earlier checks stay in the store. A prior disposition only guides
+  attention. Each timed check still covers every original call and saved receipt with fresh evidence.
+  Reconciliation never replays a write or establishes native completion on its own.
+- Harper can use one knowledge claim to review two [routine completions](knowledge-loop.md#when-harper-runs)
+  together. Each keeps its own evidence and outcome. Blocked work receives a separate review.
 - A failed project refresh or assignment read is retried by Ellis; Morgan is told only after
   three failures in a row. While a GitHub quota hold stands neither is retried or counted (see GitHub
   quota hold). The Azure monitor's reads are read-only, so a lingering helper is not

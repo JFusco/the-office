@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RetrospectivePacket } from './retrospective-facts';
 import { LESSON_KINDS, LESSON_STAGES, type LessonKind, type LessonStage } from '../../src/contracts/knowledge';
 
 const Kind = z.enum(LESSON_KINDS as [LessonKind, ...LessonKind[]]);
@@ -29,6 +30,29 @@ export const RetrospectiveResultSchema = z.object({
     improvements: z.array(z.object({ destination: z.enum(['project', 'office']).default('project'), cause: z.string().min(1).max(300), change: z.string().min(1).max(1500), regression: z.string().min(1).max(1500), acceptance: z.array(z.string().max(500)).min(1).max(8), evidenceIds: z.array(z.string().max(300)).min(1).max(5) }).strict()).max(3).default([]),
 }).strict();
 export type RetrospectiveResult = z.infer<typeof RetrospectiveResultSchema>;
+
+/** Validate the full response before either subject can be accepted. */
+export function pairedResultSchema(first: RetrospectivePacket, second: RetrospectivePacket) {
+    const packets = [first, second];
+    return z.object({ reviews: z.array(z.object({
+        id: z.enum([first.trigger.id, second.trigger.id]), result: RetrospectiveResultSchema,
+    }).strict()).length(2) }).strict().refine(({ reviews }) => {
+        const updated = reviews.flatMap(row => row.result.lessons
+            .filter(lesson => lesson.action === 'update' || lesson.action === 'supersede').map(lesson => lesson.targetId));
+        return new Set(updated).size === updated.length;
+    }, 'Conflicting lesson edits require separate reviews').refine(({ reviews }) => packets.every(packet => {
+        const result = reviews.find(row => row.id === packet.trigger.id)?.result;
+        return result && !result.unblock && [...result.lessons, ...result.improvements].every(proposal =>
+            proposal.evidenceIds.every(id => Object.hasOwn(packet.catalog, id)));
+    }), 'Expected one result per completion with only its own evidence').refine(({ reviews }) => packets.every(packet => {
+        const result = reviews.find(row => row.id === packet.trigger.id)?.result;
+        return result && result.lessons.every(lesson => {
+            if (lesson.action === 'add') return true;
+            if (lesson.action === 'share') return packet.elsewhere?.some(target => target.id === lesson.targetId);
+            return packet.activeLessons.some(target => target.id === lesson.targetId && target.scope === 'project');
+        });
+    }), 'Lesson curation targets must appear in the corresponding packet');
+}
 
 /** Friday roll-up: a short narrative plus at most three office-wide proposals for Joe. */
 export const RollupResultSchema = z.object({

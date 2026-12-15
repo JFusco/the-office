@@ -1,3 +1,4 @@
+import { readbackHandoff } from './readback-handoff';
 import { vendorReadbackDetail, strictVendorRejectionHint } from '../../src/contracts/vendor-review-readback';
 import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackRoute } from './vendor-readback-action';
 import { reconcilePreToolVendorReview } from './pre-tool-vendor-readback';
@@ -89,7 +90,8 @@ export class GitHubMaintenance {
         const schema = MaintenanceSchema.extend({ coverage: maintenanceCoverageSchema(original.packet) }).strict();
         const result = await this.agents.run('pm', `Read back ${this.store.project.name} maintenance ${id}. READ ONLY. Never repeat a write or stage. ${MAINTENANCE_NATIVE_GUIDANCE}
 Original input: ${JSON.stringify(original.packet)}
-Original run: ${JSON.stringify(run)}
+Recovery handoff (historical evidence only): ${JSON.stringify(readbackHandoff(run, original.packet))}
+Start with outstanding effects and changed or new evidence. Report what has changed. Recheck every original call and receipt against fresh evidence even when prior coverage was available. The scheduler owns the next observation.
 Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, { readOnly: true, stage: 'maintenance-readback', requestId: run.id });
         original.assertClaimed();
         const verified = result.outcome === 'passed' && maintenanceCoveragePassed(original.packet, result.coverage) && !result.receipts.some(r => !r.verified || r.uncertain);
