@@ -5,6 +5,7 @@ import { BASE, HEAD, cleanupFakes, fakeGitHub } from '../support/fake-github';
 import { resumeStaleBaseUpdate } from '../../../../server/delivery/recovery/stale-base-update';
 import { conflictRefreshInstruction } from '../../../../server/delivery/harness/stage-instructions';
 import { withAssignment } from '../../../../server/workers/assignment-context';
+import { inventoryStartupWait } from '../../../../server/scheduling/inventory-startup-wait';
 import { enqueueRequest } from '../../../../server/scheduling/requests';
 import { digest } from '../../../../server/store/readback-evidence';
 import { workerProfile } from '../../../../server/workers/worker-profiles';
@@ -135,4 +136,16 @@ test('leaves an up-to-date result for normal reconciliation without moving the c
     await expect(x.resume()).resolves.toBe(false);
     expect(x.job).toEqual(before);
     expect(x.f.state.local.head).toBe(LOCAL);
+});
+
+
+test('the admitted reconciliation waits in the queue while another session owns the original ticket', () => {
+    const x = fixture();
+    x.request.status = 'queued';
+    const report = { fresh: true, complete: true, ownership: { status: 'owned' } };
+    const bridge = { firstCompleteAt: new Date().toISOString(), forProject: () => report } as never;
+    expect(inventoryStartupWait(x.f.store, x.request, bridge)).toMatchObject({ state: 'waiting' });
+    expect(x.request.status).toBe('queued');
+    report.ownership.status = 'clear';
+    expect(inventoryStartupWait(x.f.store, x.request, bridge)).toBeNull();
 });

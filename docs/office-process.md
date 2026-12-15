@@ -2407,11 +2407,11 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` whose head is the board-preflight head its job admits;
+  - `reconcile-base-update` for a bound board preflight or the completed writer of a stale base update;
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
   Other work keeps running. The startup wait ends at the first read with complete coverage.
-  Of these requests, only the headed recovery of a declined technical review also waits before
+  A headed recovery of a declined technical review or stale base update also waits before
   claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
   return as inventory or ownership changes. The request's own ownership check still runs at
   execution. A startup wait alone records no stopped work. A hold on the request's key and a
