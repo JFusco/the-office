@@ -1,6 +1,8 @@
 ---
 topics: [planning-and-learning]
 plans: [2026-12-15-reduce-repeated-work-in-learning-and-recovery-a043a0832e.md]
+issue: 'https://github.com/jfusco/the-office/issues/2011'
+issues: ['https://github.com/jfusco/the-office/issues/2011']
 ---
 # Routine learning and recovery
 
