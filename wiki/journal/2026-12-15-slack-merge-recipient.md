@@ -1,8 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-15-resolve-slack-merge-recipients-from-directory-evidence-fb5c813a9e.md]
-issue: 'https://github.com/JFusco/the-office/issues/2006'
-issues: ['https://github.com/JFusco/the-office/issues/2006']
+issue: 'https://github.com/jfusco/the-office/issues/2006'
+issues: ['https://github.com/jfusco/the-office/issues/2006']
 ---
 
 # Resolve a merge recipient before the sender takes over
