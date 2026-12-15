@@ -1034,6 +1034,12 @@ For drafts published by the older CMS maintenance workflow, the harness still ve
 historical run, issue, and reviewed head before marking the draft ready. Existing recovery
 jobs retain their own evidence and merge authority.
 
+### Waiting for npm releases
+
+The optional GitHub project setting `policy.npmPublisher` is `push` when pushes trigger Release and `quality` when a successful Quality run triggers it. Configure the latter only after the release workflow names its triggering run, attempt and SHA. Leave this setting absent for other projects.
+
+Before an Office merge and during final preflight, the harness checks the current target and its Release runs. It waits through active publication. A semantic-release commit can use its parent's successful workflow when the published GitHub Release and tag identify that exact commit. Missing trigger evidence on a new commit gets a fifteen-minute window. Morgan investigates older gaps and incomplete reads. The normal merge observer checks again. This operation cannot publish a package or certify npm contents, and all prior merge approvals and Effect checks still apply.
+
 ### Release-marker check
 
 CMS release analysis drops every commit whose message contains `[skip release]`, so a marked commit
