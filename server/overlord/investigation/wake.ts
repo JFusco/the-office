@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { workKey } from '../../../src/contracts/work';
 import type { DailyCheckpoint, MaintenanceRun } from '../../../src/shared';
 import { LANES } from '../../incidents/observe-projects';
 import { freezeReads } from '../../incidents/repair/freeze-reads';
@@ -138,8 +139,27 @@ function maintenanceOwner(store: Store, sessions: ProjectRead['sessions'], run: 
 
 export function projectLeads(offices: ProjectRead, item: Parameters<Offices['projection']>[0], owner: (key: string) => string) {
     const { store } = item;
-    return leads(store, LANES.flatMap(lane => offices.projection(item, lane)), offices.incidents.current(),
-        (key, run, checkpoint, hold) => run ? maintenanceOwner(store, offices.sessions, run, checkpoint, hold) : owner(key));
+    const delivery = new Set<string>();
+    const progress = LANES.flatMap(lane => {
+        const rows = offices.projection(item, lane);
+        if (lane === 'delivery') for (const row of rows) {
+            if (row.eligibility.state === 'blocked') delivery.add(workKey(row.work));
+        }
+        return rows;
+    });
+    return leads(store, progress, offices.incidents.current(),
+        (key, run, checkpoint, hold) => run ? maintenanceOwner(store, offices.sessions, run, checkpoint, hold) : owner(key))
+        .map(lead => ({ ...lead, deliveryLane: lead.rows.some(row => delivery.has(workKey(row.work))) }));
+}
+
+/** Use the same lane as the visible blocked queue, regardless of stage or project.
+ * Timed follow-ups with no new facts share the ordinary queue with other lanes. */
+export function nextInvestigation(queue: Candidate[]) {
+    const currentDelivery = ({ lead, last }: Candidate) => lead.deliveryLane &&
+        (last?.state !== 'waiting' || last.evidence !== lead.evidence);
+    return [...queue].sort((a, b) => Number(!!currentDelivery(b)) - Number(!!currentDelivery(a)) ||
+        (a.last?.at || '').localeCompare(b.last?.at || '') ||
+        b.lead.rows.length - a.lead.rows.length)[0];
 }
 
 /** One Office-wide turn budget per normal drive. The HTTP caller supplies no work identity or tools. */
@@ -156,8 +176,7 @@ export function wake(offices: Offices, data: string, release: string, open: () =
         queue.push(...candidates(store, read, available));
     }
     if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === 'overlord-investigation'))) return 'busy';
-    const candidate = queue.sort((a, b) => (a.last?.at || '').localeCompare(b.last?.at || '') ||
-        b.lead.rows.length - a.lead.rows.length)[0];
+    const candidate = nextInvestigation(queue);
     if (!candidate || !available()) return 'idle';
     const entry = reserve(candidate, release);
     if (!entry) return 'busy';

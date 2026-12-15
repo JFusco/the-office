@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { candidates, projectLeads, reserve, runInvestigation } from '../../../../server/overlord/investigation/wake';
+import { candidates, nextInvestigation, projectLeads, reserve, runInvestigation } from '../../../../server/overlord/investigation/wake';
 import { latest } from '../../../../server/overlord/investigation/journal';
 import { leads } from '../../../../server/overlord/investigation/sources';
 import { LANES } from '../../../../server/incidents/observe-projects';
@@ -201,4 +201,53 @@ test('a blocked brief survives a silent worker and reaches Harper once without a
     candidates(store, read);
     expect(latest(store)[0].pendingAdvice).toBeUndefined();
     expect(store.state.messages.filter(message => message.from === 'knowledge' && message.body.includes(entry.finding))).toHaveLength(1);
+});
+
+test('current delivery work precedes historical operations across projects, including an unfamiliar stage', async () => {
+    const background = stopped(), delivery = stopped('native');
+    const project = (row: typeof background, lane: string) => {
+        const { store, blocked } = row;
+        const projection = (_: unknown, requested: string) => requested === lane ? blocked : [];
+        const offices = { projection, incidents: { current: () => [] } };
+        const read = () => projectLeads(offices as never, { store } as never, () => 'unknown');
+        return () => candidates(store, read);
+    };
+    background.blocked[0].stage = 'refresh';
+    background.blocked[0].work.kind = 'reconciliation';
+    delivery.blocked[0].stage = 'unfamiliar';
+    delivery.blocked[0].work.kind = 'assessment';
+    const operations = project(background, 'operations'), active = project(delivery, 'delivery');
+    const candidate = active()[0];
+    expect(candidate.store.project.id).not.toBe(background.store.project.id);
+    for (const queue of [[...operations(), candidate], [candidate, ...operations()]]) {
+        expect(nextInvestigation(queue)).toBe(candidate);
+        expect(queue).toHaveLength(2);
+    }
+    const entry = reserve(candidate, delivery.commit)!;
+    await runInvestigation(candidate, entry, () => true, async () => ({ ...answer, briefTeam: false, revisitMinutes: 5 }));
+    expect(active()).toHaveLength(0);
+    expect(nextInvestigation([...active(), ...operations()]).store).toBe(background.store);
+
+    const now = Date.parse(latest(delivery.store)[0].nextAt!);
+    vi.spyOn(delivery.store.clock, 'now').mockReturnValue(new Date(now));
+    expect(active()).toHaveLength(1);
+    expect(nextInvestigation([...active(), ...operations()]).store).toBe(background.store);
+    delivery.blocked[0].eligibility.reason = 'Fresh evidence';
+    expect(nextInvestigation([...operations(), ...active()]).store).toBe(delivery.store);
+});
+
+test('a continuing delivery keeps its place after a slice, with new deliveries first', async () => {
+    const { store, blocked, commit } = stopped();
+    const operation = { ...blocked[0], stage: 'poll', work: { ...blocked[0].work, id: 'prior' } };
+    const projection = (_: unknown, requested: string) => requested === 'delivery' ? blocked : requested === 'operations' ? [operation] : [];
+    const offices = { projection, incidents: { current: () => [] } };
+    const read = () => projectLeads(offices as never, { store } as never, () => 'clear');
+    const candidate = nextInvestigation(candidates(store, read));
+    const entry = reserve(candidate, commit)!;
+    await runInvestigation(candidate, entry, () => true, async () => undefined);
+    vi.spyOn(store.clock, 'now').mockReturnValue(new Date(latest(store)[0].nextAt!));
+    expect(nextInvestigation(candidates(store, read)).lead.id).toBe(entry.id);
+    blocked.push({ ...blocked[0], work: { ...blocked[0].work, id: 'new' } });
+    expect(nextInvestigation(candidates(store, read)).lead.work.id).toBe('new');
+    expect(nextInvestigation([])).toBeUndefined();
 });
