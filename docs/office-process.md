@@ -3475,6 +3475,10 @@ identity intact and no later recurrence or outstanding write for that subject. T
 digest survives a change of head or episode. When its details are unavailable they remain
 unknown. The projections neither change verdicts nor authorize any work.
 
+### Closing out a verified successor publication
+
+A stopped push publisher can reconcile an original failed release with an exact successor attempt. Office checks the original merge and unrelated workflow outcomes, verifies the successor still contains the merged source after wiki reconciliation, checks the release commit and tag, and verifies the npm archive against signed provenance for the configured workflow. A completed audit of the original diagnostic worker must account for every call. The capture’s own pre-launch refusal remains separate. Only then do the original issue and PR enter the usual closeout. No new release or workflow attempt is dispatched.
+
 ### Working through blocked items
 
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes.

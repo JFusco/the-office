@@ -317,6 +317,7 @@ export interface TicketJob {
         summary: string;
     };
     ciFollowupKey?: string;
+    ciPublisherRecovery?: import('./contracts/publisher-recovery').PublisherRecovery;
     ciRecoveryAttemptAt?: string;
     ciDiagnosticInput?: import('./contracts/workflow-log-input').WorkflowLogInput;
     ciDiagnosticAssignment?: import('./contracts/workflow-log-input').WorkflowLogAssignment;
