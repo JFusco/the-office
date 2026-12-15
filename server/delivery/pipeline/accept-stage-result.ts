@@ -438,13 +438,12 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             return;
         }
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
+        if (job.stage === 'update-base' && job.repairReason === 'conflicts')
+            acceptConflictRepair(job, result, handsOff(this.store), result.commit);
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;
-        if (job.stage === 'update-base' && job.repairReason === 'conflicts') {
-            acceptConflictRepair(job, result, handsOff(this.store));
-            delete job.baseRefreshResume;
-        }
+        if (job.stage === 'update-base') delete job.baseRefreshResume;
     }
     if (job.stage === 'draft') {
         if (job.pr && result.prId !== job.pr)

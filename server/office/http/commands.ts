@@ -1,3 +1,4 @@
+import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
@@ -211,7 +212,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'approve-merge': assertHarnessMayMerge(store); return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-activation':
             case 'reconcile-review': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
-            case 'reconcile-base-update': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
+            case 'reconcile-base-update': {
+                const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
+                const original = jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker;
+                return json({ accepted: true, id: enqueueRequest(store, action, key, head || (original && original.id) || '').id }, 202);
+            }
             case 'reconcile-closeout': return json({ accepted: true, id: enqueueCloseoutReconciliation(store, key, head || '', closeoutSupervisionProof).id }, 202);
             case 'prepare-pr':
                 coordinator!.preparePR(key);

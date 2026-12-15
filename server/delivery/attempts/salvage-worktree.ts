@@ -42,7 +42,7 @@ async function keptWork(read: Read, object: string): Promise<{ abandoned: string
  * reset is reset only while its head and contents, untracked files included, are exactly what
  * the ref keeps. Otherwise it is refused before any reset or clean, naming the ref.
  */
-export async function salvageWorktree(execute: Execute, input: { worktree: string; branch: string; accepted: string; ref: string; unchangedOnly?: boolean }, guard: () => void = () => {}): Promise<{ abandoned: string; ref: string }> {
+export async function salvageWorktree(execute: Execute, input: { worktree: string; branch: string; accepted: string; ref: string; unchangedOnly?: boolean; expectedAbandoned?: string }, guard: () => void = () => {}): Promise<{ abandoned: string; ref: string }> {
     const { worktree, branch, accepted, ref } = input;
     const read: Read = async (...args) => (await execute('git', args, {
         cwd: worktree, timeout: 30000, readOnly: true, env: { GIT_OPTIONAL_LOCKS: '0' },
@@ -75,8 +75,13 @@ export async function salvageWorktree(execute: Execute, input: { worktree: strin
     const reset = async (abandoned: string, kept: string) => {
         const at = kept ? ` Unfinished work is kept at ${kept}.` : '';
         try {
-            await write(['reset', '--hard', accepted]);
-            await write(['clean', '-fd']);
+            if (input.expectedAbandoned) {
+                // This recovery read back a clean result. Preserve any concurrent edit or untracked file.
+                await write(['reset', '--keep', accepted]);
+            } else {
+                await write(['reset', '--hard', accepted]);
+                await write(['clean', '-fd']);
+            }
         }
         catch (error) { throw new Error(`Worktree reset did not finish.${at} ${String(error)}`, { cause: error }); }
         if (await read('rev-parse', 'HEAD') !== accepted || await read('status', '--porcelain=v1', '--untracked-files=all'))
@@ -92,6 +97,8 @@ export async function salvageWorktree(execute: Execute, input: { worktree: strin
         return {abandoned:head,ref:''};
     }
     if (!object) {
+        if (input.expectedAbandoned && (head !== input.expectedAbandoned || status))
+            throw new Error('Worktree no longer matches the clean original result');
         // A commit object made directly from the index leaves the branch in place.
         const saved = status
             ? await retry('could not snapshot the worktree', async () => write(['commit-tree', await snapshotTree(), '-p', head, '-m', SNAPSHOT]))
@@ -108,6 +115,8 @@ export async function salvageWorktree(execute: Execute, input: { worktree: strin
     }
 
     const kept = await keptWork(readKept, object);
+    if (input.expectedAbandoned && (kept.abandoned !== input.expectedAbandoned || kept.snapshot))
+        throw disagrees('The preserved work differs from the original completed result');
     if (head === accepted && !status) {
         // Git can return no revision for both a missing pseudoref and an unreadable file.
         const before = await readKept('rev-parse', '--revs-only', '--end-of-options', 'ORIG_HEAD^{commit}');

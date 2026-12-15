@@ -362,7 +362,7 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
                 instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
-            instructions += `\n${writerRestartInstruction(job)}`;
+            if (!job.baseRefreshResume) instructions += `\n${writerRestartInstruction(job)}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
             // The exceptional prepare-pr worker still owns its retarget/promotion steps.
             if (handsOff(this.store))

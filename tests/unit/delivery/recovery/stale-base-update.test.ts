@@ -65,12 +65,32 @@ function fixture() {
         refresh: vi.fn(async () => {}),
         forProject: vi.fn(() => ({ fresh: true, complete: true, project: project.id, key: job.key, ownership: { status: 'clear' } })),
     } as never;
-    let mergeBase = HEAD;
+    let mergeBase = HEAD, preserved = '';
+    f.state.local.head = LOCAL;
     f.delivery.execute = vi.fn(async (program, args, options) => {
         expect(program).toBe('git');
+        if (args[0] === 'update-ref') {
+            expect(args[2]).toBe(LOCAL);
+            expect(preserved).toBe('');
+            preserved = LOCAL;
+            return '';
+        }
+        if (args[0] === 'reset') {
+            expect(preserved).toBe(LOCAL);
+            expect(args).toEqual(['reset', '--keep', HEAD]);
+            f.state.local.head = HEAD;
+            return '';
+        }
+        if (args[0] === 'clean') return '';
         expect(options?.readOnly).toBe(true);
-        if (args[0] === 'rev-parse') return BASE;
+        if (args[0] === 'rev-parse') {
+            if (args[1] === 'HEAD') return f.state.local.head;
+            if (args.at(-1)?.startsWith('refs/office/salvage/')) return preserved;
+            return BASE;
+        }
         if (args[0] === 'merge-base') return mergeBase;
+        if (args[0] === 'for-each-ref' || args[0] === 'cat-file' || args[0] === 'status' || args[0] === 'submodule') return '';
+        if (args[0] === 'branch') return job.branch;
         throw new Error('Unexpected command ' + args.join(' '));
     });
     const request = enqueueRequest(f.store, 'reconcile-base-update', job.key, worker.id);
@@ -87,17 +107,18 @@ test('queues the original PR with the saved local merge and keeps all prior resu
         steps: history, baseRefreshResume: { localHead: LOCAL, publishedHead: HEAD, requestId: x.request.id } });
     const prompt = conflictRefreshInstruction(x.f.store.project, x.job, x.f.store.dataRoot);
     expect(prompt).toContain('reviewed at ' + HEAD);
-    expect(prompt).toContain('HEAD is exactly ' + LOCAL);
+    expect(prompt).toContain('HEAD is exactly ' + HEAD);
+    expect(prompt).toContain('preserved merge ' + LOCAL);
+    expect(x.f.state.local.head).toBe(HEAD);
     await expect(x.resume()).rejects.toThrow('stopped, finished conflict update');
 });
 
-test.each(['published head', 'uncertain receipt', 'dirty worktree', 'current base', 'changed proof', 'held owner'])(
+test.each(['published head', 'uncertain receipt', 'dirty worktree', 'changed proof', 'held owner'])(
     'preserves the stop when the %s precondition fails', async reason => {
         const x = fixture();
         if (reason === 'published head') x.pr.head.sha = 'd'.repeat(40);
         if (reason === 'uncertain receipt') x.result.receipts.push({ id: 'uncertain', uncertain: true } as StageResult['receipts'][number]);
         if (reason === 'dirty worktree') x.f.state.local.dirty = true;
-        if (reason === 'current base') x.upToDate();
         if (reason === 'changed proof') x.result.receipts.push({ id: 'added', verified: true, uncertain: false } as StageResult['receipts'][number]);
         if (reason === 'held owner') vi.mocked(x.f.delivery.sessionBridge!.forProject).mockReturnValueOnce({
             fresh: true, complete: true, project: x.f.store.project.id, key: x.job.key, ownership: { status: 'owned' },
@@ -107,3 +128,11 @@ test.each(['published head', 'uncertain receipt', 'dirty worktree', 'current bas
         expect(x.job).toEqual(before);
     },
 );
+
+test('leaves an up-to-date result for normal reconciliation without moving the checkout', async () => {
+    const x = fixture(), before = structuredClone(x.job);
+    x.upToDate();
+    await expect(x.resume()).resolves.toBe(false);
+    expect(x.job).toEqual(before);
+    expect(x.f.state.local.head).toBe(LOCAL);
+});
