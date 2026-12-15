@@ -13,6 +13,7 @@ import { followPolicy } from '../follow-policy';
 import { digest } from '../repair-case';
 import { due, latest, observe, record, type Entry } from './journal';
 import { investigate } from './session';
+import { investigationOwner, investigationStage } from './claim';
 import { leads, sourceFacts, type Lead } from './sources';
 
 function deliverBrief(store: Store, entry: Entry) {
@@ -55,8 +56,8 @@ export function candidates(store: Store, read: () => Lead[], enabled = () => tru
 type Candidate = ReturnType<typeof candidates>[number];
 export function reserve({ store, lead, last }: Candidate, release: string) {
     return store.transaction(() => {
-        const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: 'overlord-investigation' },
-            'Overlord', 'overlord-investigation', 'operations');
+        const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: investigationStage },
+            investigationOwner, investigationStage, 'operations');
         if (!claim) return;
         const now = store.clock.now().toISOString();
         const same = last?.episode === lead.episode;
@@ -175,7 +176,7 @@ export function wake(offices: Offices, data: string, release: string, open: () =
         const read = () => projectLeads(offices, item, key => owner(project, key));
         queue.push(...candidates(store, read, available));
     }
-    if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === 'overlord-investigation'))) return 'busy';
+    if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === investigationStage))) return 'busy';
     const candidate = nextInvestigation(queue);
     if (!candidate || !available()) return 'idle';
     const entry = reserve(candidate, release);
