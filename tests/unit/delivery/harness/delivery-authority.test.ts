@@ -59,6 +59,26 @@ test('unknown delivery/reconciliation and same-job cross-kind stopping claims bl
     f.store.finishClaim(f.claim.id, 'completed');
     expect(withAssignment(competitor, 'delivery', () => assessDeliveryAuthority(f.store, f.job).authorized)).toBe(false);
 });
+test('the read-only Overlord investigation can run alongside an exact delivery claim', () => {
+    const f = fixture();
+    const investigation = f.store.claimWork({ projectId: f.store.project.id, kind: 'reconciliation',
+        id: 'overlord-investigation' }, 'Overlord', 'overlord-investigation', 'operations')!;
+    expect(investigation.status).toBe('running');
+    expect(f.run(() => assessDeliveryAuthority(f.store, f.job))).toMatchObject({ authorized: true, blockers: [] });
+    expect(withAssignment(investigation, 'delivery', () => assessDeliveryAuthority(f.store, f.job)).authorized).toBe(false);
+});
+test.each([
+    ['another owner', 'Office', 'overlord-investigation', 'operations'],
+    ['another stage', 'Overlord', 'overlord-recovery', 'operations'],
+    ['another lane', 'Overlord', 'overlord-investigation', 'delivery'],
+] as const)('an investigation-shaped claim with %s remains a possible delivery conflict', (_, owner, stage, lane) => {
+    const f = fixture();
+    const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'reconciliation',
+        id: 'overlord-investigation' }, owner, stage, lane)!;
+    expect(f.run(() => assessDeliveryAuthority(f.store, f.job))).toMatchObject({
+        authorized: false, blockers: [claim.id + ': Unidentified delivery or reconciliation claim'],
+    });
+});
 test('eligibility grants no write; drain permits existing stage, pause and hold do not', () => {
     const f = fixture(); f.store.finishClaim(f.claim.id, 'completed'); expect(assessDeliveryEligibility(f.store, f.job).eligible).toBe(true);
     expect(assessDeliveryAuthority(f.store, f.job).authorized).toBe(false);

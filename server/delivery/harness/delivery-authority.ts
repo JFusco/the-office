@@ -3,6 +3,7 @@ import { dashboardBlock } from '../intake/dependency-bots/dashboard-identity';
 import { isDeepStrictEqual } from 'node:util';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
+import { isInvestigationClaim } from '../../overlord/investigation/claim';
 import { type HarnessRequest, type TicketJob, type WorkTime } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { deliveryAdmission } from './delivery-admission';
@@ -71,6 +72,7 @@ function assess(store: Store, job: TicketJob, input: DeliveryAuthorityInput, res
             found = true;
             continue;
         }
+        if (isInvestigationClaim(claim, store.project.id)) continue;
         const subject = resolveDeliveryWork(store, claim.work);
         if (subject.kind === 'unrelated') continue;
         if (subject.kind === 'unresolved') { conflicts.push(`${claim.id}: ${subject.reason}`); continue; }
