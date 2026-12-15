@@ -50,6 +50,41 @@ test('each veto keeps a draft from running again by itself, and the stop is a pe
     expect(admit(prepared.f, prepared.job)).toMatchObject({ mode: 'draft' });
 });
 
+test('a historical draft stop caused only by a read-only Overlord investigation reuses the bounded publication retry', () => {
+    const { f, job } = transientDraft();
+    const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'reconciliation', id: 'overlord-investigation' },
+        'Overlord', 'overlord-investigation', 'operations')!;
+    job.stop = { kind: 'unclassified', at: claim.claimedAt };
+    job.detail = 'Error: Delivery authority unavailable: ' + claim.id + ': Unidentified delivery or reconciliation claim';
+    f.store.finishClaim(claim.id, 'interrupted');
+    const now = new Date(job.stop.at);
+    expect(deliveryRetryDecision(f.store, job, now)).toMatchObject({ state: 'pending', mode: 'draft' });
+    reconcileReadRetries(f.store, now);
+    reconcileReadRetries(f.store, new Date(job.retry!.nextAt));
+    expect(job.status).toBe('queued');
+    expect(job.retry!.binding!.detail).toContain(claim.id);
+    expect(deliveryRetryDecision(f.store, job, new Date(job.retry!.binding!.queuedAt!))).toMatchObject({ state: 'pending', mode: 'draft' });
+
+    effect(f, job, 'some-unconfirmed-push', 'uncertain');
+    expect(deliveryRetryDecision(f.store, job, now)).toMatchObject({ state: 'ineligible', reason: 'A write of this job is unsettled in the Effects ledger' });
+});
+
+test('a different authority failure or a stop outside the investigation claim interval cannot resume publication', () => {
+    const { f, job } = transientDraft();
+    const claim = f.store.claimWork({ projectId: f.store.project.id, kind: 'reconciliation', id: 'overlord-investigation' },
+        'Overlord', 'overlord-investigation', 'operations')!;
+    const detail = 'Error: Delivery authority unavailable: ' + claim.id + ': Unidentified delivery or reconciliation claim';
+    job.stop = { kind: 'unclassified', at: claim.claimedAt };
+    job.detail = detail + '; another worker owns the job';
+    expect(admit(f, job)).toEqual({ refused: 'The stop is not a transient read' });
+    f.store.finishClaim(claim.id, 'completed');
+    job.detail = detail.replace(claim.id, crypto.randomUUID());
+    expect(admit(f, job)).toEqual({ refused: 'The stop is not a transient read' });
+    job.detail = detail;
+    job.stop.at = new Date(Date.parse(claim.claimedAt) + 60000).toISOString();
+    expect(admit(f, job)).toEqual({ refused: 'The stop is not a transient read' });
+});
+
 test('board recovery takes only uncertain moves of this draft and head with a transient provider diagnostic', () => {
     const cases: [string, (job: TicketJob) => void, RegExp][] = [
         ['a pending move', job => { job.boardUpdates!.at(-1)!.status = 'pending'; }, /started and not settled/],
