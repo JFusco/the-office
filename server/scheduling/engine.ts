@@ -24,7 +24,6 @@ export class Engine {
     slackIdentityContext: () => {
         targetId: string;
         workspaceId: string;
-        permalink: string;
         confirmedAt: string;
     }[] = () => [];
     owner = randomUUID();

@@ -2823,6 +2823,18 @@ an answer that cannot have changed.
   A verified merge with no assignee or reporter for the configured recipients waits 30 minutes for that
   issue and PR. A change to the notice settings ends either wait. Waits are in memory
   (`server/conversations/merge-notice-cooldown.ts`) and clear on restart.
+- **Slack merge recipients.** For each GitHub or Jira person notice the Office records an administrative
+  `slack-recipient` lookup. Its ephemeral Codex connection can list workspaces, search users and read
+  individual profiles. It starts no model turn. Each attempt refreshes the GitHub account or Jira issue
+  identity through the project connection. An explicit People mapping needs one exact current match.
+  Without a mapping, the provider email must match one current profile. A conflicting provider match,
+  unavailable or incomplete directory, ineligible account or ambiguous identity blocks the notice.
+  Confirm the configured organization and workspace. If the native profile omits the workspace ID,
+  only a previous confirmed DM for that same user and workspace plus a current matching provider email
+  and organization can fill the gap. A first contact with direct workspace evidence needs no history.
+  Before handoff, check current authority, person settings and duplicate destinations for that merge.
+  The existing sender verifies the destination again. A read-only retry needs evidence of a lookup and
+  no saved delivery attempt. Read back uncertain deliveries without sending again.
 - **The one durable no-notice reason.** A verified merge older than the valid start of every enabled
   destination can never be sent. Its job keeps a `noMergeNotice` marker (`server/conversations/no-merge-notice.ts`)
   bound to the repository, issue, PR, merge SHA, merge time and a fingerprint of the direct settings

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { currentAssignment } from '../../workers/assignment-context';
 import { CommandFailure } from '../../workers/process';
+import { recordWorkerFailure } from '../../workers/record-failure';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { Role, TicketJob } from '../../../src/shared';
 
@@ -11,7 +12,7 @@ export interface HarnessControl { signal: AbortSignal; onSpawn: (pid: number) =>
  * in the shared worker map, Office pause aborts it and waits for termination, and a work record
  * keeps its process group visible. The record is administrative so it never counts as ticket effort.
  */
-export async function withHarnessWork<T>(delivery: GitHubDelivery, job: TicketJob, role: Role, stage: string, run: (control: HarnessControl) => Promise<T>): Promise<T> {
+export async function withHarnessWork<T>(delivery: Pick<GitHubDelivery, 'store' | 'engine'>, job: Pick<TicketJob, 'id' | 'key'>, role: Role, stage: string, run: (control: HarnessControl) => Promise<T>): Promise<T> {
     const { store } = delivery, agents = delivery.engine.agents;
     if (store.state.paused)
         throw new CommandFailure('Worker cancelled before dispatch: Office paused', 'cancelled', false);
@@ -34,7 +35,10 @@ export async function withHarnessWork<T>(delivery: GitHubDelivery, job: TicketJo
         return value;
     }
     catch (error) {
-        status = controller.signal.aborted ? 'interrupted' : 'failed';
+        const unknownRecipientEffect = stage === 'slack-recipient' && error instanceof CommandFailure &&
+            (error.category === 'uncertain-effect' || error.code);
+        if (unknownRecipientEffect) recordWorkerFailure(store, id, error);
+        status = controller.signal.aborted && !unknownRecipientEffect ? 'interrupted' : 'failed';
         throw error;
     }
     finally {

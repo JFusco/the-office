@@ -1,6 +1,10 @@
 import { noticeMayRun } from '../triage/work-authority';
-import { command } from '../workers/process';
+import { command, CommandFailure } from '../workers/process';
 import { lookupSentNothing } from './recipient-lookup-evidence';
+import { withHarnessWork } from '../delivery/harness/harness-work';
+import { withSlackDirectory, type DirectoryConnection } from './slack/directory-connection';
+import { providerEmail } from './slack/provider-email';
+import { resolveRecipient, checkWorkspaceBindings } from './slack/resolve-recipient';
 import { z } from 'zod';
 import type { Store } from '../store/store';
 import type { Engine } from '../scheduling/engine';
@@ -11,7 +15,6 @@ import { sendMaintenanceNotice } from '../maintenance/brain/send-maintenance-not
 import { channelNoticeAuthorized, queueChannelNotice } from './channel-notice';
 import { shippedSummary, type MergedPR } from './merge-summary';
 export const NoticeSettings = z.object({ enabled: z.boolean(), recipients: z.enum(['assignee', 'reporter', 'both']), workspace: z.string().trim().min(1).max(100), mappings: z.string().max(6000) }).strict();
-const Identity = z.object({ found: z.boolean(), targetId: z.string(), targetName: z.string(), workspaceId: z.string(), evidence: z.array(z.string()), blocker: z.string() }).strict();
 export function noticeState(store: Store) { return store.state.coordination!.notices ??= { policy: { enabled: false, recipients: 'both', workspace: 'Verndale', mappings: '', enabledAt: '' }, entries: [] }; }
 export function configureNotices(store: Store, input: unknown) { const state = noticeState(store), settings = NoticeSettings.parse(input); state.policy = { ...state.policy, ...settings, enabledAt: settings.enabled ? (state.policy.enabled ? state.policy.enabledAt : new Date().toISOString()) : '' }; store.emit('merge-notices-configured', `${store.project.name} merge Slack notices ${settings.enabled ? 'enabled' : 'disabled'}.`, 'pm'); }
 export function queueMergeNotice(store: Store, input: {
@@ -43,7 +46,7 @@ export function queueMergeNotice(store: Store, input: {
         const event = `${store.project.repository}:${input.prUrl}:${input.mergeCommit}:${person.id}`;
         if (entries.some(e => e.event === event))
             continue;
-        entries.push({ id: crypto.randomUUID(), event, key: input.key, ...(input.deliveryId && { deliveryId: input.deliveryId }), prUrl: input.prUrl, mergeCommit: input.mergeCommit, identity: person.id, email: person.email || '', text: mergeText(store, input), createdAt: new Date().toISOString(), status: 'queued', detail: 'Waiting for Morgan to verify the Slack recipient.' });
+        entries.push({ id: crypto.randomUUID(), event, key: input.key, ...(input.deliveryId && { deliveryId: input.deliveryId }), prUrl: input.prUrl, mergeCommit: input.mergeCommit, identity: person.id, email: person.email || '', text: mergeText(store, input), createdAt: new Date().toISOString(), status: 'queued', detail: 'Waiting for the Office to verify the Slack recipient.' });
     }
     store.save();
 }
@@ -69,7 +72,7 @@ export function retryRecipientLookup(store: Store, key: string) {
     store.emit('notice-recipient-recheck', notice.detail, 'pm', key);
 }
 export class MergeNotifications {
-    constructor(private store: Store, private engine: Engine, private execute: typeof command = command) { }
+    constructor(private store: Store, private engine: Engine, private execute: typeof command = command, private directory: DirectoryConnection = withSlackDirectory) { }
     /** Channel posts have a configured, pre-verified target: no recipient lookup, same durable send and read-back. */
     private async postToChannel(notice: MergeNotice) {
         if (!channelNoticeAuthorized(this.store, notice) || !noticeMayRun(this.store.state.coordination!, notice, this.store.state)) {
@@ -103,19 +106,23 @@ export class MergeNotifications {
         notice.status = 'working';
         this.store.save();
         try {
-            if (this.store.project.provider === 'github' && !notice.email) {
-                const user = JSON.parse(await this.execute('gh', ['api', `users/${encodeURIComponent(notice.identity)}`], { cwd: this.store.project.repo, timeout: 60000 }));
-                if (user.login?.toLowerCase() !== notice.identity.toLowerCase())
-                    throw new Error('GitHub recipient identity changed');
-                if (typeof user.email === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user.email)) {
-                    notice.email = user.email;
-                    this.store.save();
+            const { engine } = this;
+            const result = await withHarnessWork({ store: this.store, engine }, notice, 'pm', 'slack-recipient', async control => {
+                try {
+                    notice.email = '';
+                    notice.email = await providerEmail(this.store.project, notice, this.execute, control);
+                    const input = { identity: notice.identity, email: notice.email, workspace: policy.workspace,
+                        mappings: policy.mappings, get bindings() { return engine.slackIdentityContext(); } };
+                    return { target: await this.directory(control.signal, reads => resolveRecipient(input, reads)) };
+                } catch (error) {
+                    if (error instanceof CommandFailure && (error.category === 'uncertain-effect' || error.code)) throw error;
+                    // A negative read is a completed lookup. No sender was dispatched.
+                    return { error };
                 }
-            }
-            const explicit = policy.mappings.split('\n').map(line => line.split('=').map(x => x.trim())).find(parts => parts.length === 2 && parts[0] === notice.identity)?.[1];
-            const target = await this.engine.agents.run('pm', `Resolve a merge-notice Slack recipient. READ ONLY; never send. Project ${this.store.project.name}; provider identity ${JSON.stringify(notice.identity)}; independently supplied provider email ${JSON.stringify(notice.email)}. Workspace must be ${JSON.stringify(policy.workspace)}. ${explicit ? `Joe explicitly mapped this provider identity to Slack person ${JSON.stringify(explicit)}. Resolve that exact unique person and verify active membership/profile in the named workspace.` : 'There is no explicit mapping. Match only a verified identical provider email and Slack profile email; do not infer identity from a similar display name or GitHub login. An absent email or ambiguous match is blocked and needs a mapping in project settings.'} Read live native Slack contracts/profile/search. Verify target U user ID and exact workspace T ID against the current native profile. Historical independently confirmed Office DM bindings: ${JSON.stringify(this.engine.slackIdentityContext())}. These bindings may establish the workspace ID for the SAME user only after a current native profile independently matches the exact provider email and named organization. A profile naming the requested organization plus that same-user confirmed workspace binding is sufficient; do not demand an unavailable raw active-membership flag. Reject any exposed deleted, bot, restricted, or conflicting workspace identity. A binding alone never proves a person match. No Slack Connect/external/shared channel, other workspace, guessed identity, filesystem writes or sends. Return found=false and a precise blocker if unavailable/ambiguous. Record actual identity evidence.`, Identity, { readOnly: true, stage: 'slack-recipient', ticket: notice.key, requestId: notice.id, timeout: 10 * 60 * 1000 });
-            if (!target.found || !/^U[A-Z0-9]+$/.test(target.targetId) || !/^T[A-Z0-9]+$/.test(target.workspaceId) || !target.evidence.length)
-                throw new Error(target.blocker || 'Verified Slack identity is missing; add an explicit project mapping');
+            });
+            if ('error' in result) throw result.error;
+            const { target } = result;
+            checkWorkspaceBindings(engine.slackIdentityContext(), target.targetId, target.workspaceId, target.needsBinding ?? false);
             // Deduplicate assignee/reporter identities that resolve to the same person.
             if (entries.some(other => other.id !== notice.id && other.prUrl === notice.prUrl && other.mergeCommit === notice.mergeCommit && other.resolved?.targetId === target.targetId && other.resolved.workspaceId === target.workspaceId && ['sent', 'working', 'uncertain'].includes(other.status))) {
                 notice.status = 'cancelled';
@@ -124,7 +131,7 @@ export class MergeNotifications {
             }
             notice.resolved = { targetId: target.targetId, targetName: target.targetName, workspaceId: target.workspaceId };
             this.store.save();
-            if (!noticeState(this.store).policy.enabled || personPolicy() !== policyVersion || !noticeMayRun(this.store.state.coordination!, notice, this.store.state)) {
+            if (this.store.state.paused || notice.status !== 'working' || !noticeState(this.store).policy.enabled || personPolicy() !== policyVersion || !noticeMayRun(this.store.state.coordination!, notice, this.store.state)) {
                 notice.status = 'cancelled';
                 notice.detail = 'Notification settings changed during identity resolution.';
                 return;
