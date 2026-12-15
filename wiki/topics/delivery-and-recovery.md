@@ -259,3 +259,7 @@ launch. The original worker's own tool effects and workflow failure cause remain
 separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)
 
 An unresolved stop can reach Overlord for isolated investigation even when its cause has no automatic remedy. The team keeps authority over delivery. An IT check, a command result and the disappearance of a blocked row do not prove that the original objective was met. See the [investigation journal](../journal/2026-12-14-blocked-work-investigations.md).
+
+## Slack merge recipient identity
+
+The Office resolves the recipient from current directory reads before the sender checks the destination independently. A saved mapping or previous message alone never proves identity. Without a workspace ID on the current profile, require a matching organization, exact provider email and confirmed workspace for that same Slack user. Keep the lookup record distinct from the delivery attempt so recovery can repeat a read without repeating a send.

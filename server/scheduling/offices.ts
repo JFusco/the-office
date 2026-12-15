@@ -173,7 +173,7 @@ export class Offices {
             entry.engine.implementationOwnership = async key => { await this.sessions.refresh(); return this.sessions.forProject(entry.store, key); };
             entry.coordinator!.sessionBridge = this.sessions;
             entry.coordinator!.dependencyStores = () => this.stores();
-            entry.engine.slackIdentityContext = () => [...this.entries.values()].flatMap(({ store }) => (store.state.slackDeliveries || []).filter(d => d.status === 'confirmed' && d.targetType === 'person').map(d => ({ targetId: d.targetId, workspaceId: d.workspaceId, permalink: d.permalink, confirmedAt: d.updatedAt }))).slice(-20);
+            entry.engine.slackIdentityContext = () => [...this.entries.values()].flatMap(({ store }) => (store.state.slackDeliveries || []).filter(d => d.status === 'confirmed' && d.targetType === 'person').map(d => ({ targetId: d.targetId, workspaceId: d.workspaceId, confirmedAt: d.updatedAt })));
             entry.conversations.projectOffice = name => {
                 const target = [...this.entries.values()].find(e => e.store.project.id === name || e.store.project.name === name);
                 if (!target)
