@@ -8,6 +8,7 @@ import { decideTechnicalReview } from './decide-review';
 import { reviewInstructionsSnapshot, type ReviewInstructionsSnapshot } from './instructions';
 import { createReviewDispatch } from './issue-assignment';
 import { claimOwnsReview } from './writer-handoff';
+import { refreshReviewDirectoryInputs } from './directory-evidence';
 
 export async function runTechnicalReview(delivery: GitHubDelivery, job: TicketJob, root: string, previousWorkers: Set<string>,
     task: (input: ReviewInstructionsSnapshot) => string, timeout: number, inactivityTimeout: number) {
@@ -23,6 +24,8 @@ export async function runTechnicalReview(delivery: GitHubDelivery, job: TicketJo
         store.emit('technical-review-stopped', reason, 'lead', job.key);
     });
 
+    try { refreshReviewDirectoryInputs(store, job, claim); }
+    catch (error) { refuse('Fresh directory evidence could not be captured. ' + String(error)); return; }
     const scope = await deliveryHints(store, job, '', delivery.execute, delivery.engine.agents.knowledgeContext);
     let inputs: ReviewInstructionsSnapshot;
     try { inputs = await reviewInstructionsSnapshot(delivery, job); }

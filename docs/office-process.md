@@ -1496,6 +1496,10 @@ as `ORIG_HEAD` shows), and otherwise declines before any reset, naming the ref. 
 whose job, run, stage, accepted head, branch, worktree or grant changed while it awaited a read
 writes nothing. Jira/Azure work is unchanged.
 
+### Recapturing a technical review input
+
+A writer's required checks can reference a directory in its owned evidence folder. On an independent review, the Office can copy the current directory members into individually sealed files and give the reviewer a manifest with their names, digests and capture time. The manifest describes a fresh observation. The independent reviewer still checks provenance and scope. The old writer result and every prior review attempt remain in history. Missing files, inputs outside the writer's evidence folder and changed copies remain gaps.
+
 ### A recovered candidate keeps its findings
 
 When the Office adopts a saved implementation candidate, its finding IDs stay with the job

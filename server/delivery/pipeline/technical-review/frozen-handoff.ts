@@ -84,6 +84,11 @@ export function frozenHandoff(facts: FrozenFacts) {
         else {
             const bytes = supply(id, artifact);
             if (bytes) files.set(id, bytes);
+            for (const [i, { artifact }] of (input.directoryCapture?.files ?? []).entries()) {
+                const member = id + '/file/' + i;
+                const content = supply(member, artifact);
+                if (content) files.set(member, content);
+            }
         }
         return { id, required: needed, sha256: artifact?.sha256, producer: input.producer, gap: input.gap };
     });
