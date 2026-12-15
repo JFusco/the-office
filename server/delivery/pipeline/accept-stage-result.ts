@@ -383,7 +383,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         ticket.activity = 'idle';
         learn(true);
         job.status = 'completed';
-        job.detail = job.ciFollowupKey ? `Original merge checks failed; repair ${job.ciFollowupKey} merged and passed verification. Issue closure and Done lane verified; original failures retained.` : 'PR merged, merge Actions passed, issue closed, and Done lane verified.';
+        job.detail = job.ciPublisherRecovery?.proof ? 'The original release failure was retained. Successor npm publication and original delivery closeout were verified.' : job.ciFollowupKey ? `Original merge checks failed; repair ${job.ciFollowupKey} merged and passed verification. Issue closure and Done lane verified; original failures retained.` : 'PR merged, merge Actions passed, issue closed, and Done lane verified.';
         this.store.emit('github-closeout', `${job.key}: merged, verified and closed out.`, 'pm', job.key);
         return;
     }

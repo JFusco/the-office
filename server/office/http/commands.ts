@@ -2,6 +2,7 @@ import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update'
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
+import { admitPublisherRecovery } from '../../delivery/closeout/successor-publication/recover';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../jira-azure/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
@@ -233,6 +234,13 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 requeueWaitedImplement(store, key);
                 break;
             case 'review-pr': {
+                if (parsed.publisherRecovery !== undefined) {
+                    if (url.searchParams.get('project') !== store.project.id) throw new Error('An exact publisher project is required');
+                    const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
+                    if (jobs.length !== 1) throw new Error('A unique original publisher delivery is required');
+                    admitPublisherRecovery(store, jobs[0], head, parsed.publisherRecovery);
+                    return json({ accepted: true, outcome: 'queued' }, 202);
+                }
                 const attestation = parsed.metadataAttestation;
                 if (attestation !== undefined && (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator))
                     throw new Error('An explicit configured project is required for an operator metadata attestation');

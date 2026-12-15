@@ -23,6 +23,7 @@ import { firstDiagnosticAssignment, watchCurrentMergeActions } from './workflow-
 import { inspectWorkflowLog } from './workflow-log/inspect';
 import { exactMergePushRuns, selectLogAttempt, type LogSelection } from './workflow-log/select-attempt';
 import { reconcileCIDiagnosis } from './reconcile-ci-diagnosis';
+import { recoverSuccessorPublication } from '../closeout/successor-publication/recover';
 import { readCIInstructions } from './ci-instructions';
 import { assertDeliveryMayMutate } from '../harness/guards';
 
@@ -78,6 +79,7 @@ export async function queueCIRepair(this: GitHubDelivery, job: TicketJob) {
 }
 
 export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
+    if (job.ciPublisherRecovery) return recoverSuccessorPublication(this, job);
     const first = !job.ciRecoveryAttemptAt && harnessDelivers(this.store, job) ? firstDiagnosticAssignment(this, job) : undefined;
     let selection: LogSelection = { reason: 'incomplete-inventory' };
     const p = await this.verifyPR(job, true);

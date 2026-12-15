@@ -3479,6 +3479,10 @@ identity intact and no later recurrence or outstanding write for that subject. T
 digest survives a change of head or episode. When its details are unavailable they remain
 unknown. The projections neither change verdicts nor authorize any work.
 
+### Closing out a verified successor publication
+
+A stopped push publisher can reconcile an original failed release with an exact successor attempt. Office checks the original merge and unrelated workflow outcomes, verifies the successor still contains the merged source after wiki reconciliation, checks the release commit and tag, and verifies the npm archive against signed provenance for the configured workflow. A completed audit of the original diagnostic worker must account for every call. The capture’s own pre-launch refusal remains separate. Only then do the original issue and PR enter the usual closeout. No new release or workflow attempt is dispatched.
+
 ### Working through blocked items
 
 When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.

@@ -47,7 +47,7 @@ function setup() {
         runs++; expect(task).toContain('EVERY paired call'); expect(options?.readOnly).toBe(true);
         putWorker('ci-recovery-original-readback', true, structuredClone(audit)); return structuredClone(audit) as any;
     };
-    return { ...f, original, roots, nativePath, audit, runs: () => runs };
+    return { ...f, original, roots, nativePath, audit, putWorker, runs: () => runs };
 }
 test('a completed no-write diagnosis is audited once with actual native and worker identities, then reused durably', async () => {
     const f = setup(); expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(true);
@@ -201,4 +201,37 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
     }
     expect(f.runs()).toBe(contradictory ? 0 : 1);
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+});
+
+
+test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained publisher audit with %s evidence', async mode => {
+    const f = setup();
+    const owner = { project: f.store.project.id, repository: f.store.project.repository, job: f.job.id,
+        merge: newHead, run: 123, attempt: 1, invocation: crypto.randomUUID() };
+    const paths = logDestination(f.root, owner, true);
+    const reason = mode === 'unconfirmed capture' ? 'configuration-unavailable' : 'executable-uncertain';
+    const receipt = { version: 1, owner, profile: 'github.com-raw-attempt-logs-v1', destination: 'attempt-logs.zip',
+        implicitGhCache: 'unobserved', soleWriter: 'undetermined', before: 'absent', disposition: 'unknown' as const, reason };
+    writeFileSync(paths.receipt, JSON.stringify(receipt), { mode: 0o600 });
+    f.job.ciDiagnosticInput = { version: 1, state: 'complete', owner,
+        receiptSha256: digest(receipt), disposition: receipt.disposition };
+    f.job.ciDiagnosticAssignment = { version: 1, at: f.job.ciRecoveryAttemptAt!, inputSha256: digest(f.job.ciDiagnosticInput),
+        claim: f.original.claimId, disposition: 'gap', reason };
+    if (mode === 'external call') f.audit.calls[0].classification = 'external';
+    const reader = f.putWorker('ci-recovery-original-readback', true, f.audit);
+    f.job.ciPublisherRecovery = { head: f.job.head, merge: newHead, request: { failedRun: 123, failedAttempt: 1,
+        successorRun: 124, successorAttempt: 1, version: '1.0.0', auditWorker: reader.id } };
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots));
+    if (mode === 'valid') {
+        await expect(reconcile()).resolves.toBe(true);
+        expect(f.job.ciRecoveryNoWriteProof?.readerWorkerId).toBe(reader.id);
+    } else if (mode === 'unconfirmed capture') {
+        await expect(reconcile()).rejects.toThrow('verified pre-launch capture refusal');
+        expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    } else {
+        await expect(reconcile()).resolves.toBe(false);
+        expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    }
+    expect(f.runs()).toBe(0);
+    expect(otherCalls(f.calls)).toHaveLength(0);
 });
