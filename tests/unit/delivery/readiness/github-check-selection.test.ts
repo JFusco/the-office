@@ -149,3 +149,25 @@ test.each(['wrong-head','incomplete','missing-count','unexpected-row'])('empty p
  for(const predicate of [checksPassed,checksPending,checksFailed])expect(()=>predicate(s,f.statuses,head)).toThrow('Complete current-head commit statuses required');
  await expect(currentMergeChecks(f.delivery,f.job,f.pr)).rejects.toThrow('Complete current-head commit statuses required');
 });
+
+test('a fresh publisher read at merge preflight can withdraw a green merge decision',async()=>{
+ const f=fixture(),policies=await import('../../../../server/office/project-policy');
+ const policy=vi.spyOn(policies,'projectPolicy').mockReturnValue(policies.resolveProjectPolicy({id:'tools',provider:'github'},{npmPublisher:'push'}));
+ const now=new Date('2026-01-01T12:00:00Z');
+ f.delivery.store.clock={now:()=>now};
+ const base=f.pr.base.sha;
+ let running=false;
+ f.delivery.api=async(path:string)=>{
+  if(path==='commits/main')return{sha:base,commit:{message:'feature',committer:{date:now.toISOString()}},parents:[]};
+  if(path.startsWith('actions/workflows/release.yml/runs?'))return{total_count:1,workflow_runs:[{
+   id:22,created_at:now.toISOString(),head_branch:'main',head_sha:base,repository:{full_name:repo},head_repository:{full_name:repo},
+   path:'.github/workflows/release.yml',status:running?'in_progress':'completed',conclusion:running?null:'success',event:'push',
+  }]};
+  return f.api(path);
+ };
+ try{
+  await expect(currentMergeChecks(f.delivery,f.job,f.pr)).resolves.toBeDefined();
+  running=true;
+  await expect(currentMergeChecks(f.delivery,f.job,f.pr)).rejects.toBeInstanceOf(CurrentChecksWait);
+ }finally{policy.mockRestore();}
+});
