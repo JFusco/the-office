@@ -67,13 +67,12 @@ describe('read-only work results',()=>{
     });
 });
 
-it('marks unfinished scans while preserving a recent independently recorded failure',async()=>{
+it('withholds jobs with unread identities while preserving independent maintenance',async()=>{
     const store=snapshot();
     store.state.coordination.jobs=[...Array(10100).fill({...job,status:'completed',id:'example',steps:[]}),job];
     const result=await route(store).json();
-    expect(result.coverage.reasons).toEqual(['scan-incomplete']);
-    expect(result.coverage.limited).toBe(true);
-    expect(result.incidents.some((item:{source:string})=>item.source==='delivery')).toBe(true);
+    expect(result.coverage).toMatchObject({reasons:['scan-incomplete'],limited:true,incomplete:true});
+    expect(result.incidents).toMatchObject([{source:'maintenance',members:[{status:'interrupted'},{status:'passed'}]}]);
 });
 
 const day90 = 90 * 86400000;
@@ -83,6 +82,7 @@ const cleanStep = (outcome: string, stage = 'review', findings: { id: string; st
     ({ stage, result: { outcome, findings } });
 const worker = { id: 'worker-row', requestId: job.id, ticket: job.key, stage: 'github-review', status: 'failed', endedAt: workerEnd };
 const smallJob = { ...job, pr: 0, steps: [] };
+const repaired = { branch: 'candidate', ciRepairs: [{ id: 'ci', head, branch: 'candidate', startedAt: at, phase: 'done' }] };
 const maintenanceRef = (key: string) => hash(1, 'demo', 'example/app', 'maintenance', key);
 const deliveryRef = (id: string, repository = 'example/app') => hash(1, 'demo', repository, 'delivery', id);
 
@@ -96,7 +96,7 @@ it('joins the real worker identity, respects accepted completion and ignores exe
     const tasks = ['worker-row', 'accepted', 'execution-only'].map(workerId => ({ ...cleanStep('passed'), workerId }));
     const data = await projected([{ ...smallJob, steps: tasks }], [], [
         worker,
-        { ...worker, id: 'accepted', stage: 'github-lead-pr', completionAccepted: true },
+        { ...worker, id: 'accepted', completionAccepted: true },
         { ...worker, id: 'execution-only', status: 'blocked', executionStatus: 'completed' },
     ]);
     expect(data.coverage.excluded).toBe(0);
@@ -107,14 +107,14 @@ it('joins the real worker identity, respects accepted completion and ignores exe
     ]);
 });
 
-it.each(['other request', 'other ticket', 'missing', 'duplicate', 'over budget'])('keeps the recorded step when its worker link is %s', async scenario => {
+it.each(['other request', 'other ticket', 'missing', 'duplicate', 'over budget'])('withholds the step when its worker link is %s', async scenario => {
     const log = scenario === 'other request'
         ? [{ ...worker, stage: 'review', requestId: 'elsewhere', status: 'interrupted' }]
         : scenario === 'other ticket' ? [{ ...worker, ticket: 'GH-6', status: 'interrupted' }]
         : scenario === 'duplicate' ? [worker, worker]
         : scenario === 'over budget' ? [...Array(10001).fill({ id: 'unexamined' }), worker] : [];
     const data = await projected([{ ...smallJob, steps: [{ ...cleanStep('failed'), workerId: worker.id }] }], [], log);
-    expect(data.incidents[0].members).toEqual([{ source: 'review', at, fallback: true, status: 'failed', findings: [] }]);
+    expect(data.incidents).toEqual([]);
     expect(data.coverage).toEqual({
         limited: scenario === 'over budget', incomplete: true, excluded: scenario === 'duplicate' ? 2 : 1,
         reasons: scenario === 'over budget' ? ['scan-incomplete'] : [], github: 'unavailable',
@@ -125,7 +125,7 @@ it.each([
     [now - day90, true], [now - day90 - 1, false], [now + 1, false],
 ])('uses the inclusive retention and future bounds on worker end %i', async (end, retained) => {
     const data = await projected([{
-        ...smallJob, updatedAt: at, steps: [{ ...cleanStep('failed'), workerId: worker.id }],
+        ...smallJob, requestedAt: iso(now - day90 - 2), updatedAt: at, steps: [{ ...cleanStep('failed'), workerId: worker.id }],
     }], [], [{ ...worker, endedAt: iso(end) }]);
     expect(data.coverage).toMatchObject({ incomplete: !retained, excluded: Number(!retained) });
     expect(data.incidents.flatMap(incident => incident.members)).toEqual(retained
@@ -157,7 +157,7 @@ it('counts qualifying job and run statuses without a usable date', async () => {
     const data = await projected([
         { ...smallJob, status: 'blocked', requestedAt: iso(now + 1), updatedAt: at },
         { ...smallJob, id: 'bad-update', status: 'interrupted', updatedAt: 'invalid' },
-        { ...smallJob, id: 'repair-without-start', requestedAt: '', repairCycle: { attempts: 1 } },
+        { ...smallJob, ...repaired, id: 'repair-without-start', requestedAt: '', repairCycle: { attempts: 1 } },
         { ...smallJob, id: 'valid', status: 'blocked' },
     ], [
         { ...run, id: 'future', status: 'blocked', endedAt: iso(now + 1) },
@@ -182,7 +182,7 @@ it.each(['valid', 'job', 'stage', 'head', 'stop', 'empty stop', 'invalid stop', 
         if (scenario === 'changed job head') scoped.head = '3'.repeat(40);
         if (scenario === 'invalid SHA') binding.head = retry.head = scoped.head = 'abc';
         const data = await projected([{ ...scoped, retry: scenario === 'unbound' ? { ...retry, binding: undefined } : retry }]);
-        const valid = scenario === 'valid' || scenario === 'old stop';
+        const valid = scenario === 'valid';
         expect(data.incidents.flatMap(incident => incident.members.map(member => member.status))).toEqual(valid ? ['passed', 'repair'] : []);
         expect(data.coverage.excluded).toBe(Number(!valid && scenario !== 'unbound'));
     },
@@ -196,7 +196,7 @@ it.each(['blocked', 'interrupted'])('retains the %s job separately from a retry 
         [{ retry }, true, 0],
         [{ retry: { ...retry, binding: undefined } }, false, 0],
         [{ retry: { ...retry, binding: { ...binding, head: 'a'.repeat(40) } } }, false, 1],
-        [{ repairCycle: { attempts: 1 } }, true, 0],
+        [{ ...repaired, repairCycle: { attempts: 1 } }, true, 0],
     ] as const) {
         const data = await projected([{ ...scoped, ...evidence }]);
         expect(data.coverage).toMatchObject({ excluded, incomplete: excluded > 0, limited: false });

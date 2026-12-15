@@ -10,12 +10,12 @@ const opening = { id: 'shared', status: 'open' };
 const incidentId = hash(1, 'demo', 'example/app', 'delivery', job.id);
 const ref = hash(incidentId, opening.id);
 
-function transition(endedAt: string, status: string, findings = [opening]) {
+function transition(endedAt: string, status: string, findings = [opening], startedAt?: string) {
     const steps = [
         { stage: 'review', workerId: 'first', result: { outcome: 'passed', findings } },
         { stage: 'review', workerId: 'last', result: { outcome: 'passed', findings: [{ id: opening.id, status }] } },
     ];
-    const workLog = [{ ...worker, id: 'first', endedAt }, { ...worker, id: 'last', endedAt: iso(-1000) }];
+    const workLog = [{ ...worker, id: 'first', startedAt, endedAt }, { ...worker, id: 'last', endedAt: iso(-1000) }];
     return projectHistory({ jobs: [{ ...job, steps }], workLog });
 }
 
@@ -33,12 +33,28 @@ it.each(['fixed', 'verified'])('keeps a recent %s report when its opening crosse
 
 it.each([
     { at: iso(1), findings: [opening] },
+    { at: iso(boundary - 1001), findings: [opening] },
     { at: 'malformed', findings: [opening] },
     { at: '2026-02-30T00:00:00Z', findings: [opening] },
     { at: iso(boundary - 1), findings: [{ ...opening, id: 'other' }] },
     { at: iso(boundary - 1), findings: [opening, { ...opening, status: 'fixed' }] },
 ])('rejects invalid or unrelated historical openings (%j)', async ({ at, findings }) => {
     const data = await transition(at, 'verified', findings);
+    expect(data.incidents).toEqual([]);
+    expect(data.coverage).toMatchObject({ incomplete: true, excluded: 1 });
+});
+
+it.each(['fixed', 'verified'])('rejects a %s closure before its opening and accepts ordered attempts', async status => {
+    const reversed = await transition(iso(-999), status);
+    expect(reversed.incidents).toEqual([]);
+    expect(reversed.coverage).toMatchObject({ incomplete: true, excluded: 1 });
+    const ordered = await transition(iso(-1001), status);
+    expect(ordered.incidents[0].members.map(row => row.status)).toEqual(['repair', 'passed']);
+    expect(ordered.coverage.incomplete).toBe(false);
+});
+
+it.each(['bad', iso(1), iso(boundary)])('rejects an expired opening with a contradictory start %s', async startedAt => {
+    const data = await transition(iso(boundary - 1), 'fixed', [opening], startedAt);
     expect(data.incidents).toEqual([]);
     expect(data.coverage).toMatchObject({ incomplete: true, excluded: 1 });
 });

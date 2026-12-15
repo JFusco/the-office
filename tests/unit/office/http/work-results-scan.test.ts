@@ -74,28 +74,30 @@ it.each([9999, 10000])('tracks actual exhaustion inside a published routine main
     expect(data.incidents).toEqual([]);
 });
 
-it('preserves an established maintenance root under a partial runs scan', async () => {
+it('requires a complete parent inventory even for an explicit maintenance root', async () => {
     const filler = Array.from({ length: 10001 }, (_, i) => ({ ...blockedRun, id: 'history-' + i, status: 'completed' }));
     const control = await project(synthetic([], [blockedRun]));
     const over = await project(synthetic([], [...filler, blockedRun]));
-    expect(over.incidents).toEqual(control.incidents);
-    expect(over.coverage).toEqual({ limited: true, incomplete: true, excluded: 0, reasons: ['scan-incomplete'], github: 'fresh' });
+    expect(control.incidents).toMatchObject([{ incidentId: hash(1, 'demo', 'example/app', 'maintenance', 'run/' + blockedRun.id), members: [{ status: 'blocked' }] }]);
+    expect(over.incidents).toEqual([]);
+    expect(over.coverage).toEqual({ limited: true, incomplete: true, excluded: 10000, reasons: ['scan-incomplete'], github: 'fresh' });
 
     const explicit = { ...blockedRun, id: 'retry', checkpointId: 'new', supersedes: [blockedRun.id], status: 'completed' };
     const withExplicit = await project(synthetic([], [...filler, blockedRun, explicit]));
-    expect(withExplicit.incidents).toEqual((await project(synthetic([], [blockedRun, explicit]))).incidents);
-    expect(withExplicit.incidents[0].members).toHaveLength(2);
+    expect((await project(synthetic([], [blockedRun, explicit]))).incidents[0].members).toHaveLength(2);
+    expect(withExplicit.incidents).toEqual([]);
+    expect(withExplicit.coverage).toMatchObject({ excluded: 9999, reasons: ['scan-incomplete'] });
     const uncertain = { ...blockedRun, id: 'peer', checkpointId: explicit.checkpointId };
     const partial = await project(synthetic([], [...filler, { ...blockedRun, status: 'completed' }, explicit, uncertain]));
     expect(partial.incidents).toEqual([]);
-    expect(partial.coverage).toMatchObject({ excluded: 1, reasons: ['scan-incomplete'] });
+    expect(partial.coverage).toMatchObject({ excluded: 9999, reasons: ['scan-incomplete'] });
     for (const candidate of [
         { ...blockedRun, supersedes: [filler[0].id] },
         { ...blockedRun, checkpointId: 'uncertain' },
     ]) {
         const data = await project(synthetic([], [...filler, candidate]));
         expect(data.incidents).toEqual([]);
-        expect(data.coverage).toMatchObject({ limited: true, incomplete: true, excluded: 1, reasons: ['scan-incomplete'] });
+        expect(data.coverage).toMatchObject({ limited: true, incomplete: true, excluded: 'supersedes' in candidate ? 9999 : 10000, reasons: ['scan-incomplete'] });
     }
 });
 
@@ -107,9 +109,8 @@ it.each([true, false])('accounts for an examined maintenance parent at the link 
     const runs = counted([older, { ...blockedRun, steps, supersedes }], () => parents++);
     const data = await project(synthetic([], runs));
     expect([parents, children, links]).toEqual([1, 9999, 0]);
-    expect(data.coverage).toMatchObject({ limited: true, incomplete: true, excluded: Number(linked), reasons: ['scan-incomplete'] });
-    expect(data.incidents.map(row => row.incidentId)).toEqual(linked ? [] : [hash(1, 'demo', 'example/app', 'maintenance', 'run/' + blockedRun.id)]);
-    if (!linked) expect(data.incidents[0].members.some(member => member.status === 'blocked')).toBe(true);
+    expect(data.coverage).toMatchObject({ limited: true, incomplete: true, excluded: 1, reasons: ['scan-incomplete'] });
+    expect(data.incidents).toEqual([]);
 });
 
 it.each([9999, 10000])('preserves the newest delivery failure at %i steps with one source read per entry', async count => {
@@ -151,8 +152,8 @@ it.each([
     const data = await project(synthetic([job]));
     const fits = count === 9998;
     expect(reads).toBe(Number(fits));
-    expect(data.coverage).toMatchObject({ limited: true, incomplete: !fits, excluded: 0, reasons: fits ? [] : ['scan-incomplete'] });
-    if (fits) expect(data.incidents[0].members.map(row => row.status)).toEqual([...Array(15).fill('passed'), 'repair']);
+    expect(data.coverage).toMatchObject({ limited: !fits || key === 'retry', incomplete: !fits, excluded: 0, reasons: fits ? [] : ['scan-incomplete'] });
+    if (fits && key === 'retry') expect(data.incidents[0].members.map(row => row.status)).toEqual([...Array(15).fill('passed'), 'repair']);
     else expect(data.incidents).toEqual([]);
 });
 
@@ -170,7 +171,8 @@ it.each([
     expect([parents, steps, links]).toEqual([count + 1, 1, Number(linked && !limited)]);
     expect(parents + steps + links).toBe(10000);
     expect(data.coverage).toMatchObject({ limited, incomplete: linked, excluded: Number(linked), reasons: limited ? ['scan-incomplete'] : [] });
-    expect(data.incidents[0].members).toEqual([{ source: 'review', at: recent, status: 'failed', fallback: true, findings: [] }]);
+    if (linked) expect(data.incidents).toEqual([]);
+    else expect(data.incidents[0].members).toEqual([{ source: 'review', at: recent, status: 'failed', fallback: true, findings: [] }]);
 });
 
 it.each([9997, 9998])('charges pending finding links at the boundary after %i newer jobs', async count => {
@@ -181,8 +183,7 @@ it.each([9997, 9998])('charges pending finding links at the boundary after %i ne
     const fits = count === 9997;
     expect(reads).toEqual(fits ? [0] : []);
     expect(data.coverage).toMatchObject({ limited: !fits, incomplete: !fits, excluded: 0, reasons: fits ? [] : ['scan-incomplete'] });
-    expect(data.incidents.map(incident => incident.incidentId)).toEqual(fits ? [hash(1, 'demo', 'example/app', 'delivery', old.id)] : []);
-    if (fits) expect(data.incidents[0].members[0].status).toBe('repair');
+    expect(data.incidents).toEqual([]);
 });
 
 const check = { sha, status: 'completed', name: 'test', conclusion: 'success' };

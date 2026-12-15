@@ -23,15 +23,18 @@ export function workResults(req:Request, selected:string, store:Source|undefined
         const {jobs:history,log:workers,runs,prs,limited}=scan(state);
         if(limited){w.coverage.limited=true;w.coverage.reasons.push('scan-incomplete');}
         const lookup=observations(state.github,prs.complete()?prs.items:undefined,w);
-        const jobs=w.index(history.items),log=w.index(workers.complete()?workers.items:undefined);
-        if(!history.complete()||!runs.complete())w.coverage.incomplete=true;
+        if(prs.rejected()&&w.coverage.github==='fresh')w.coverage.github='partial';
+        const rejected=history.rejected()+runs.rejected()+workers.rejected();
+        if(rejected)w.invalid(rejected);
+        const jobs=w.index(history.items,history.parentsComplete()),log=workers.complete()?w.index(workers.items):undefined;
+        if(!history.complete()||!runs.complete()||!log)w.coverage.incomplete=true;
         const incidents:Incident[]=[];
         for(const job of jobs.values()){
             if(!job)continue;
             const result=delivery(w,job,log,lookup);
             if(result)incidents.push(result);
         }
-        incidents.push(...scheduled(w,runs.items,runs.complete()));
+        incidents.push(...scheduled(w,runs.items,runs.parentsComplete()));
         incidents.sort((a,b)=>b.at.localeCompare(a.at)||a.incidentId.localeCompare(b.incidentId));
         if(incidents.length>100)w.coverage.limited=true;
         const data=feed.parse({kind:'office-work-results',version:1,project,repository,generatedAt:new Date(now).toISOString(),coverage:w.coverage,incidents:incidents.slice(0,100)});

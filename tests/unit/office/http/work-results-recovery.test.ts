@@ -13,6 +13,39 @@ const incidentId = hash(1, 'demo', 'example/app', 'maintenance', 'checkpoint/c1'
 
 const project = (runs: object[]) => projectHistory({ runs });
 
+it.each(['blocked', 'interrupted'])('never promotes a pass from a %s retry across retention', async status => {
+    const prior = { ...old, startedAt: iso(boundary - 3), endedAt: iso(boundary - 2) };
+    for (const link of [{ checkpointId: prior.checkpointId }, { supersedes: [prior.id] }]) {
+        const retry = { ...completed, ...link, status, startedAt: iso(boundary), steps: [passed] };
+        const crossing = { ...retry, startedAt: expired };
+        for (const reverse of [false, true]) {
+            const read = (...runs: object[]) => project(reverse ? runs.reverse() : runs);
+            const visible = await read(prior, retry);
+            expect(visible.incidents[0].members).toMatchObject([
+                { status, at: retry.endedAt }, { status: 'passed', at: passed.at },
+            ]);
+            const hidden = await read(prior, crossing);
+            expect(hidden.incidents).toEqual([]);
+            expect(hidden.coverage).toMatchObject({ incomplete: true, excluded: 2 });
+            for (const state of ['working', 'completed']) {
+                const valid = await read(prior, { ...retry, status: state, endedAt: state === 'working' ? '' : retry.endedAt });
+                expect(valid.incidents[0].members[0]).toMatchObject({
+                    status: 'repair', at: state === 'working' ? passed.at : retry.endedAt,
+                });
+            }
+        }
+    }
+});
+
+it('retains a stopped run’s dated pass and failure end for a later successful retry', async () => {
+    const stopped = { ...old, endedAt: iso(-500), steps: [passed] };
+    const later = { ...completed, startedAt: iso(-400), endedAt: iso(-100), supersedes: [stopped.id] };
+    const data = await project([stopped, later]);
+    expect(data.incidents[0].members).toMatchObject([
+        { status: 'repair', at: later.endedAt }, { status: 'passed', at: passed.at },
+    ]);
+});
+
 it.each([iso(1), '', undefined, 'malformed', iso(-2001)])('counts a linked completion with unusable end %s once', async endedAt => {
     const retry = { ...completed, endedAt, supersedes: [blocked.id] };
     const data = await project([blocked, retry]);
@@ -26,23 +59,19 @@ it.each([iso(1), '', undefined, 'malformed', iso(-2001)])('counts a linked compl
     const independent = { ...blocked, checkpointId: 'independent', id: 'independent' };
     const routine = { ...completed, id: 'routine', checkpointId: 'other', endedAt };
     const mixed = await project([{ ...retry, steps: [passed] }, independent, routine, blocked]);
-    expect(mixed.coverage).toMatchObject({ excluded: 1, incomplete: true, limited: false });
-    expect(mixed.incidents.map(row => row.incidentId)).toEqual([
-        incidentId, hash(1, 'demo', 'example/app', 'maintenance', 'checkpoint/independent'),
-    ]);
-    expect(mixed.incidents[0].members).toEqual([
-        { source: 'maintenance', status: 'passed', at: passed.at, findings: [], fallback: false },
-        ...data.incidents[0].members,
-    ]);
+    expect(mixed.coverage).toMatchObject({ excluded: 2, incomplete: true, limited: false });
+    // Without the contradictory step, both incidents tie at the original stop.
+    const other = hash(1, 'demo', 'example/app', 'maintenance', 'checkpoint/independent');
+    expect(mixed.incidents).toEqual([incidentId, other].sort().map(id => ({ ...data.incidents[0], incidentId: id })));
 });
 
-it.each([-2001, -2000])('requires an ordered retry interval for completion and undated steps (end %i)', async offset => {
+it.each([-2001, -2000, -1000])('requires an ordered retry interval for completion and every step (end %i)', async offset => {
     const retry = { ...completed, supersedes: [blocked.id], endedAt: iso(offset), steps: [{ result: passed.result }, passed] };
     const data = await project([blocked, retry]);
-    const valid = offset === -2000;
-    expect(data.coverage).toMatchObject({ excluded: valid ? 0 : 2, incomplete: !valid });
+    const valid = offset >= -2000, dated = offset === -1000;
+    expect(data.coverage).toMatchObject({ excluded: dated ? 0 : valid ? 1 : 3, incomplete: !dated });
     expect(data.incidents).toMatchObject([{ incidentId, members: [
-        { status: 'passed', at: passed.at, fallback: false },
+        ...(dated ? [{ status: 'passed', at: passed.at, fallback: false }] : []),
         ...Array(valid ? 2 : 0).fill({ status: 'passed', at: retry.endedAt, fallback: true }),
         { status: 'blocked', at: blocked.endedAt, fallback: true },
     ] }]);
@@ -86,6 +115,10 @@ it('distinguishes an expired failure on a shared checkpoint from a run’s own e
     const own = await project([{ ...peer, steps: [{ at: expired, result: { outcome: 'blocked' } }] }]);
     expect(own.incidents).toEqual([]);
     expect(own.coverage.excluded).toBe(1);
+    const crossing = { ...peer, startedAt: expired, steps: [{ at: expired, result: { outcome: 'blocked' } }, passed] };
+    const single = await project([crossing]);
+    expect(single.incidents).toEqual([]);
+    expect(single.coverage.excluded).toBe(1);
 });
 
 it('keeps only a dated step as recovery evidence when the superseding attempt is still working', async () => {

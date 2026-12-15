@@ -1,4 +1,5 @@
 import {hash, type Coverage} from './contract';
+import {instant} from './chronology';
 export function windowFor(project:string, repository:string, now:number) {
 
     const coverage:Coverage={limited:false,incomplete:false,excluded:0,reasons:[],github:'unavailable'};
@@ -9,17 +10,14 @@ export function windowFor(project:string, repository:string, now:number) {
 
         return records.slice(0,size);
     }
-    function invalid(){coverage.incomplete=true;coverage.excluded++;return undefined;}
+    function invalid(count=1){coverage.incomplete=true;coverage.excluded+=count;return undefined;}
     function date(input:unknown,age=90*86400000) {
-        if(typeof input!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(input))return;
-        const value=Date.parse(input);
-        if(!Number.isFinite(value)||value>now||value<now-age)return;
-        const iso=new Date(value).toISOString();
-        if(iso!==input&&iso.replace('.000Z','Z')!==input)return;
-        return iso;
+        return instant(input,now,age);
     }
-    function index<T extends {id:string}>(rows: readonly T[] | undefined) {
-        const map=new Map<string,T|null>(), included=take(rows);
+    function index<T extends {id:string}>(rows: readonly T[] | undefined, parentsComplete=true) {
+        const map=new Map<string,T|null>();
+        if(!parentsComplete){invalid(rows?.length??0);return map;}
+        const included=take(rows);
         if(rows?.length!==included.length){coverage.incomplete=true;return map;}
         for(const row of included) {
             if(!row?.id||typeof row.id!=='string'||row.id.length>256){invalid();continue;}

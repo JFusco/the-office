@@ -8,6 +8,11 @@ const incidentId = hash(1, 'demo', 'example/app', 'delivery', job.id);
 const ref = hash(incidentId, 'shared');
 const attempt = (outcome: string, findings: { id: string; status: string }[] = []) => ({ outcome, findings });
 const passes = Array(15).fill(attempt('passed'));
+const head = 'a'.repeat(40);
+const repair = {
+    head, branch: 'candidate', repairCycle: { attempts: 1 },
+    ciRepairs: [{ id: 'ci', head, branch: 'candidate', phase: 'done', startedAt: job.updatedAt }],
+};
 
 async function capped(results: ReturnType<typeof attempt>[], extra = {}) {
     const workLog = results.map((_, i) => ({
@@ -22,7 +27,7 @@ async function capped(results: ReturnType<typeof attempt>[], extra = {}) {
 }
 
 it('keeps a failed step alongside the newer job repair at the member cap', async () => {
-    const members = await capped([attempt('failed'), ...passes], { repairCycle: { attempts: 1 } });
+    const members = await capped([attempt('failed'), ...passes], repair);
     expect(members.map(row => row.status)).toEqual(['repair', ...Array(14).fill('passed'), 'failed']);
     expect(members.at(-1)).toMatchObject({ at: iso(-20000), fallback: false });
 });
@@ -39,7 +44,7 @@ it('reserves the job stop and cycle alongside the failed step and finding pair',
     const members = await capped([
         attempt('failed'), attempt('passed', [{ id: 'shared', status: 'open' }]),
         attempt('passed', [{ id: 'shared', status: 'fixed' }]), ...passes,
-    ], { status: 'blocked', repairCycle: { attempts: 1 } });
+    ], { status: 'blocked', ...repair });
     expect(members.slice(0, 2)).toMatchObject([{ status: 'blocked', fallback: true }, { status: 'repair', fallback: true }]);
     expect(members.slice(-3)).toMatchObject([
         { status: 'repair', findings: [{ ref, status: 'fixed' }] },
@@ -80,7 +85,7 @@ it('keeps only supported repairs when a chain exceeds the member limit', async (
 it.each([false, true])('keeps both repairs sharing an opening before passes with job evidence = %s', async required => {
     const results = [attempt('passed', [openA, openB]), attempt('passed', [fixed]), attempt('passed', [verified]), ...passes.slice(1)];
     if (required) results.unshift(attempt('failed'));
-    const members = await capped(results, required ? { status: 'blocked', repairCycle: { attempts: 1 } } : {});
+    const members = await capped(results, required ? { status: 'blocked', ...repair } : {});
     expect(members).toMatchObject([
         ...(required ? [{ status: 'blocked', fallback: true }, { status: 'repair', fallback: true }] : []),
         ...Array.from({ length: required ? 10 : 13 }, (_, i) => ({

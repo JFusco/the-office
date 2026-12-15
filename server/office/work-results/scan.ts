@@ -5,13 +5,24 @@ type DeliveryStep = Pick<TicketJob['steps'][number], 'stage'> & {
     /** Null while the worker link is awaiting its own charge. */
     workerId?: string | null;
     result?: Pick<StageResult, 'outcome' | 'commit'>;
-    findings: Finding[];
+    /** Published only after the entire finding list has been examined. */
+    findings?: Finding[];
 };
-export type ExaminedJob = Pick<TicketJob, 'id' | 'key' | 'status' | 'stage' | 'head' | 'pr' | 'requestedAt' | 'updatedAt' | 'stop' | 'retry'> & {
+export type ExaminedJob = Pick<TicketJob, 'id' | 'key' | 'status' | 'stage' | 'head' | 'pr' | 'branch' | 'worktree' |
+    'candidateBase' | 'repairReason' | 'requestedAt' | 'updatedAt' | 'stop' | 'retry'> & {
     steps: DeliveryStep[];
-    repair: boolean;
+    workerLinksComplete: boolean;
+    ciRepairs: NonNullable<TicketJob['ciRepairs']>;
+    writerRestarts: NonNullable<TicketJob['writerRestarts']>;
 };
-export type ExaminedRun = MaintenanceRun & { linksPending: boolean };
+export type ExaminedRun = Pick<MaintenanceRun, 'id' | 'checkpointId' | 'status' | 'requestedAt' | 'startedAt' | 'endedAt' | 'steps'> & {
+    supersedes: string[];
+    linksPending: boolean;
+    stepsComplete: boolean;
+};
+export type ExaminedPR = { number: number; head?: string; checks?: GitHubPR['checks'] };
+
+const isRow = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function alternatingIndex(offset: number, length: number) {
     return offset % 2 ? (offset - 1) / 2 : length - 1 - offset / 2;
@@ -21,27 +32,31 @@ function alternatingIndex(offset: number, length: number) {
 // snapshot before all their children are examined, so completion uses exhaustion.
 function cursor<T, S>(
     source: readonly T[] | undefined,
-    examine: (item: T, publish: (snapshot: S) => void) => Generator,
+    examine: (item: T, publish: (snapshot: S) => void, reject: () => void) => Generator,
     alternate = false,
 ) {
     const items: S[] = [];
-    let complete = false;
+    let complete = false, read = 0, rejected = 0;
+    const reject = () => { rejected++; };
     function* walk() {
         if (!Array.isArray(source)) return;
         for (let n = 0; n < source.length; n++) {
             yield;
             const index = alternate ? alternatingIndex(n, source.length) : source.length - 1 - n;
-            yield* examine(source[index], snapshot => items.push(snapshot));
+            const item = source[index];
+            read++;
+            if (!isRow(item)) { reject(); continue; }
+            yield* examine(item, snapshot => items.push(snapshot), reject);
         }
         complete = true;
     }
-    return { items, walk: walk(), complete: () => complete };
+    return { items, walk: walk(), complete: () => complete, rejected: () => rejected,
+        parentsComplete: () => Array.isArray(source) && read === source.length };
 }
 
 // Visit unproven chronology from alternating ends, while storing complete
 // collections in their recorded order for stable presentation.
-function* unordered<T>(source: readonly T[] | undefined, items: T[]) {
-    if (!source) return;
+function* unordered<T>(source: readonly T[], items: T[]) {
     for (let n = 0; n < source.length; n++) {
         yield;
         const index = alternatingIndex(n, source.length);
@@ -49,72 +64,90 @@ function* unordered<T>(source: readonly T[] | undefined, items: T[]) {
     }
 }
 
-function* delivery(job: TicketJob, publish: (snapshot: ExaminedJob) => void) {
-    const { id, key, status, stage, head, pr, requestedAt, updatedAt, stop } = job;
-    const snapshot: ExaminedJob = { id, key, status, stage, head, pr, requestedAt, updatedAt, stop, steps: [], repair: false };
-    publish(snapshot);
-    for (let i = job.steps.length - 1; i >= 0; i--) {
+function* recent<T>(source: readonly T[], reject: () => void, items: T[] = []) {
+    if (!Array.isArray(source)) { reject(); return items; }
+    for (let i = source.length - 1; i >= 0; i--) {
         yield;
-        const step = job.steps[i], result = step.result;
+        const item = source[i];
+        if (isRow(item)) items.push(item);
+        else reject();
+    }
+    return items;
+}
+
+function* delivery(job: TicketJob, publish: (snapshot: ExaminedJob) => void, reject: () => void) {
+    const { id, key, status, stage, head, pr, branch, worktree, candidateBase, repairReason, requestedAt, updatedAt, stop, steps } = job;
+    const snapshot: ExaminedJob = { id, key, status, stage, head, pr, branch, worktree, candidateBase, repairReason, requestedAt, updatedAt,
+        stop, steps: [], workerLinksComplete: false, ciRepairs: [], writerRestarts: [] };
+    publish(snapshot);
+    if (!Array.isArray(steps)) reject();
+    for (let i = Array.isArray(steps) ? steps.length - 1 : -1; i >= 0; i--) {
+        yield;
+        const step = steps[i];
+        if (!isRow(step)) { reject(); continue; }
+        const result = step.result;
         const examined: DeliveryStep = {
             stage: step.stage,
             result: result && { outcome: result.outcome, commit: result.commit },
-            findings: [],
         };
         snapshot.steps.push(examined);
         if (Object.hasOwn(step, 'workerId')) {
             examined.workerId = null;
             yield;
-            examined.workerId = step.workerId;
+            examined.workerId = step.workerId ?? null;
         }
+        if (i === 0) snapshot.workerLinksComplete = true;
         // A partially examined result can hide a conflicting finding status.
+        const reports = result?.findings;
+        if (reports !== undefined && !Array.isArray(reports)) { reject(); continue; }
         const findings: Finding[] = [];
-        yield* unordered(result?.findings, findings);
+        yield* unordered(reports ?? [], findings);
         examined.findings = findings;
     }
+    snapshot.workerLinksComplete = Array.isArray(steps);
+    // A cycle and its pending IDs consume scan budget but have no event time.
     if (Object.hasOwn(job, 'repairCycle')) {
         yield;
-        const cycle = job.repairCycle;
-        snapshot.repair = (cycle?.attempts ?? 0) > 0;
-        const pending = cycle?.pendingFindingIds;
-        for (let i = 0; pending && i < pending.length; i++) {
+        const pending = job.repairCycle?.pendingFindingIds;
+        if (pending !== undefined && !Array.isArray(pending)) reject();
+        else for (let i = 0; pending && i < pending.length; i++) {
             yield;
             const id = pending[alternatingIndex(i, pending.length)];
-            if (typeof id === 'string' && id.length > 0) snapshot.repair = true;
+            if (typeof id !== 'string' || !id) reject();
         }
     }
-    for (const records of [job.ciRepairs, job.writerRestarts]) {
-        for (let i = (records?.length ?? 0) - 1; records && i >= 0; i--) {
-            yield;
-            if (records[i]) snapshot.repair = true;
-        }
-    }
+    const ci = job.ciRepairs, restarts = job.writerRestarts;
+    // An unread copy could contradict any identity in its collection. Publish each only on exhaustion.
+    if (ci !== undefined) snapshot.ciRepairs = yield* recent(ci, reject);
+    if (restarts !== undefined) snapshot.writerRestarts = yield* recent(restarts, reject);
     if (Object.hasOwn(job, 'retry')) {
         yield;
         snapshot.retry = job.retry;
     }
 }
 
-function* maintenance(run: MaintenanceRun, publish: (snapshot: ExaminedRun) => void) {
-    const steps: MaintenanceRun['steps'] = [], supersedes: string[] = [];
-    const ids = run.supersedes ?? [];
-    const snapshot = { ...run, steps, supersedes, linksPending: ids.length > 0 };
+function* maintenance(run: MaintenanceRun, publish: (snapshot: ExaminedRun) => void, reject: () => void) {
+    const { id, checkpointId, status, requestedAt, startedAt, endedAt, supersedes = [] } = run;
+    const snapshot: ExaminedRun = { id, checkpointId, status, requestedAt, startedAt, endedAt, steps: [], stepsComplete: false,
+        supersedes: [], linksPending: !Array.isArray(supersedes) || supersedes.length > 0 };
     publish(snapshot);
-    for (let i = run.steps.length - 1; i >= 0; i--) {
+    const steps = run.steps;
+    yield* recent(steps, reject, snapshot.steps);
+    snapshot.stepsComplete = Array.isArray(steps) && snapshot.steps.length === steps.length;
+    if (!Array.isArray(supersedes)) return;
+    for (let i = 0; i < supersedes.length; i++) {
         yield;
-        steps.push(run.steps[i]);
-    }
-    for (let i = 0; i < ids.length; i++) {
-        yield;
-        supersedes.push(ids[i]);
+        snapshot.supersedes.push(supersedes[i]);
     }
     snapshot.linksPending = false;
 }
 
-function* prInventory(pr: GitHubPR, publish: (snapshot: GitHubPR) => void) {
+function* prInventory(pr: GitHubPR, publish: (snapshot: ExaminedPR) => void) {
+    const { number, head, checks: source } = pr;
+    if (!Array.isArray(source)) { publish({ number, head }); return; }
     const checks: GitHubPR['checks'] = [];
-    yield* unordered(pr.checks, checks);
-    publish({ ...pr, checks });
+    yield* unordered(source, checks);
+    publish({ number, head, checks });
 }
 
 export function scan(state: RequestContext['store']['state']) {
