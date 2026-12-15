@@ -1,3 +1,4 @@
+import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { readObservation, type ReadAttempt } from './read-observation';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
@@ -252,6 +253,9 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     throw new Error('The original board recovery cannot authorize this later stop');
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
+                else if (original && savedStaleBaseWriter(store, original)?.worker.id === request.head) {
+                    if (!await resumeStaleBaseUpdate(delivery, request, original)) await delivery.reconcileBaseUpdate(request.key);
+                }
                 else if (!await reconcileBoardPreflight(delivery,request,ownership)) await delivery.reconcileBaseUpdate(request.key);
                 break;
             }

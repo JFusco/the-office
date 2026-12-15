@@ -406,6 +406,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (job.stage === 'update-base' && job.repairCycle?.phase === 'repair')
             await this.execute('git', ['merge-base', '--is-ancestor', job.head, result.commit], { cwd: result.worktree, timeout: 10000, readOnly: true });
         if (job.stage === 'update-base' && job.repairCycle?.phase !== 'repair') {
+            if (job.baseRefreshResume)
+                await this.execute('git', ['merge-base', '--is-ancestor', job.baseRefreshResume.localHead, result.commit], { cwd: result.worktree, timeout: 10000, readOnly: true });
             recoveredBoard = await verifyRecoveredBaseUpdate(this, job, result.commit);
             if (!recoveredBoard) {
                 const base = await this.api(`commits/${project.target}`);
@@ -436,11 +438,12 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             return;
         }
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
+        if (job.stage === 'update-base' && job.repairReason === 'conflicts')
+            acceptConflictRepair(job, result, handsOff(this.store), result.commit);
         job.head = result.commit;
         job.worktree = result.worktree;
         job.branch = result.branch;
-        if (job.stage === 'update-base' && job.repairReason === 'conflicts')
-            acceptConflictRepair(job, result, handsOff(this.store));
+        if (job.stage === 'update-base') delete job.baseRefreshResume;
     }
     if (job.stage === 'draft') {
         if (job.pr && result.prId !== job.pr)
