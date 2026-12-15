@@ -135,3 +135,10 @@ it('keeps only a dated step as recovery evidence when the superseding attempt is
         expect(control.coverage.excluded).toBe(1 + supersedes.length);
     }
 });
+
+it.each(['unknown', 'running', 'queued', 'working', 'reconciled'])('an ended %s retry cannot prove a recovery', async status => {
+    const retry = { ...completed, supersedes: [old.id], status, steps: [passed] };
+    const data = await project([old, retry]);
+    expect(data.incidents.flatMap(i => i.members).some(m => m.status === 'repair')).toBe(false);
+    expect(data.coverage.incomplete).toBe(true);
+});

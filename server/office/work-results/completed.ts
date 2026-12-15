@@ -28,7 +28,7 @@ export function acceptedWriter(job: ExaminedJob, history: WorkerHistory) {
         if (step.stage === 'lead-pr') reviewed = report;
         if (!report) continue;
         const { result, status, visible, at, start } = report;
-        if (!visible || status !== 'passed' || result.commit !== job.head ||
+        if (report.fallback || !visible || status !== 'passed' || result.commit !== job.head ||
             (step.stage === job.stage && !advanced.has(step)) ||
             (step.stage !== 'implement' && step.stage !== 'update-base')) continue;
         const from = step.stage === 'implement' ? job.candidateBase : reviewed?.result.commit;

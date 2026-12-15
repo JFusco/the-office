@@ -8,10 +8,13 @@ function interval(w: ResultsWindow, run: ExaminedRun) {
     const start = undated(run.startedAt) ? requested : w.date(run.startedAt, Infinity);
     if (!start || (run.requestedAt !== undefined && (!requested || requested > start))) return;
     const end = w.date(run.endedAt, Infinity);
-    if (end) return start <= end ? { start, end } : undefined;
+    if (end) {
+        if (!['completed', 'blocked', 'interrupted'].includes(run.status)) return;
+        return start <= end ? { start, end } : undefined;
+    }
     // Maintenance queues a started run again between stage claims.
     const betweenClaims = run.status === 'queued' && !undated(run.startedAt);
-    if (undated(run.endedAt) && (betweenClaims || ['working', 'running'].includes(run.status))) return { start, end: undefined };
+    if (undated(run.endedAt) && (betweenClaims || run.status === 'working')) return { start, end: undefined };
 }
 
 // Collect visible and historical evidence from the same interval. Apply exclusions

@@ -49,7 +49,7 @@ export function workerTime(w: ResultsWindow, worker: WorkTime | undefined, reque
     const at = fallback ? substitute : w.date(worker?.endedAt, Infinity);
     if (!at || !requested || at < requested) return;
     const start = w.date(worker?.startedAt, fallback ? undefined : Infinity);
-    if (worker?.startedAt !== undefined && (!start || start > at)) return;
+    if (worker?.startedAt !== undefined && (!start || start < requested || start > at)) return;
     return { at, fallback, start };
 }
 

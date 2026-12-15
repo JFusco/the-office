@@ -89,3 +89,24 @@ it('keeps the entered restart while the replacement worker is running', async ()
     expect((await project(job, [stopped])).incidents[0]?.members).toEqual([repair]);
     expect((await project(job, [])).incidents).toEqual([]);
 });
+
+it('withholds a restart claimed by two jobs in either order and across the scan boundary', async () => {
+    const current = { ...queued, updatedAt: iso(-1000) };
+    const other = { ...current, id: 'other', key: 'GH-5' };
+    expect((await project(current, [])).incidents[0].members).toEqual([repair]);
+    const unread = { id: 'many', steps: Array(10001).fill({ stage: 'implement', result: { outcome: 'passed' } }) };
+    for (const jobs of [[current, other], [other, current], [other, unread, current], [current, unread, other]]) {
+        const result = await projectHistory({ jobs });
+        expect(result.incidents.flatMap(row => row.members).filter(m => m.status === 'repair')).toEqual([]);
+        expect(result.coverage.incomplete).toBe(true);
+    }
+});
+
+it('rejects a worker that began before its own job request', async () => {
+    const early = { ...stopped, startedAt: iso(-180001) };
+    const invalid = await project(queued, [early]);
+    expect(invalid.incidents).toEqual([]);
+    expect(invalid.coverage.incomplete).toBe(true);
+    const ordered = await project(queued, [{ ...early, startedAt: queued.requestedAt }]);
+    expect(ordered.incidents[0].members).toEqual([repair]);
+});

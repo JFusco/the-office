@@ -16,7 +16,7 @@ const check = z.strictObject({
     label:z.enum(['build','test','lint','other']), sha:commit, observedAt:instant,
     status:z.enum(['completed','queued','pending','in_progress']),
     conclusion:z.enum(['success','failure','cancelled','neutral','skipped','timed_out','pending','error','unknown']),
-});
+}).refine(row => (row.status === 'completed') === (row.conclusion !== 'pending'));
 const incident = z.strictObject({
     incidentId:digest, source:z.enum(['delivery','maintenance']),at:instant,
     ticketRef:digest.optional(),pr:z.number().int().positive().optional(),head:commit.optional(),

@@ -79,13 +79,13 @@ it.each([
     }
 });
 
-it('retains terminal conclusions and represents genuinely unfinished checks as unknown', async () => {
+it('retains terminal conclusions and represents genuinely unfinished checks as pending', async () => {
     const terminal = ['success', 'failure', 'cancelled', 'neutral', 'skipped', 'timed_out', 'error'];
     const finished = await inventory(terminal.map(conclusion => ({ ...completed, conclusion })));
     expect(finished.incidents[0].checks.map(row => row.conclusion)).toEqual(terminal);
     expect(finished.coverage.github).toBe('fresh');
     const pending = ['queued', 'pending', 'in_progress'].map(status => ({ ...completed, status, conclusion: '' }));
     const unfinished = await inventory(pending);
-    expect(unfinished.incidents[0].checks).toMatchObject(pending.map(({ status }) => ({ status, conclusion: 'unknown' })));
+    expect(unfinished.incidents[0].checks).toMatchObject(pending.map(({ status }) => ({ status, conclusion: 'pending' })));
     expect(unfinished.coverage.github).toBe('fresh');
 });

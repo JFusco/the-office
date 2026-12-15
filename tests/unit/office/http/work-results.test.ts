@@ -137,7 +137,7 @@ it.each([
     { startedAt: 'invalid', eligible: false }, { startedAt: iso(now - day90), eligible: true }, { startedAt: at, eligible: true },
 ])('checks the worker start before using a job fallback ($startedAt)', async ({ startedAt, eligible }) => {
     const steps = [{ ...cleanStep('passed'), workerId: worker.id }];
-    const data = await projected([{ ...smallJob, updatedAt: at, steps }], [], [{ ...worker, endedAt: '', startedAt }]);
+    const data = await projected([{ ...smallJob, requestedAt: iso(now - day90), updatedAt: at, steps }], [], [{ ...worker, endedAt: '', startedAt }]);
     expect(data.coverage).toMatchObject({ incomplete: !eligible, excluded: Number(!eligible) });
     expect(data.incidents.flatMap(row => row.members)).toEqual(eligible
         ? [{ source: 'review', at, fallback: true, status: 'failed', findings: [] }] : []);
@@ -146,7 +146,7 @@ it.each([
 it('retains an independently dated worker end alongside an ineligible fallback', async () => {
     const startedAt = iso(now - day90 - 1);
     const steps = [worker.id, 'undated'].map(workerId => ({ ...cleanStep('passed'), workerId }));
-    const data = await projected([{ ...smallJob, steps }], [], [
+    const data = await projected([{ ...smallJob, requestedAt: startedAt, updatedAt: at, steps }], [], [
         { ...worker, startedAt }, { ...worker, id: 'undated', startedAt, endedAt: '' },
     ]);
     expect(data.coverage).toMatchObject({ incomplete: true, excluded: 1 });

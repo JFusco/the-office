@@ -27,7 +27,7 @@ it.each([9999,10000])('retains the newest blocked step at a scan of one run and 
     const steps=Array(n-1).fill({at:new Date(0).toISOString(),result:{outcome:'passed'}});
     steps.push({at,result:{outcome:'blocked'}});
     const visited:number[]=[];
-    const item={id:'one',startedAt:at,status:'running',steps:counted(steps,i=>visited.push(i))};
+    const item={id:'one',startedAt:at,status:'working',steps:counted(steps,i=>visited.push(i))};
     const runs=counted([item],()=>visited.push(-1));
     const store={project:{id:'demo',provider:'github',repository:'example/app'},state:{
       maintenance:{runs},coordination:{jobs:[]},workLog:[],github:{prs:[]}
@@ -66,7 +66,7 @@ async function project(store: ReturnType<typeof synthetic>) {
 
 it.each([9999, 10000])('tracks actual exhaustion inside a published routine maintenance run (%i steps)', async count => {
     const steps = Array(count).fill({ at: recent, result: { outcome: 'passed' } });
-    const data = await project(synthetic([], [{ ...blockedRun, status: 'working', steps }]));
+    const data = await project(synthetic([], [{ ...blockedRun, status: 'working', endedAt: '', steps }]));
     const limited = count === 10000;
     expect(data.coverage).toEqual({
         limited, incomplete: limited, excluded: 0, reasons: limited ? ['scan-incomplete'] : [], github: 'fresh',

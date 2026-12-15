@@ -7,7 +7,7 @@ const at = new Date(now - 100).toISOString(), head = 'd'.repeat(40);
 const project = { id: 'demo', provider: 'github', repository: 'example/app' };
 const failure = { stage: 'review', result: { outcome: 'failed' } };
 const job = { id: 'delivery', key: 'GH-1', requestedAt: at, status: 'completed', head, pr: 1 };
-const run = { id: 'run', startedAt: at, endedAt: at, status: 'working' };
+const run = { id: 'run', startedAt: at, status: 'working' };
 const step = { at, result: { outcome: 'blocked' } };
 const check = { name: 'test', status: 'completed', conclusion: 'success', sha: head };
 const checkResult = { status: 'completed', conclusion: 'success', sha: head };

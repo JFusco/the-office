@@ -7,3 +7,5 @@ Delivery jobs and explicit maintenance ancestry establish incident identity. A w
 The route has no scheduling or delivery effects. Removing the route makes clients display an unavailable feed. No stored state needs to be reverted.
 
 An active retry can retain its queue time after work starts. A source diagnosis alone cannot establish that a replacement was accepted. The [repair projection](../../server/office/work-results/repair.ts) checks attempt identity, candidate and chronology before reporting a recovery event.
+
+The [worker timeline](../../server/office/work-results/worker.ts) starts no earlier than the job request. A job update time by itself cannot establish when a writer completed a fix. A scheduled retry needs a compatible lifecycle and dated evidence before it can count as recovery.

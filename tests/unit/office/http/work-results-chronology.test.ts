@@ -17,7 +17,7 @@ it.each([iso(-8001), 0, false, null, 'bad', iso(1)])('isolates a contradictory u
 });
 
 it.each([
-    { startedAt: 'bad' }, { startedAt: iso(1) }, { startedAt: iso(-3999) },
+    { startedAt: iso(-8001) }, { startedAt: iso(-8001), endedAt: '' }, { startedAt: 'bad' }, { startedAt: iso(1) }, { startedAt: iso(-3999) },
     { startedAt: iso(-1999), endedAt: '' }, { endedAt: iso(-8001) }, { endedAt: 0 }, { endedAt: false }, { endedAt: null },
 ])('rejects impossible worker chronology %j', async fields => {
     const data = await members([linked], { ...worker, ...fields });
@@ -28,7 +28,12 @@ it.each([
 it('includes a worker at request time, a long-running worker and a genuinely undated worker', async () => {
     for (const endedAt of [job.requestedAt, worker.endedAt, undefined, '']) {
         const fallback = !endedAt;
-        const data = await members([linked], { ...worker, endedAt, startedAt: fallback ? job.requestedAt : iso(boundary - 1) });
+        const requestedAt = fallback ? job.requestedAt : iso(boundary - 2);
+        const startedAt = fallback || endedAt === job.requestedAt ? requestedAt : iso(boundary - 1);
+        const data = await projectHistory({
+            jobs: [{ ...job, requestedAt, steps: [linked] }],
+            workLog: [{ ...worker, endedAt, startedAt }],
+        });
         expect(data.incidents[0].members).toMatchObject([{ status: 'failed', at: endedAt || job.updatedAt, fallback }]);
         expect(data.coverage.incomplete).toBe(false);
     }

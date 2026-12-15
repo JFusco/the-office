@@ -35,7 +35,7 @@ export function observations(state: Observation | undefined, prs: readonly Exami
             if (!check || check.sha !== proof.sha) { entry.partial = true; continue; }
             const { status, conclusion: raw } = check;
             const conclusion = status === 'completed' ? terminal.find(value => value === raw)
-                : raw === '' || raw == null ? 'unknown' : undefined;
+                : raw === '' || raw == null ? 'pending' : undefined;
             if (!conclusion || (status !== 'completed' && status !== 'queued' && status !== 'in_progress' && status !== 'pending')) {
                 entry.partial = true;
             } else if (entry.checks.length === 8) {

@@ -48,14 +48,14 @@ it('requires an ordered, accepted update of the diagnosed candidate', async () =
     }
 });
 
-it('binds a source repair to the preceding PR review and the new accepted commit without worker IDs', async () => {
+it('withholds a source repair when both reports inherit an unrelated job update time', async () => {
     const steps = [review, { stage: update.stage, result: update.result }];
     const data = await project({ ...accepted, steps }, []);
-    expect(data.incidents[0].members).toMatchObject([
-        { status: 'passed', commit: original }, { status: 'passed', commit: head },
-        { status: 'repair', at: source.startedAt },
-    ]);
-    expect(data.coverage.incomplete).toBe(false);
+    expect(data.incidents).toEqual([]);
+    expect(data.coverage.incomplete).toBe(true);
+    const noEnd = await project(accepted, [{ ...worker, endedAt: '' }]);
+    expect(noEnd.incidents).toEqual([]);
+    expect(noEnd.coverage.incomplete).toBe(true);
     const other = { ...review, result: { ...review.result, commit: 'c'.repeat(40) } };
     const unrelated = await project({ ...accepted, steps: [review, other, steps[1]] }, []);
     expect(unrelated.incidents).toEqual([]);

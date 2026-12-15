@@ -1,3 +1,4 @@
+import {restrictRestarts} from '../work-results/inventory';
 import {scan} from '../work-results/scan';
 import {safeOrigin} from '../security';
 import {json,jsonText} from './responses';
@@ -26,6 +27,7 @@ export function workResults(req:Request, selected:string, store:Source|undefined
         if(prs.rejected()&&w.coverage.github==='fresh')w.coverage.github='partial';
         const rejected=history.rejected()+runs.rejected()+workers.rejected();
         if(rejected)w.invalid(rejected);
+        restrictRestarts(w,history.items,history.complete());
         const jobs=w.index(history.items,history.parentsComplete()),log=workers.complete()?w.index(workers.items):undefined;
         if(!history.complete()||!runs.complete()||!log)w.coverage.incomplete=true;
         const incidents:Incident[]=[];
