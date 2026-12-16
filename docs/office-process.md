@@ -2,6 +2,9 @@
 
 This is the shared process baseline agreed on November 15, 2026. Every employee
 uses the existing Office runtime, scheduler and role-specific response schema.
+The [write ownership guide](write-ownership.md) identifies the writer, receipt and recovery
+path for each major provider action. A proof used for learning cannot authorize a write.
+
 The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,
 validation or recovery. Existing owners still decide acceptance. A later observed
 workflow can corroborate a method across independent repositories. Learning adds
@@ -919,13 +922,17 @@ candidate. Moving the issue to Ready after retirement starts a fresh job on the 
 After staging QA passes on a project with production settings (the historical configuration uses branch `production`, pipeline
 `prod-deploy`), the harness follows the ticket to production without a model
 (`server/jira-azure/production/`). When the ticket's commit is on staging and not on production it makes
-sure one staging-to-production pull request is open: the one already open is joined, otherwise one
-is opened through Effects and read back. An uncertain creation is settled by reading the open pull
-requests and is never sent again. The harness never completes that pull request and never starts a
+sure one staging-to-production pull request is open. It joins an existing PR or opens one
+through Effects. Changing the lead ticket or using an equivalent organization URL preserves the original intent.
+An uncertain creation requires a read-back of its saved PR ID, including a late ID from Azure, or a unique
+Office reference across matching active and terminal PRs. Current tickets can join an active PR without
+establishing authorship. The harness never resends an uncertain create. The harness never completes that pull request and never starts a
 deploy. A ticket is recorded as in production when a passed `prod-deploy` run on the production
 branch ran a commit that contains the ticket's commit; a squashed copy does not count. Nothing is
 opened while another ticket of the Office is still in staging QA, because the pull request carries
-everything on staging. A pull request someone abandoned is said once and not reopened. A ticket is
+everything on staging. A pull request someone abandoned is said once and not reopened. A fresh creation after
+closure requires a different candidate revision. For a historical intent without saved members, a ticket must
+also have entered production follow-through after the dispatch. A ticket is
 followed for 30 days. The harness then keeps Jira in step, each move one effect that carries its comment and is read back
 (`server/jira-azure/production/production-status.ts`). With the promotion pull request open, a parent in
 Ready for Staging moves to Ready for Production. Once production is recorded, every sub-task that is

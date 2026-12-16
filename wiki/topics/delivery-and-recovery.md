@@ -263,3 +263,7 @@ An unresolved stop can reach Overlord for isolated investigation even when its c
 ## Slack merge recipient identity
 
 The Office resolves the recipient from current directory reads before the sender checks the destination independently. A saved mapping or previous message alone never proves identity. Without a workspace ID on the current profile, require a matching organization, exact provider email and confirmed workspace for that same Slack user. Keep the lookup record distinct from the delivery attempt so recovery can repeat a read without repeating a send.
+
+## Shared promotion and optional evidence
+
+A staging promotion can cover several tickets. Recover an uncertain creation against the same repository and branches before allowing another create. Joining a PR cannot establish which request opened it. A separate, optional comparison observation can reuse a passing result for the same verified inputs. It has no role in accepting a change or authorizing a write. [Evidence and ownership](../journal/2026-12-15-evidence-ownership.md)

@@ -93,6 +93,14 @@ Joe accepts or declines Harper's Office proposals in the Lessons panel, and can 
 
 The harness can share reviewed advice from `server/knowledge/sharing/methods.ts` when two independent repositories prove the same version of a method. Each must have active local guidance and a matching committed result from the registered check. A citation is optional. Repository aliases, repeated attempts, copied inputs, model votes and proposals cannot establish independent support. Local release markers and other unregistered methods stay local.
 
+A confirmed upstream range can recur in the same accepted writer handoff. The Office
+can reuse the optional continuity check within the process when the repository,
+candidate revision, base, comparison inputs, evaluator, runtime, acceptance criteria
+and verified output match. It rechecks the writer and retained bytes first. Missing
+bindings, changed inputs and unsuccessful comparisons require fresh evaluation.
+This saves only the repeated comparison. Technical review, independent validation,
+QA and hosted CI retain their own checks.
+
 Four delivery checks can qualify alongside the original wiki check. The Office tests each action against accepted project work.
 
 | Method | What confirms it | What prevents confirmation |

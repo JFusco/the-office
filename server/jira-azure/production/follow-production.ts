@@ -17,7 +17,7 @@ const lastFailure = new WeakMap<object, string>();
 export async function followProduction(store: Store, azure: AzureBinding, io: PromotionIO, jira?: Execute): Promise<void> {
     if (!azure.production) return;
     const production = azure.production, tickets = awaitingProduction(store);
-    if (!tickets.length && !awaitingJiraStatus(store).length) return;
+    // A promotion receipt may arrive after its last ticket has left the follow window.
     let failure = '';
     // Each step is tried even when an earlier one could not finish: the deploy is looked for without a pull request, and Jira follows whatever is recorded.
     const steps: (() => Promise<void>)[] = [() => ensurePromotionPR(store, io, azure, tickets), () => observeProductionDeploy(store, io.read, azure, awaitingProduction(store)),
