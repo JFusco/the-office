@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-15-make-delegation-budgets-and-approvals-fit-the-task-50afcd2968.md]
+issue: 'https://github.com/jfusco/the-office/issues/2024'
+issues: ['https://github.com/jfusco/the-office/issues/2024']
 ---
 
 # Preserve the owner and the remaining work
