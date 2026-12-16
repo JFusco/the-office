@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-15-reuse-evidence-and-give-each-write-one-owner-94affc5274.md]
+issue: 'https://github.com/jfusco/the-office/issues/2018'
+issues: ['https://github.com/jfusco/the-office/issues/2018']
 ---
 
 # Evidence and write ownership
