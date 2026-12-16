@@ -1,6 +1,8 @@
 ---
 topics: [session-evidence]
 plans: [2026-12-15-reduce-repeated-context-without-losing-decisions-d6e5076030.md]
+issue: 'https://github.com/jfusco/the-office/issues/2016'
+issues: ['https://github.com/jfusco/the-office/issues/2016']
 ---
 
 # What a fresh worker needs
