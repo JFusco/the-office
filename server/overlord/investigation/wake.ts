@@ -13,7 +13,7 @@ import { followPolicy } from '../follow-policy';
 import { digest } from '../repair-case';
 import { due, latest, observe, record, type Entry } from './journal';
 import { investigate } from './session';
-import { investigationOwner, investigationStage } from './claim';
+import { investigationOwner, investigationStage, isInvestigationClaim } from './claim';
 import { leads, sourceFacts, type Lead } from './sources';
 
 function deliverBrief(store: Store, entry: Entry) {
@@ -63,6 +63,8 @@ export function reserve({ store, lead, last }: Candidate, release: string) {
         const same = last?.episode === lead.episode;
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
             at: now, nextAt: null, attempts: last?.evidence === lead.evidence ? last.attempts + 1 : 1,
+            turn: same && last.release === release && last.turn ?
+                { ...last.turn, evidence: last.turn.evidence ?? last.evidence } : undefined,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
             referredAdvice: same ? last.referredAdvice : undefined, pendingAdvice: same ? last.pendingAdvice : undefined,
             finding: last?.finding || '', next: last?.next || 'Investigate the original stop.' };
@@ -75,7 +77,7 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
     run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>) {
     const { read, store } = candidate;
     const current = () => enabled() && !store.state.paused && !store.state.draining &&
-        store.activeClaims().some(c => c.id === entry.claim && c.status === 'running') &&
+        store.activeClaims().some(c => c.id === entry.claim && c.status === 'running' && isInvestigationClaim(c, store.project.id)) &&
         read().some(l => l.id === entry.id && l.evidence === entry.evidence);
     let finished = false;
     try {

@@ -152,13 +152,27 @@ test('the rendered delivery prompt carries the second project\'s authority, targ
     expect(jiraStagePrompt(store, { ...acmeTicket(), stage: 'understand' }, 'understand', 'developer', '/artifacts')).toContain('the separate Doing transition');
     // Workers use only TWG on this project's own site and login profile, with no connector fallback.
     const twg = jiraStagePrompt(store, { ...acmeTicket(), stage: 'enhance' }, 'enhance', 'pm', '/artifacts');
-    expect(twg).toContain(`Use only the installed TWG CLI with --site ${entry.jira.site} --profile acme; there is no MCP or other connector fallback.`);
+    expect(twg).toContain(`Use only the installed TWG CLI with --site ${entry.jira.site} --profile acme and the connection and read guidance in `);
+    expect(twg).toContain('/references/twg.md; there is no MCP or other connector fallback.');
     expect(twg).not.toMatch(/MCP connection|capability fallback chosen/);
+    expect(twg).not.toContain('authority allows documented HTML when ADF is unavailable.');
     expect(jiraChatPrompt(store, 'pm', { ticket: 'ACME-7', body: 'Update the description' } as never, '', null, [])).toContain(`use only the installed TWG CLI with --site ${entry.jira.site} --profile acme (no MCP or other connector fallback)`);
-    // CEC still renders its legacy authority and preview from the same registry.
-    const jiraFixture = jiraStagePrompt(open(projectById('cec')), { ...fixtureTicket(), stage: 'implement' }, 'implement', 'developer', '/artifacts');
-    for (const legacy of ['plan on 2026-10-27', 'COS_DEV_PORT', 'Existing CEC authority allows documented HTML when ADF is unavailable.']) expect(jiraFixture).toContain(legacy);
-    expect(jiraFixture).not.toContain(ACME_AUTHORITY);
+    // Each stage receives only the procedures it can use, with the same project authority.
+    const cec = open(projectById('cec'));
+    const implement = jiraStagePrompt(cec, { ...fixtureTicket(), stage: 'implement' }, 'implement', 'developer', '/artifacts');
+    const qa = jiraStagePrompt(cec, { ...fixtureTicket(), stage: 'qa' }, 'qa', 'qa', '/artifacts');
+    const enhance = jiraStagePrompt(cec, { ...fixtureTicket(), stage: 'enhance' }, 'enhance', 'pm', '/artifacts');
+    for (const prompt of [implement, qa, enhance]) {
+        expect(prompt).toContain('plan on 2026-10-27');
+        expect(prompt).not.toContain(ACME_AUTHORITY);
+    }
+    const html = 'Existing CEC authority allows documented HTML when ADF is unavailable.';
+    expect(qa).toContain('COS_DEV_PORT');
+    expect(enhance).toContain(html);
+    expect(implement).not.toContain('COS_DEV_PORT');
+    expect(implement).not.toContain(html);
+    expect(qa).not.toContain(html);
+    expect(enhance).not.toContain('COS_DEV_PORT');
 });
 
 test('eligibility labels and the intake prompt name the project, not CEC', async () => {

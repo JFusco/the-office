@@ -18,6 +18,8 @@ The draft card receipt writer and validator share the saved board-update fields.
 
 CEC-154's one-time corrected QA plan has retired. The saved proof binds the corrected attempt and leaves the original result incomplete. The delivery queue refuses a restored unused binding at dispatch. [CEC-154 retry history](../journal/2026-12-03-cec-154-qa-retry-retirement.md)
 
+Worker context keeps human decisions and open evidence when settled conversation falls outside the recent window. A recorded investigation request does not prove the tool finished. Recovery reads the saved outcome within the same case and release. [Worker context](../journal/2026-12-15-worker-context.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
