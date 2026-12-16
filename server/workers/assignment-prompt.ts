@@ -40,7 +40,7 @@ function duration(ms: number) {
 function timeBudget({ timeout, inactivityTimeout }: PromptInput['budget']) {
     const wall = timeout === 0 && inactivityTimeout ? 'off' : duration(timeout);
     const idle = inactivityTimeout && inactivityTimeout > 0 ? `${duration(inactivityTimeout)} without stdout` : 'off';
-    return `WORKER BUDGET — wall time ${wall}, inactivity ${idle}.`;
+    return `WORKER BUDGET — wall time ${wall}, inactivity ${idle}. 0 self-retries. Report partial evidence and blockers before the limit. The harness owns recovery.`;
 }
 
 function projectContext({ opts, project }: PromptInput) {

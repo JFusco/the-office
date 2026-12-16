@@ -385,3 +385,168 @@ test('an unbound queued child cannot run and a live original group holds histori
     expect(f.seen).toEqual([]);
     expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
 });
+
+test('a current Ellis acknowledgment keeps the original open until that exact operational question is verified', async () => {
+    const ellis: Partial<Reply> = { reply: 'I will check.', receipts: [] };
+    const f = fixture({ ellis });
+    await f.tick('delivery');
+    await f.tick('it');
+    const original = structuredClone(f.request), child = structuredClone(f.child());
+    const actionId = `question:${itHandoffReplyId(child!.id)}`;
+    const action = () => projectOutbox(f.store.state).find(item => item.id === actionId);
+    expect(action()).toMatchObject({ status: 'open', role: 'it', detail: f.request.body, title: 'Ellis acknowledged your request' });
+    const html = renderToStaticMarkup(createElement(Outbox, { snapshot: { ...f.store.state, outbox: projectOutbox(f.store.state) },
+        initialId: actionId, sendMessage: async () => undefined }));
+    expect(html).toContain(f.request.body);
+    expect(html).toContain(MORGAN_ANSWER);
+    expect(html).toContain('Acknowledged · still awaiting evidence');
+    expect(html).toContain('<textarea');
+    const input = { id: crypto.randomUUID(), actionId, body: 'Please check the saved owner now.' };
+    expect(() => f.conversations.enqueue(input)).toThrow('Only Ellis');
+    const ask = async (target: string, uncertain = false) => {
+        ellis.reply = 'The assignment log records one owner.';
+        ellis.receipts = [{ ...receipt, action: 'conversation-readback', target, uncertain }];
+        f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' });
+        await f.tick('it');
+        const prompt = f.seen.at(-1)!.prompt;
+        expect(prompt).toContain(`receipt targeting ${f.request.id}.`);
+        expect(prompt).toContain(MORGAN_ANSWER);
+        expect(prompt).toContain(f.request.body);
+    };
+    await ask(child!.id);
+    expect(action()).toMatchObject({ status: 'open', title: 'Ellis still needs matching evidence' });
+    await ask(f.request.id, true);
+    expect(action()?.status).toBe('open');
+    await ask(f.request.id);
+    expect(action()?.status).toBe('resolved');
+    expect(f.request).toEqual(original);
+    expect(f.child()).toEqual(child);
+    expect(f.seen.map(work => work.lane)).toEqual(['delivery', 'it', 'it', 'it', 'it']);
+});
+
+test('a direct IT conversation keeps its own evidence even when a different request has a certain answer', async () => {
+    const ellis: Partial<Reply> = { reply: 'Received.', receipts: [] };
+    const f = fixture({ ellis });
+    const direct = f.conversations.enqueue({ role: 'it', id: crypto.randomUUID(), body: 'What stopped the listener?' });
+    const second = f.conversations.enqueue({ role: 'it', id: crypto.randomUUID(), body: 'Who owns the retry?' });
+    await f.tick('it');
+    ellis.reply = 'The retry belongs to the listener.';
+    ellis.receipts = [{ ...receipt, action: 'conversation-readback', target: second.id }];
+    await f.tick('it');
+    const open = () => projectOutbox(f.store.state).filter(row => row.status === 'open' && row.role === 'it');
+    expect(open()).toMatchObject([{ detail: direct.body }]);
+    expect(f.seen[0].prompt).toContain(`receipt targeting ${direct.id}.`);
+    const actionId = open()[0].id;
+    f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', body: 'Read the listener log.', actionId });
+    await f.tick('it');
+    expect(open()).toMatchObject([{ id: actionId, title: 'Ellis still needs matching evidence' }]);
+    ellis.reply = 'The listener log shows the service was paused.';
+    ellis.receipts = [{ ...receipt, action: 'conversation-readback', target: direct.id }];
+    f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', body: 'Verify that record.', actionId });
+    await f.tick('it');
+    expect(open()).toEqual([]);
+    expect(f.seen.every(work => work.lane === 'it')).toBe(true);
+});
+
+test.each(['current', 'historical', 'historical outbox'])('an exact answer retires the %s Ellis clarification, preserving its conversation and receipts', async mode => {
+    const ellis: Partial<Reply> = { reply: 'I need the host name.', question: 'Which host?', receipts: [] };
+    const f = fixture({ ellis });
+    const direct = f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', body: 'Did the listener restart?' });
+    await f.tick('it');
+    const reply = f.store.state.messages.find(row => row.requestId === direct.id && row.from === 'it')!;
+    if (mode !== 'current') reply.id = 'old-direct-reply';
+    if (mode === 'historical outbox') direct.actionId = reply.actionId = 'it-followup';
+    const actionId = `question:${reply.id}`;
+    const tray = () => (f.store.state.outbox = projectOutbox(f.store.state)).filter(row => row.role === 'it' && row.status === 'open');
+    const render = () => renderToStaticMarkup(createElement(Conversation, {
+        snapshot: f.store.state, role: 'it', actionId, sendMessage: async () => undefined,
+    }));
+    const ask = async (result: Partial<Reply>) => {
+        Object.assign(ellis, { question: '', receipts: [] }, result);
+        f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', actionId, body: 'Please check the listener log.' });
+        await f.tick('it');
+        expect(f.seen.at(-1)?.prompt).toContain(`receipt targeting ${direct.id}.`);
+    };
+
+    expect(tray()).toMatchObject([{ id: actionId, detail: expect.stringContaining('Which host?') }]);
+    expect(render()).toContain('Needs your reply: Which host?');
+    await ask({ reply: 'I will check.' });
+    expect(tray()).toMatchObject([{ id: actionId, detail: expect.stringContaining('Which host?') }]);
+    await ask({ reply: 'I need the environment.', question: 'Which environment?' });
+    expect(tray()).toMatchObject([{ id: actionId, detail: expect.stringContaining('Which environment?') }]);
+    expect(render()).toContain('Needs your reply: Which environment?');
+    expect(render()).not.toContain('Needs your reply: Which host?');
+    const proof = { ...receipt, action: 'conversation-readback', detail: 'The log shows a successful restart.' };
+    await ask({ reply: 'The listener restarted.', receipts: [{ ...proof, target: 'another-request' }] });
+    expect(tray()).toMatchObject([{ id: actionId }]);
+    await ask({ reply: 'The listener restarted.', receipts: [{ ...proof, target: direct.id }] });
+    expect(tray()).toEqual([]);
+    expect(f.store.state.outbox.find(row => row.id === actionId)?.status).toBe('resolved');
+    const html = render();
+    expect(html).toContain('Verified answer');
+    expect(html).toContain(reply.body);
+    expect(html).toContain(proof.detail);
+    expect(html).not.toContain('Needs your reply');
+    expect(html).not.toContain('<textarea');
+});
+
+test('inactive historical Ellis history retains the saved receipt without an open request label', async () => {
+    const f = fixture({ ellis: { receipts: [receipt] } });
+    const direct = f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', body: 'What changed yesterday?' });
+    await f.tick('it');
+    const reply = f.store.state.messages.find(row => row.requestId === direct.id && row.from === 'it')!;
+    reply.id = 'old-direct-reply';
+    expect(projectOutbox(f.store.state).filter(row => row.role === 'it' && row.status === 'open')).toEqual([]);
+    const html = renderToStaticMarkup(createElement(Conversation, { snapshot: f.store.state, role: 'it', sendMessage: async () => undefined }));
+    expect(html).toContain(reply.body);
+    expect(html).toContain(receipt.detail);
+    expect(html).not.toContain('request open');
+    expect(html).not.toContain('Needs your reply');
+});
+
+test.each(['root', 'latest'] as const)('a saved Ellis clarification chain can be answered through its %s action', async entry => {
+    const ellis: Partial<Reply> = { reply: 'The listener restarted.', question: '', receipts: [] };
+    const f = fixture({ ellis }), { state } = f.store;
+    const original = f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', body: 'Did the listener restart?' });
+    original.status = 'answered';
+    const first: TeamMessage = { ...original, from: 'it', id: 'historic-first-reply', body: 'I need the host.', question: 'Which host?' };
+    const rootAction = `question:${first.id}`;
+    const followup: TeamMessage = { ...original, id: 'historic-it-followup', requestId: 'historic-it-followup', actionId: rootAction, body: 'Host alpha.' };
+    const latest: TeamMessage = { ...followup, from: 'it', id: 'historic-latest-reply', body: 'I need the environment.', question: 'Which environment?' };
+    const latestAction = `question:${latest.id}`;
+    const unrelated: TeamMessage = { ...first, id: 'unrelated-pm-question', from: 'pm', to: 'pm', requestId: f.request.id, question: 'Which product?' };
+    state.messages.push(first, followup, latest, unrelated);
+    const actionId = entry === 'root' ? rootAction : latestAction, other = entry === 'root' ? latestAction : rootAction;
+    state.outbox = [actionId, other].map(id => ({ id, title: 'Saved Ellis clarification', detail: '', role: 'it', ticket: '', url: '',
+        status: id === actionId ? 'open' : 'resolved', createdAt: original.createdAt, updatedAt: original.createdAt }));
+    const project = () => projectOutbox(state);
+    const open = () => project().filter(row => row.role === 'it' && row.status === 'open');
+    const render = () => renderToStaticMarkup(createElement(Outbox, {
+        snapshot: { ...state, outbox: project() }, initialId: actionId, sendMessage: async () => undefined,
+    }));
+    const unrelatedAction = () => project().find(row => row.id === `question:${unrelated.id}`);
+
+    expect(open()).toMatchObject([{ id: actionId, detail: expect.stringContaining('Which environment?') }]);
+    expect(unrelatedAction()).toMatchObject({ role: 'pm', status: 'open', detail: 'Which product?' });
+    expect(render()).toContain('Needs your reply: Which environment?');
+    expect(render()).toContain('<textarea');
+    expect(render()).not.toContain('Needs your reply: Which host?');
+    expect(() => f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', actionId: other, body: 'Production.' })).toThrow('already resolved');
+    expect(() => f.conversations.enqueue({ id: crypto.randomUUID(), role: 'pm', actionId, body: 'Production.' })).toThrow('Only Ellis');
+
+    for (const [target, uncertain] of [[followup.id, false], [original.id, true], [original.id, false]] as const) {
+        ellis.receipts = [{ ...receipt, action: 'conversation-readback', target, uncertain, detail: 'The restart log shows completion.' }];
+        f.conversations.enqueue({ id: crypto.randomUUID(), role: 'it', actionId, body: 'Production. Check the listener log.' });
+        await f.tick('it');
+        const prompt = f.seen.at(-1)!.prompt;
+        expect(prompt).toContain(`receipt targeting ${original.id}.`);
+        for (const message of [original, first, followup, latest]) expect(prompt).toContain(message.body);
+        expect(open().map(row => row.id)).toEqual(target === original.id && !uncertain ? [] : [actionId]);
+    }
+    expect(project().find(row => row.id === actionId)?.status).toBe('resolved');
+    const resolved = renderToStaticMarkup(createElement(Conversation, { snapshot: state, actionId, role: 'it', sendMessage: async () => undefined }));
+    expect(resolved).toContain('Verified answer');
+    expect(resolved).toContain('The restart log shows completion.');
+    expect(resolved).not.toContain('<textarea');
+    expect(unrelatedAction()).toMatchObject({ role: 'pm', status: 'open', detail: 'Which product?' });
+});

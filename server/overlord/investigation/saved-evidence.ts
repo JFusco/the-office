@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { redactEvidence } from '../../incidents/redact-evidence';
 import { digest } from '../repair-case';
+import { requestedTools } from './read-plan';
 import type { Entry } from './journal';
 
 export type Note = Record<string, unknown>;
@@ -72,7 +73,7 @@ export function savedEvidence(dir: string, data: string, repository: string, ent
         if (rowScope === undefined || rowScope === scope) return;
         const key = JSON.stringify([rowScope, id]);
         if (note.kind === 'request') {
-            earlier.set(key, { id, unknown: new Set(['read', 'command'].filter(tool => note[tool])) });
+            earlier.set(key, { id, unknown: new Set(requestedTools(note)) });
         } else if (note.kind === 'result' && typeof note.tool === 'string') {
             earlier.get(key)?.unknown.delete(note.tool);
         }

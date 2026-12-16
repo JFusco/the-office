@@ -9,6 +9,7 @@ import { ControlStore } from '../store/control-store';
 import { type SeenReports, waitingReport } from './waiting-report';
 import { easternDay, easternInstant } from '../office/clock';
 import { collectCTOFacts } from './cto-collector';
+import { dailyGoalCoverage } from './daily-goal-coverage';
 import { DailyResultSchema, FreshDailyResultSchema, GoalEvidenceRequestSchema, applyGoalReview } from './goal-reviews';
 import { queueGoalEvidenceRequest } from './goal-reporting';
 import { processGroupAlive } from '../workers/process';
@@ -36,6 +37,15 @@ export class DailyCTO {
             this.control.enqueue(date, easternInstant(date, 17).toISOString(), collectCTOFacts(this.readEntries(), now.toISOString()));
         }
     }
+    private saveAssessment(report: DailyCTOReport, result: DailyCTOResult) {
+        const coverage = dailyGoalCoverage(report, result, this.readEntries());
+        report = this.control.update(report.id, report.revision, next => {
+            next.result = result;
+            next.status = 'assessed';
+            next.detail = result.summary;
+        });
+        return { report, coverage };
+    }
     recover(): void {
         for (const report of this.control.list(100)) {
             if (['completed', 'conflicted'].includes(report.status)) {
@@ -51,8 +61,7 @@ export class DailyCTO {
                 const dir = resolve(store.dataRoot, 'sessions', work.id), provider = JSON.parse(readFileSync(resolve(dir, 'provider.json'), 'utf8')), saved = JSON.parse(readFileSync(resolve(dir, 'result.json'), 'utf8'));
                 if (provider.readOnly !== true || saved.session !== work.sessionId)
                     throw new Error('Assessment identity is unverified');
-                const result = DailyResultSchema.parse(saved.result);
-                this.control.update(report.id, report.revision, next => { next.result = result; next.status = 'assessed'; next.detail = result.summary; });
+                this.saveAssessment(report, DailyResultSchema.parse(saved.result));
             }
             catch (error) {
                 this.control.update(report.id, report.revision, next => { next.status = 'blocked'; next.detail = `Interrupted assessment preserved for deliberate recovery: ${String(error)}`; });
@@ -88,26 +97,17 @@ export class DailyCTO {
             return;
         this.running = true;
         try {
+            let coverage: ReturnType<typeof dailyGoalCoverage> | undefined;
             if (report.status === 'queued' || report.status === 'recovery-queued') {
                 report = this.control.update(report.id, report.revision, next => { next.status = 'working'; next.attemptId = randomUUID(); });
                 const entry = this.entries()[0];
                 const result: DailyCTOResult = await entry.engine.ctoAgents.run('cto', dailyReviewPrompt(report), FreshDailyResultSchema, { readOnly: true, crossProjectRead: true, stage: 'daily-cto', requestId: report.attemptId, enqueuedAt: report.collectedAt, timeout: 20 * 60000 });
-                const unique = new Set<string>();
-                for (const update of result.updates) {
-                    const key = `${update.projectId}:${update.goalId}`;
-                    if (unique.has(key))
-                        throw new Error('Duplicate goal proposal');
-                    unique.add(key);
-                }
-                for (const project of (report.facts as ReturnType<typeof collectCTOFacts>).projects)
-                    for (const goal of project.goals)
-                        if (goal.mapping === 'mapped' && goal.projectId === project.projectId && !unique.has(`${project.projectId}:${goal.id}`))
-                            throw new Error(`Daily assessment omitted goal ${project.projectId}:${goal.id}; include an evidence-gap update when progress is unknown`);
-                report = this.control.update(report.id, report.revision, next => { next.result = result; next.status = 'assessed'; next.detail = result.summary; });
+                ({ report, coverage } = this.saveAssessment(report, result));
             }
             if (report.status !== 'assessed' || !report.result)
                 return;
             const proposal = report.result;
+            coverage ??= dailyGoalCoverage(report, proposal, this.readEntries());
             for (const [index, value] of (proposal.evidenceRequests || []).entries()) {
                 const key = `evidence-request:${index}:`;
                 if (report.conflicts.some(conflict => conflict.startsWith(key))) continue;
@@ -131,7 +131,7 @@ export class DailyCTO {
             }
             for (const update of proposal.updates) {
                 const key = `${update.projectId}:${update.goalId}`;
-                if (report.applied.includes(key) || report.conflicts.some(conflict => conflict.startsWith(`${key}:`)))
+                if (coverage.unchanged.has(key) || report.applied.includes(key) || report.conflicts.some(conflict => conflict.startsWith(`${key}:`)))
                     continue;
                 let conflict = '';
                 try {
@@ -139,9 +139,9 @@ export class DailyCTO {
                     if (!entry)
                         throw new Error('Project is unavailable');
                     const collected = (report.facts as ReturnType<typeof collectCTOFacts>).projects.find(project => project.projectId === update.projectId)?.goals.find(goal => goal.id === update.goalId);
-                    if (!collected || collected.updatedAt !== update.expectedUpdatedAt)
+                    if (!collected || collected.mapping !== 'mapped' || collected.projectId !== update.projectId || collected.updatedAt !== update.expectedUpdatedAt)
                         throw new Error('Proposal does not match the immutable collected goal version');
-                    applyGoalReview(entry.store, report.id, update);
+                    applyGoalReview(entry.store, report.id, update, coverage.fingerprints.get(key));
                 }
                 catch (error) {
                     conflict = `${key}: ${String(error)}`;
@@ -153,7 +153,11 @@ export class DailyCTO {
                         next.applied.push(key);
                 });
             }
-            report = this.control.update(report.id, report.revision, next => { next.status = next.conflicts.length ? 'conflicted' : 'completed'; });
+            const count = coverage.unchanged.size;
+            report = this.control.update(report.id, report.revision, next => {
+                next.status = next.conflicts.length ? 'conflicted' : 'completed';
+                next.detail = proposal.summary + (count ? `\n${count} ${count === 1 ? 'goal was' : 'goals were'} unchanged with current evidence.` : '');
+            });
             this.recordConversation(report);
         }
         catch (error) {

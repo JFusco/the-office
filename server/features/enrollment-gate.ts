@@ -12,6 +12,7 @@ export function enrolled(store: Store, key: string) {
     return feature ? { feature, item: feature.publication.find(p => p.key === key) } : undefined;
 }
 export function currentApproval(feature: Feature): FeatureApproval | undefined {
+    if (feature.progression === 'private-draft') return undefined;
     const approval = feature.approvals.at(-1);
     return approval?.featureRevision === feature.revision ? approval : undefined;
 }
@@ -36,7 +37,7 @@ export function featureGate(store: Store, key: string, scheduledDraft?:TicketJob
     if (store.state.features?.some(f => f.publication.some(p => p.fence))) return { allowed: false, reason: 'Morgan is reconciling a feature ticket creation before new admissions', version };
     if (!entry) return { allowed: true, reason: '', version };
     const { feature, item } = entry, approval = currentApproval(feature);
-    const reason = feature.paused ? 'Feature is paused' : !approval ? 'Feature requires approval of its current reviewed plan' :
+    const reason = feature.paused ? 'Feature is paused' : feature.progression === 'private-draft' ? 'Private planning does not authorize delivery' : !approval ? 'Feature requires approval of its current reviewed plan' :
         !item || !feature.publication.length || approval.manifest.items.some(i => !feature.publication.some(p => p.id === i.id && p.verified && (p.approvalId === approval.id || !!p.startedApprovalId))) ? 'Feature publication is not fully verified' :
         !predecessorComplete(store, feature, item.id, approval) ? 'Waiting for verified predecessor completion' : '';
     return { allowed: !reason, reason, version };

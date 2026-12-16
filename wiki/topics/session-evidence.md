@@ -24,3 +24,5 @@ Worker context keeps human decisions and open evidence when settled conversation
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
 - [Session ownership](https://github.com/JFusco/the-office/pull/21), [point-in-time capture](https://github.com/JFusco/the-office/pull/185), and [incremental capture](https://github.com/JFusco/the-office/pull/196)
+
+A grouped investigation records each completed read and carries the missing results forward. A tool receipt proves only its own outcome. A discussion acknowledgment carries no proof of resolution. [Delegation and budgets](../journal/2026-12-15-delegation-budgets.md)

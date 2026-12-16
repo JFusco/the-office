@@ -29,7 +29,7 @@ export function FeatureConversation({ feature, round, disabled, send }: {
                 </article>
             )) : <p className={mutedCopy}>No messages yet.</p>}
         </section>
-        <form className="grid gap-3" onSubmit={async event => {
+        {(!round || feature.progression !== 'private-draft') && <form className="grid gap-3" onSubmit={async event => {
             event.preventDefault();
             if (await send('revise', { instruction: revision })) setRevision('');
         }}>
@@ -38,6 +38,6 @@ export function FeatureConversation({ feature, round, disabled, send }: {
                     onChange={event => setRevision(event.target.value)} disabled={disabled}/>
             </label>
             <div><Button type="submit" disabled={disabled || !revision.trim()}>Save decision &amp; revise</Button></div>
-        </form>
+        </form>}
     </div>;
 }

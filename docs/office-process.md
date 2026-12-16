@@ -537,8 +537,9 @@ flowchart LR
     C --> N{"Product decision actually missing?"}
     N -->|Yes| Q["One current question round; no answer selected automatically"]
     Q --> C
-    N -->|No| B["Confirmed brief under saved manual / automatic policy"]
-    B --> P["Alex plan and required independent plan review"]
+    N -->|No| B{"Confirm under current and saved policy"}
+    B -->|Private draft| T["Save a local plan and stop"]
+    B -->|Manual or automatic approval path| P["Alex plan and required independent plan review"]
     P --> A["Recheck baseline, requirements, decisions and authority"]
     A --> O
 ```
@@ -551,13 +552,41 @@ not an approval or retry. A resolved decision stays bound to its recorded scope;
 an expired observation prompts a fresh check, not another approval for unchanged
 scope. Changed requirements use the existing revision and approval policy.
 
+Under [private drafting](feature-planning.md#private-drafts), the feature stops at Plan.
+The saved draft cannot authorize review, publication, delivery or release.
+Interrupted readers use the bounded retry schedule. An exhausted reader or
+enrolled evidence capture needs an explicit recovery decision.
+
+### Who answers a discussion
+
+The original responder answers with supporting evidence or explains what remains,
+who owns it and the next step. Morgan can request help with a particular gap in
+evidence, authority or independent judgment. A notification alone needs no further
+round. A request for help returns to Morgan for a read-only conclusion that owns
+any remaining question for Joe. Existing
+CTO decisions and operational IT work retain their own routes.
+
+An acknowledgment from Ellis leaves the question visible. A verified resolution
+must match the original request and its evidence. A stale reply, another ticket's
+receipt or an uncertain result cannot settle it. The Office keeps new direct
+questions, PM handoffs and outstanding questions in older direct chats in the
+outbox until the evidence matches. Older direct chats without a question remain
+available as history.
+
+Avery still reviews the day. The Office accounts for an unchanged goal only when
+the goal, prior review and current project evidence still match. It preserves the
+version, dates and citations. Missing or changed evidence needs a current assessment.
+The same coverage check applies to an interrupted review.
+
 ## Development, review and QA
 
 ### Resuming an assignment
 
 A worker receives one assignment with the project boundary, task, completion criteria and
 the time limits the command runner applies. A disabled wall timer can still have a stdout
-inactivity limit. Reaching a limit does not grant another attempt. The [Git delivery
+inactivity limit. A worker has no self-retries. Eligible writers see the ordinary
+restart allowance remaining for the stage and accepted commit. Only the harness
+can decide whether to use it after a stop. The [Git delivery
 guide](git-delivery.md) applies when filing issues or delivering an interactive change.
 The harness retains its publication role.
 
@@ -566,7 +595,11 @@ A later team summary cannot grant authority the user withheld. Planning retains 
 current source baseline, brief, review decisions and approval evidence when settled updates
 drop out. Prior messages and references do not authorize a new write.
 
-An Overlord investigation saves a tool request and its outcome separately. If interrupted
+Each Overlord wake allows six model turns and six reads. A turn can group
+independent named reads. They run in order, with a current claim and matching
+evidence checked around each read. Each read spends one slot, even on failure.
+Saved pages are read individually. A group cannot also run a command.
+The Office saves the request and each outcome separately. If interrupted
 between them, the next investigator sees an unknown outcome and must reconcile it before
 relying on the result. A fresh investigator can look up unresolved requests and page large
 results even after their turns leave the prompt. Saved reads require the same investigation,

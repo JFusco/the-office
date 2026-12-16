@@ -27,6 +27,7 @@ import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
+import { itRequest, trackedItQuestion } from '../../src/conversations/it-request';
 import { itHandoffRecovered, itHandoffStanding, legacyItAnswer } from '../../src/conversations/it-handoff';
 export function conversationResolved(state: OfficeSnapshot, message: TeamMessage): boolean {
     return legacyItAnswer(state, message) ? itHandoffRecovered(state, message) : priorConversationResolution(state, message);
@@ -180,15 +181,21 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         }
     for (const m of state.messages) {
         const reconciledSlackReadback = settledSlackReadback(state, m);
+        const request = itRequest(state, m);
+        if (request?.actionId && request.status !== 'answered') {
+            const title = request.status === 'acknowledged' ? 'Ellis acknowledged your request' : 'Ellis still needs matching evidence';
+            item(request.actionId, title, [m.body, request.question].filter(Boolean).join('\n'), 'it', m.ticket, '', undefined,
+                'Ask Ellis to verify the original question or explain what is still missing.');
+        }
         // A question about a ticket that has since been closed has nothing left to decide.
-        if (m.question && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
+        if (m.question && !trackedItQuestion(state, m) && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
             item(`question:${m.id}`, `${m.from === 'human' ? 'Morgan' : ROLE_NAMES[m.from]} has a question`, m.question, m.from === 'human' ? 'pm' : m.from, m.ticket);
         if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
             const morganAnswer = legacyItAnswer(state, m);
             if (morganAnswer) {
                 const handoff = itHandoffStanding(state, morganAnswer);
                 const detail = handoff?.status === 'failed' || handoff?.status === 'interrupted' ? `Ellis’s handoff ${handoff.status}. Morgan’s answer is saved. Review the stopped handoff in the original conversation.`
-                    : handoff?.status === 'answered' ? 'Ellis answered without a verified disposition of the original question. His reply and Morgan’s answer are in the original conversation.'
+                    : handoff?.status === 'acknowledged' || handoff?.status === 'unverified' ? 'Ellis answered without a verified disposition of the original question. His reply and Morgan’s answer are in the original conversation.'
                     : handoff?.status === 'queued' || handoff?.status === 'working' ? `Ellis’s handoff is ${handoff.status}. Morgan’s answer is saved.`
                     : priorConversationResolution(state, m) ? 'A verified conversation read-back is saved. Ellis’s handoff remains unconfirmed.'
                     : 'Morgan’s answer is saved. This handoff uses the exact-message Ellis recovery command.';

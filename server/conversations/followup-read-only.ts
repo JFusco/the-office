@@ -9,7 +9,7 @@ import type { Role, TeamMessage } from '../../src/shared';
  * A Jira/Azure ticket that does not exist stops the follow-up before it runs, so the message's ticket key decides.
  */
 export function followupReadOnly(store: Store, role: Role, message: TeamMessage, brief = ''): boolean {
-    if (harperHandoff(store, message) || role === 'it' || role === 'knowledge' || role === 'cto') return true;
+    if (brief || harperHandoff(store, message) || role === 'it' || role === 'knowledge' || role === 'cto') return true;
     if (store.project.provider === 'github') return !canFileGithubIssue(role, message, brief);
     return role !== 'pm' || !message.ticket;
 }

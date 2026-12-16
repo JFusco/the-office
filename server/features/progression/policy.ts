@@ -18,6 +18,11 @@ export function automaticFeature(feature: Feature) { return feature.progression 
 export function automaticEnabled(feature: Feature, bindings: FeaturePlanningBindings) {
     return automaticFeature(feature) && featurePolicy(feature.projectId, bindings).progression === 'automatic';
 }
+export function privateDraftEnabled(feature: Feature, bindings: FeaturePlanningBindings) {
+    if (feature.progression !== 'private-draft') return false;
+    const policy = featurePolicy(feature.projectId, bindings);
+    return policy.progression === 'private-draft' && policy.digest === feature.policyDigest;
+}
 export function assertFeaturePlanningConfig(bindings: unknown): asserts bindings is FeaturePlanningBindings | undefined {
     if (bindings === undefined) return;
     if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) throw new Error('Feature planning must be a per-project configuration');
@@ -25,7 +30,7 @@ export function assertFeaturePlanningConfig(bindings: unknown): asserts bindings
         const c = value as FeaturePlanningConfig;
         if (!/^[a-zA-Z0-9_-]+$/.test(project) || !c || typeof c !== 'object' || Array.isArray(c) ||
             Object.keys(c).some(k => !['progression', 'assessment'].includes(k)) ||
-            c.progression !== undefined && !['manual', 'automatic'].includes(c.progression)) throw new Error('Invalid feature planning policy');
+            c.progression !== undefined && !['manual', 'private-draft', 'automatic'].includes(c.progression)) throw new Error('Invalid feature planning policy');
         const a = c.assessment;
         if (a === undefined) continue;
         if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).some(k => !['enabled', 'planningLabels', 'ordinaryLabels'].includes(k)) ||

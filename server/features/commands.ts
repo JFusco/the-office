@@ -10,6 +10,8 @@ import { FeatureCommandSchema } from './feature-schema';
 import { digest } from './documents';
 import { assertEnrollable } from './enrollment-gate';
 import { FEATURE_PLANNING } from '../office/config';
+import { draftAccessWait, failedDraftCapture, PRIVATE_DRAFT_READY } from './progression/private-draft';
+import { resumePrivateRecovery } from './progression/private-recovery';
 import { featurePolicy } from './progression/policy';
 import { pendingRounds, roundAuthor } from './questions/pending-round';
 import { normalizeRound } from './questions/normalize-round';
@@ -85,13 +87,26 @@ export function commandFeature(store: Store, id: string, raw: unknown, ownership
     const input = FeatureCommandSchema.parse(raw), feature = featureById(store, id);
     if (input.action === 'create' || input.action === 'approve') throw new Error('Command requires its dedicated operation');
     mutation(store, feature, input.requestId, input.expectedRevision, input, () => {
-        const wait = automaticIntakeWait(store, feature);
-        const harmless = input.action === 'pause' || input.action === 'harness-action' && (input.operation === 'note' || feature.rounds.some(round => round.options?.some(option => option.id === input.optionId && ['pause', 'release-to-ordinary'].includes(option.action))));
-        if (wait && !harmless) throw new FeatureError('changed-precondition', wait + '; refresh the ticket before answering or starting more planning');
+        const privateDraft = feature.progression === 'private-draft';
+        const wait = privateDraft ? draftAccessWait(store, feature) : automaticIntakeWait(store, feature);
+        const round = input.action === 'harness-action' ? feature.rounds.find(round => round.id === input.roundId) : undefined;
+        const option = input.action === 'harness-action' && input.operation === 'apply' ? round?.options?.find(option => option.id === input.optionId) : undefined;
+        const captureResume = privateDraft && input.action === 'resume' && feature.paused ? failedDraftCapture(store, feature) : undefined;
+        const captureAction = privateDraft && option?.target.startsWith('capture:');
+        const harmless = input.action === 'pause' || input.action === 'harness-action' && (input.operation === 'note' || option?.action === 'pause' || option?.action === 'release-to-ordinary');
+        if (wait && !harmless && !captureAction && !captureResume)
+            throw new FeatureError('changed-precondition', wait);
         const now = store.clock.now().toISOString();
         if (input.action === 'harness-action') { applyHarnessAction(store, feature, input.operation === 'apply' ? {roundId:input.roundId,operation:'apply',optionId:input.optionId!} : {roundId:input.roundId,operation:'note',note:input.note!}, ownership); return; }
-        if (input.action === 'pause') { feature.paused = true; feature.detail = 'Feature paused; active delivery keeps its existing ownership.'; return; }
-        if (input.action === 'resume') { feature.paused = false; if (feature.status === 'blocked') feature.status = 'queued'; feature.enqueuedAt = now; return; }
+        if (input.action === 'pause') { feature.paused = true; feature.detail = privateDraft ? 'Private planning is paused.' : 'Feature paused; active delivery keeps its existing ownership.'; return; }
+        if (input.action === 'resume') {
+            feature.paused = false;
+            if (privateDraft && resumePrivateRecovery(store, feature, captureResume)) return;
+            if (feature.status === 'blocked' && !(privateDraft && feature.attempts.some(attempt => attempt.id === feature.activeAttempt && attempt.status === 'interrupted'))) feature.status = 'queued';
+            if (privateDraft) feature.detail = feature.plans.at(-1)?.revision === feature.revision ? PRIVATE_DRAFT_READY
+                : pendingRounds(feature).length ? 'Casey is waiting for your answers.' : 'Private planning is queued.';
+            feature.enqueuedAt = now; return;
+        }
         if (input.action === 'reconcile') { if (feature.status !== 'blocked') throw new Error('Only blocked feature work needs reconciliation'); if (feature.review) feature.review.pendingRecovery = true; feature.status = 'queued'; feature.enqueuedAt = now; return; }
         if (input.action === 'answer') {
             const round = feature.rounds.find(r => r.id === input.roundId);
@@ -107,11 +122,13 @@ export function commandFeature(store: Store, id: string, raw: unknown, ownership
             } else { feature.revision++; feature.phase = 'discovery'; }
         }
         if (input.action === 'create-plan') {
+            if (privateDraft) throw new FeatureError('policy-disabled', 'Private planning requires a settled brief confirmed by the drafting policy.');
             const brief = feature.briefs.at(-1);
             if (feature.phase !== 'discovery' || pendingRounds(feature).length || !brief || brief.digest !== input.briefDigest) throw new Error('Confirm the current brief after answering material questions');
             feature.confirmedBrief = brief.digest; feature.briefAuthority = { kind: 'human', actor: 'Joe' }; feature.phase = 'plan';
         }
         if (input.action === 'revise') {
+            if (privateDraft && pendingRounds(feature).length) throw new FeatureError('changed-precondition', 'Answer the current questions before revising the draft.');
             reviseLineage(feature);
             feature.conversation.push({ id: randomUUID(), role: 'human', text: input.instruction, at: now });
         }

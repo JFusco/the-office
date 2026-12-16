@@ -1,4 +1,5 @@
 import type { Store } from '../../store/store';
+import type { Tool } from './read-plan';
 import type { Lead } from './sources';
 import { sourceFacts } from './sources';
 import { captureLearning } from '../../knowledge/learning-events';
@@ -10,7 +11,7 @@ export type Entry = Lead & {
     handoffId?: string; pendingAdvice?: string;
     referredAdvice?: string[];
     /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
-    turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<'read' | 'command',
+    turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<Tool,
         { status: 'requested' | 'completed' | 'failed'; result?: string }>> };
 };
 export function latest(store: Store): Entry[] {

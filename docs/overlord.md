@@ -223,4 +223,10 @@ The authenticated drive wakes the service without specifying a project, target o
 
 A qualified model can request scoped repository reads or execute scripts against tracked source archives in a private macOS sandbox. The sandbox has no network or service environment. The investigator can prepare edits and regression tests there. Those edits require the project's ordinary delivery and review process. Neither mode adds publication authority to this session.
 
+Within a wake, the investigator sees the remaining turns and reads, the per-turn
+time limits and the stop rule. It can ask for independent sources together,
+for example `history,changes`. Completion is recorded per read. An interruption
+reports saved results and leaves any missing outcomes for reconciliation. The
+next wake retains the existing backoff and checks ownership again.
+
 The private project journal records claims, evidence changes and next steps. A team brief that cannot be delivered stays pending. The drive retries admission while the evidence is current. When new evidence arrives, the investigator reassesses the unsent brief. Only a bound, eligible Harper follow-up can reach Morgan. Other findings remain with Overlord in Service health. The private Overlord investigations directory holds per-episode scratch work, tool outputs and worker receipts. Keep these files private. Each wake admits at most one investigation, with up to six model turns. An unfinished experiment can continue later. The drive rechecks unchanged waits without paying for another turn until new evidence or a requested deadline. A stopped worker leaves its evidence and a timed recheck. To roll back, remove the opt-in, let the running operation drain and retain the journal and pending Effects.

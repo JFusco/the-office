@@ -28,12 +28,17 @@ export function latestWriterRun(store: Pick<Store, 'state'>, job: TicketJob): Wo
 }
 
 /** The same count, stop timestamp and inclusive deadline the harness uses for ordinary restarts. */
-export function ordinaryWriterRestart(job: TicketJob, work: WorkTime, accepted: string) {
+export function writerRestartCounts(job: TicketJob, accepted: string) {
     const attempts = job.writerRestarts?.filter(restart => restart.stage === job.stage && restart.accepted === accepted).length || 0;
+    return { attempts, limit: ATTEMPT_DELAYS_MS.length };
+}
+
+export function ordinaryWriterRestart(job: TicketJob, work: WorkTime, accepted: string) {
+    const { attempts, limit } = writerRestartCounts(job, accepted);
     const stoppedAt = Date.parse(work.endedAt || work.startedAt);
     if (!Number.isFinite(stoppedAt)) return null;
     return {
-        attempts, limit: ATTEMPT_DELAYS_MS.length, releaseDue: new Date(stoppedAt + ATTEMPT_DELAYS_MS.at(-1)!), deadline: new Date(stoppedAt + MAX_STOPPED_MS),
+        attempts, limit, releaseDue: new Date(stoppedAt + ATTEMPT_DELAYS_MS.at(-1)!), deadline: new Date(stoppedAt + MAX_STOPPED_MS),
         due: nextAttemptAt(attempts, new Date(stoppedAt)),
     };
 }

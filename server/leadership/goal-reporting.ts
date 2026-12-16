@@ -47,8 +47,7 @@ export function projectPRFacts(store: Store) {
 }
 
 /** Stable content identity: cadence-only timestamps do not invalidate a completed assessment. */
-export function goalEvidenceFingerprint(store: Store): string {
-    const facts = projectPRFacts(store);
+export function goalEvidenceFingerprint(store: Store, facts = projectPRFacts(store)): string {
     const stable = JSON.parse(JSON.stringify(facts, (key, value) => ['observedAt', 'version', 'stale'].includes(key) ? undefined : value));
     return createHash('sha256').update(JSON.stringify({ project: store.project.id, repository: store.project.repository, paths: store.project.goalEvidencePaths || [], facts: stable,
         notes: store.state.projectNotes.slice(-20), delivery: store.state.messages.filter(message => ['pm', 'developer', 'lead', 'qa'].includes(message.from) && message.status === 'answered' && !message.error && !message.goalEvidenceRequest && (!message.contextProject || message.contextProject === store.project.id)).slice(-20).map(({ id, body, goalReport }) => ({ id, body, goalReport })) })).digest('hex');
