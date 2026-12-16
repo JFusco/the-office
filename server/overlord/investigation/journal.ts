@@ -9,6 +9,9 @@ export type Entry = Lead & {
     finding: string; next: string; turns: number; attempts: number; folder: string; session?: string;
     handoffId?: string; pendingAdvice?: string;
     referredAdvice?: string[];
+    /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
+    turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<'read' | 'command',
+        { status: 'requested' | 'completed' | 'failed'; result?: string }>> };
 };
 export function latest(store: Store): Entry[] {
     return store.db.prepare('SELECT body FROM investigation_log WHERE sequence IN (SELECT MAX(sequence) FROM investigation_log GROUP BY thread) ORDER BY sequence DESC')

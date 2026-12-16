@@ -3,7 +3,6 @@ import { workKey, type ProgressionItem, type WorkRef } from '../../../src/contra
 import type { Incident } from '../../../src/contracts/incidents';
 import type { DailyCheckpoint, MaintenanceRun, TeamMessage } from '../../../src/shared';
 import { readOnlyHistory } from '../../conversations/recover-read-only';
-import { boundedEvidence } from '../../incidents/bounded-evidence';
 import { redactEvidence } from '../../incidents/redact-evidence';
 import { investigatedRecord } from '../../it/investigations/source-record';
 import { nativeDeliveryResolved } from '../../it/native-delivery-resolved';
@@ -12,25 +11,28 @@ import { holdReason } from '../../office/project-holds';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import type { Store } from '../../store/store';
 import { digest } from '../repair-case';
+import { sourceHistory } from './source-history';
 
 type CaseWork = Omit<WorkRef, 'kind'> & { kind: string };
 type SourceBinding = { ticketRunId?: string; checkpointId?: string };
 
 const caseKey = (work: CaseWork) => workKey(work as WorkRef);
 const isJira = (work: CaseWork) => work.kind === 'delivery' && work.id.startsWith('ticket:');
-const evidenceText = (text: string | undefined, limit = 1200) =>
-    text && redactEvidence(text.replaceAll(homedir(), '<home>')).slice(0, limit);
+const evidenceText = (text: string | undefined) =>
+    text && redactEvidence(text.replaceAll(homedir(), '<home>'));
 const sameWork = (a: Pick<WorkRef, 'kind' | 'id'> | null, b: Pick<CaseWork, 'kind' | 'id'>) =>
     a?.kind === b.kind && a.id === b.id;
 
 function matchingReply(messages: TeamMessage[], request: TeamMessage | undefined) {
     if (!request?.requestId || request.to !== 'pm') return;
-    const reply = messages.filter(m => m.id !== request.id && m.requestId === request.requestId &&
-        m.from === 'pm' && m.to === 'pm' && m.status === 'answered').at(-1);
+    const replies = messages.filter(m => m.id !== request.id && m.requestId === request.requestId &&
+        m.from === 'pm' && m.to === 'pm' && m.status === 'answered');
+    const reply = replies.at(-1);
     if (!reply) return;
-    return { id: reply.id, body: evidenceText(reply.body, 2400), question: evidenceText(reply.question, 500),
-        receipts: reply.receipts?.slice(-3).map(r => ({ id: evidenceText(r.id, 150), action: evidenceText(r.action, 150),
-            target: evidenceText(r.target, 300), verified: r.verified, uncertain: r.uncertain, detail: evidenceText(r.detail, 500) })) };
+    const receipts = replies.flatMap(m => (m.receipts || []).filter(r => m === reply || !r.verified || r.uncertain));
+    return { id: reply.id, body: evidenceText(reply.body), question: evidenceText(reply.question),
+        receipts: receipts.map(r => ({ id: evidenceText(r.id), action: evidenceText(r.action),
+            target: evidenceText(r.target), verified: r.verified, uncertain: r.uncertain, detail: evidenceText(r.detail) })) };
 }
 
 function maintenanceCompleted(run: MaintenanceRun, checkpoint: DailyCheckpoint | undefined) {
@@ -69,7 +71,7 @@ export function sourceFacts(store: Store, work: CaseWork, binding?: SourceBindin
     const key = job?.key || ticket?.key || follow?.key || '';
     const brief = source ? state.knowledge?.unblockBriefs?.[source] : undefined;
     const guidance = { action: evidenceText(follow?.nextAction), brief: brief && {
-        known: evidenceText(brief.known, 500), decision: evidenceText(brief.decision, 500), next: evidenceText(brief.next, 500) } };
+        known: evidenceText(brief.known), decision: evidenceText(brief.decision), next: evidenceText(brief.next) } };
     const matches = (record: Pick<WorkRef, 'kind' | 'id'> | null) =>
         sameWork(record, work) || !!checkpoint && sameWork(record, { kind: 'checkpoint', id: checkpoint.id });
     const recoveries = Object.entries(state.it?.recoveries || {}).sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, recovery]) =>
@@ -80,6 +82,7 @@ export function sourceFacts(store: Store, work: CaseWork, binding?: SourceBindin
         (!!i.report || !!i.lastError) && matches(investigatedRecord(state, i.source))))
         .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '') || a.id.localeCompare(b.id))[0];
     const diagnosis = diagnostic && { id: diagnostic.id, status: diagnostic.status, cause: diagnostic.report?.cause,
+        evidence: diagnostic.report?.evidence, refs: diagnostic.reportEvidence,
         summary: evidenceText(diagnostic.report?.summary), recommendation: evidenceText(diagnostic.report?.recommendation),
         blocker: evidenceText(diagnostic.report?.blocker || diagnostic.lastError) };
     const verified = job ? job.status === 'completed' && nativeDeliveryResolved(store, 'native-delivery:' + job.id)
@@ -89,7 +92,8 @@ export function sourceFacts(store: Store, work: CaseWork, binding?: SourceBindin
             ? !!readOnlyHistory(store, message, () => unsettledEffects(store))
             : follow?.disposition === 'confirmed';
     const hold = [key, run?.id, checkpoint?.id, run?.originalIssue].map(id => id && holdReason(store.project, id)).find(Boolean);
-    return { job, run, checkpoint, ticket, candidateCommit, key, verified, guidance, follow, recoveries, diagnosis, nudge, handoff, reply, hold };
+    const history = sourceHistory(store, job, run, ticket, message);
+    return { job, run, checkpoint, ticket, candidateCommit, key, verified, guidance, follow, recoveries, diagnosis, nudge, handoff, reply, hold, history };
 }
 
 /** Coalesce only reciprocal links. A checkpoint by itself is still a useful lead. */
@@ -125,12 +129,12 @@ export function leads(store: Store, progress: ProgressionItem[], incidents: Inci
         const current = projected.get(caseKey(ref));
         if (current && !current.some(r => r.eligibility.state === 'blocked' ||
             r.eligibility.state === 'waiting' && !s.expected && r.stage !== 'it-investigation')) continue;
-        const detail = [boundedEvidence(s.evidence, 800), s.expected, s.unsettledEffect ? 'Unsettled Effect' : ''];
+        const detail = ['revision ' + incident.revision, evidenceText(s.evidence), s.expected, s.unsettledEffect ? 'Unsettled Effect' : ''];
         group(ref).signals.push({ identity: [incident.id, s.stage, s.episode, s.head, incident.cause.kind].join(' '),
             detail: detail.filter(Boolean).join(' | ') });
     }
     return [...groups.values()].map(({ work, rows, signals: observed }) => {
-        const { job, run, checkpoint, ticket, candidateCommit, key, hold, follow, guidance, nudge, handoff, reply, recoveries, diagnosis } =
+        const { job, run, checkpoint, ticket, candidateCommit, key, hold, follow, guidance, nudge, handoff, reply, recoveries, diagnosis, history } =
             sourceFacts(store, work);
         const owner = ownership(key, run, checkpoint, hold);
         const ticketRunId = ticket?.runId || undefined, checkpointId = checkpoint?.id;
@@ -140,7 +144,8 @@ export function leads(store: Store, progress: ProgressionItem[], incidents: Inci
             job?.stop, job?.head, job?.detail, job?.mergeCommit, run?.endedAt, run?.error, ticket?.parked?.marker, candidateCommit,
             !rows.length && observed.map(signal => signal.identity).sort()]);
         const evidence = digest([episode, signals, owner, hold, guidance, follow?.fingerprint, nudge?.id, nudge?.status,
-            handoff?.id, handoff?.status, reply, recoveries, diagnosis]);
+            handoff?.id, handoff?.status, reply, recoveries, diagnosis, history, key, job?.pr, job?.branch, job?.stage, ticket?.stage,
+            job?.failedCheckDiagnosis, job?.steps?.slice(-2), run?.stage, run?.steps?.at(-1), ticket?.parked]);
         return { work, rows, signals, episode, evidence, owner, key, id, ticketRunId, checkpointId };
     });
 }

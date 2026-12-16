@@ -70,7 +70,10 @@ async function sentInput(store: ReturnType<typeof diagnosticFixture>['store'], r
         return '';
     };
     await new WorkerRuntime(store, execute).run(role, 'Diagnose the stopped run.', z.object({ ok: z.boolean() }).strict(), { readOnly: true, stage, requestId });
-    const diagnostics = /history alone is not a dispatch blocker or permission for a new IT check\): (.*)$/m.exec(input)![1];
+    const diagnosticLines = input.split('\n').filter(line => line.startsWith('CURRENT IT DIAGNOSTICS '));
+    expect(diagnosticLines).toHaveLength(1);
+    expect(diagnosticLines[0]).toContain('Stale history alone neither blocks nor authorizes checks.');
+    const diagnostics = diagnosticLines[0].slice(diagnosticLines[0].indexOf('{'));
     return { input, diagnostics };
 }
 

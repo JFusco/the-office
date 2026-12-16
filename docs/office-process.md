@@ -550,6 +550,29 @@ scope. Changed requirements use the existing revision and approval policy.
 
 ## Development, review and QA
 
+### Resuming an assignment
+
+A worker receives one assignment with the project boundary, task, completion criteria and
+the time limits the command runner applies. A disabled wall timer can still have a stdout
+inactivity limit. Reaching a limit does not grant another attempt. The [Git delivery
+guide](git-delivery.md) applies when filing issues or delivering an interactive change.
+The harness retains its publication role.
+
+Jira and GitHub keep human corrections and open evidence separately from routine chat.
+A later team summary cannot grant authority the user withheld. Planning retains the
+current source baseline, brief, review decisions and approval evidence when settled updates
+drop out. Prior messages and references do not authorize a new write.
+
+An Overlord investigation saves a tool request and its outcome separately. If interrupted
+between them, the next investigator sees an unknown outcome and must reconcile it before
+relying on the result. A fresh investigator can look up unresolved requests and page large
+results even after their turns leave the prompt. Saved reads require the same investigation,
+evidence and release under the current claim. A reused workspace retains snapshot identities
+and outstanding-operation warnings when evidence changes. If the final append was cut
+short, the current claim can preserve its bytes separately and resume from the complete
+records once all committed references are accounted for. A missing or changed record
+cannot prove success. Recovery does not replay a command.
+
 ### Worker request compatibility
 
 The worker checks the emitted object schema for its adapter. Codex keeps its strict required

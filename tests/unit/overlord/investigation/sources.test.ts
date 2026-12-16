@@ -128,3 +128,24 @@ test('only a diagnosis for the recorded job changes its evidence', () => {
     expect(read().evidence).not.toBe(first.evidence);
     expect(sourceFacts(store, work, first).verified).toBe(false);
 });
+
+test('a correction beyond the old text window, an early unsettled PM receipt and the incident revision all change evidence', () => {
+    const { store, blocked, incident } = stopped();
+    const item = { id: 'message:' + blocked[0].work.id, handoffId: 'request' };
+    store.state.knowledge!.followups = [item] as never;
+    const receipt = { id: 'early', verified: false, uncertain: true, detail: 'Check the original write' };
+    const reply = { id: 'answer', requestId: 'request', to: 'pm', from: 'pm', status: 'answered',
+        body: 'A'.repeat(3500) + ' correction', receipts: [receipt, ...Array(8).fill({ verified: true, uncertain: false })] };
+    store.state.messages.push({ id: 'request', requestId: 'request', to: 'pm' } as never, reply as never);
+    const read = () => leads(store, blocked, [incident], () => 'clear')[0];
+    const first = read();
+    expect(sourceFacts(store, first.work, first).reply?.receipts?.[0].id).toBe('early');
+    receipt.detail = 'A different original write';
+    const changed = read();
+    expect(changed.evidence).not.toBe(first.evidence);
+    reply.body += ' revised';
+    const revised = read();
+    expect(revised.evidence).not.toBe(changed.evidence);
+    incident.revision++;
+    expect(read().evidence).not.toBe(revised.evidence);
+});
