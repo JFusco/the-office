@@ -22,7 +22,6 @@
   "156": "recorded-gh-command.ts",
   "166": "reconcile-merges.cjs",
   "185": "validate_pr_body.cjs",
-  "189": "claude-session-inventory.ts",
   "193": "serve-graph.cjs",
   "207": "routing.js",
   "208": "qa-plan-retry.ts",
