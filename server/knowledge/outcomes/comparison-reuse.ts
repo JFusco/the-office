@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import type { TicketJob } from '../../../src/shared';
 import { writerHandoffSchema, type DeclaredReviewInput, type WriterHandoff } from '../../delivery/pipeline/technical-review/assignment';
 import { pathWithin } from '../../delivery/pipeline/technical-review/artifacts';
-import { deliveryInputSha256 } from '../../github/github-context';
+import { deliveryInputSha256 } from '../../github/delivery-inputs';
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
 import { range } from '../sharing/methods';
