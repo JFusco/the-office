@@ -6,10 +6,11 @@ import { command } from '../../workers/process';
 import type { FollowPolicy } from '../follow-policy';
 import { accountHeld, workerPolicy } from '../follow-worker';
 import { digest } from '../repair-case';
-import { repairSession } from '../repair-session';
+import { repairSession, sessionLimits } from '../repair-session';
 import { caseContext, turnHistory } from './case-context';
 import { isInvestigationClaim } from './claim';
 import { clean, savedEvidence, type Note } from './saved-evidence';
+import { investigationBudget, readPlan, turnsPerWake } from './read-plan';
 import { readEvidence } from './read-evidence';
 import type { Entry } from './journal';
 import { sourceFacts } from './sources';
@@ -26,7 +27,7 @@ const assignment = [
     'command runs /bin/sh in your persistent private workspace. Inspect, edit, write tests, run scripts with node and standard macOS tools.',
     'Tracked source archives are under project/ and office/ when available. Use grep, find and Node here. No .git, rg, installed dependencies, network, credentials, live worktrees or publication.',
     'Only request tools through command and read in your JSON response. Once you can give useful, verified next steps, report back.',
-    'read accepts one exact name per turn for scoped provider evidence: issue, pr, runs, checks, releases, history or changes. Leave unused tool strings empty.',
+    'read accepts issue, pr, runs, checks, releases, history or changes. Group distinct independent names with commas and no command. Each uses one read, including failures. Read saved pages individually. Leave unused strings empty.',
     'For saved evidence copy the exact saved: reference into read. Follow page.next until null. No provider call is needed.',
     'missingRequests links current unresolved request IDs to their original request. priorMissing lists unknown operations from earlier evidence scopes: reconcile their workspace effects without replay. largeResults opens a directory of saved outcomes by request ID and tool, including omitted turns. The request field in a historical directory entry opens the original sanitized request.',
     'stderrIncomplete marks a partial diagnostic. Use the recorded outcome and do not repeat the command to recover its stderr.',
@@ -61,35 +62,35 @@ export async function investigate(store: Store, entry: Entry, data: string, poli
             }
         }
         const context = caseContext(store, entry, facts, log);
-        for (let i = 0; i < 6; i++) {
+        let remaining = turnsPerWake;
+        for (let i = 0; i < turnsPerWake; i++) {
             if (!current()) throw Error('Case changed');
             const id = digest([entry.id, entry.claim, entry.turns]);
             const result = await worker({ dir, id, head: entry.release, task: { stage: 'investigate' }, policy: workerPolicy,
                 qualification: { ...policy, held: provider => accountHeld(data, provider) }, current,
                 schema: z.toJSONSchema(response, { target: 'draft-7' }),
-                prompt: sanitize([assignment, context, turnHistory(log)].join('\n')) }, execute);
+                prompt: sanitize([assignment + ' ' + investigationBudget(i, remaining, sessionLimits), context, turnHistory(log)].join('\n')) }, execute);
             if (!current()) throw Error('Case changed');
             const turn = response.parse(result.result);
-            const request = log.save({ kind: 'request', id, session: result.session, model: result.model, ...turn });
+            const plan = readPlan(turn, remaining);
+            remaining -= plan.count;
+            const request = log.save({ kind: 'request', id, session: result.session, model: result.model, ...turn, ...plan.group });
             entry.session = result.session;
             entry.turns++;
             entry.finding = clean(turn.finding, data).slice(0, 1200);
             entry.next = clean(turn.next, data).slice(0, 800);
             entry.turn = { id, request, tools: {} };
-            const tools = ['read', 'command'] as const;
-            for (const name of tools) if (turn[name]) entry.turn.tools[name] = { status: 'requested' };
+            for (const { tool } of plan.operations) entry.turn.tools[tool] = { status: 'requested' };
             checkpoint();
-            if (!turn.command && !turn.read) return turn;
-            for (const tool of tools) {
-                const arg = turn[tool];
-                if (!arg) continue;
+            if (!plan.operations.length) return turn;
+            for (const { tool, arg } of plan.operations) {
                 if (!current()) throw Error('Case changed');
                 let outcome: Note, stdout = '', stderr = '', stderrIncomplete = false;
                 try {
                     if (tool === 'read' && arg.startsWith('saved:')) {
                         log.read(arg);
                         outcome = { page: arg };
-                    } else if (tool === 'read') {
+                    } else if (tool !== 'command') {
                         outcome = { output: await readEvidence(store, entry, arg, execute) };
                     } else {
                         const output = await experiment(cwd, arg, execute, undefined, (stream, chunk) => {
@@ -103,7 +104,7 @@ export async function investigate(store: Store, entry: Entry, data: string, poli
                         outcome = { output };
                     }
                 } catch (error) {
-                    outcome = tool === 'read' ? { error: 'Read unavailable' } :
+                    outcome = tool !== 'command' ? { error: 'Read unavailable' } :
                         { error: String(error), output: stdout || undefined };
                 }
                 if (!current()) throw Error('Case changed');

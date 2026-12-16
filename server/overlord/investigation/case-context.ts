@@ -1,4 +1,5 @@
 import type { Store } from '../../store/store';
+import { requestedTools } from './read-plan';
 import type { Entry } from './journal';
 import type { EvidenceLog, Note } from './saved-evidence';
 import type { sourceFacts } from './sources';
@@ -48,7 +49,7 @@ export function turnHistory(log: EvidenceLog) {
         if (note.kind === 'request') current.set(note.id, turn);
     }
     const unresolved = turns.flatMap(({ request, results }) => {
-        const unknown = ['read', 'command'].filter(tool => request[tool] && !results.some(r => r.tool === tool));
+        const unknown = requestedTools(request).filter(tool => !results.some(r => r.tool === tool));
         return unknown.length ? [{ request, unknown }] : [];
     });
     const missing = unresolved.map(({ request, unknown }) => ({ id: request.id, unknown }));

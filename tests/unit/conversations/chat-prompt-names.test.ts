@@ -19,7 +19,18 @@ const message = { id: 'm', requestId: 'm', from: 'human', to: 'pm', ticket: '', 
 
 test('GitHub chat names the responder and the team from the registry, keeping the role id', () => {
     const prompt = githubFollowupPrompt(store(), 'lead', message, '');
-    expect(prompt.split('\n')[0]).toBe('Respond to Joe as Sam (lead), for Brain. Morgan is PM, Avery is CTO, Alex develops, Sam independently reviews, Riley verifies. Answer directly in plain language. CTO direction goes through Morgan with notifyRoles=["pm"]. PM may inform relevant roles or request CTO review. Other roles return notifyRoles=[].');
+    expect(prompt.split('\n')[0]).toBe('Respond to Joe as Sam (lead), for Brain. Morgan is PM, Avery is CTO, Alex develops, Sam independently reviews, Riley verifies. Answer directly in plain language.');
+});
+
+test('both delivery prompts put routine questions with one owner and scope help to specific gaps', () => {
+    const s = store();
+    for (const prompt of [githubFollowupPrompt(s, 'pm', message, ''), jiraChatPrompt(s, 'pm', message, '', null, [])]) {
+        expect(prompt).toContain('Answer ordinary questions directly');
+        expect(prompt).toContain('Default to notifyRoles=[] and help=[]');
+        expect(prompt).toContain('missing evidence, authority or required independent judgment');
+        expect(prompt).toContain('CTO direction goes through Morgan with notifyRoles=["pm"]');
+        expect(prompt).toContain('notifyRoles=["cto"] and a matching goalReport');
+    }
 });
 
 test('CEC chat names the responder from the registry, keeping the role id', () => {

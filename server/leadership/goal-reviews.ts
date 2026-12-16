@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
 import type { DailyGoalUpdate, GoalEvidenceRef, ProjectGoal } from '../../src/shared';
 import type { Store } from '../store/store';
 import { queueGoalNotice } from './queue-goal-notice';
@@ -79,14 +80,28 @@ function statusAllowed(goal: ProjectGoal, update: DailyGoalUpdate, evidence: {
 }
 /** A previously linked item is resolved when it is accepted work, or a pull request observation cited again and still current. */
 const resolved = (fact: ReturnType<typeof workEvidence>) => fact === PR_OBSERVED || !!fact?.accepted;
+function savedApplication(store: Store, reviewId: string, goalId: string) {
+    const row = store.db.prepare('SELECT body FROM goal_review_applications WHERE review_id=? AND project_id=? AND goal_id=?').get(reviewId, store.project.id, goalId) as { body: string } | undefined;
+    return row && JSON.parse(row.body);
+}
+
+/** An earlier verdict covers only the exact goal it left, with every citation still current. */
+export function hasCurrentGoalReview(store: Store, goal: ProjectGoal, fingerprint: string) {
+    const progress = goal.progress;
+    if (!fingerprint || goal.mapping !== 'mapped' || goal.projectId !== store.project.id || !progress?.lastReviewId ||
+        !progress.note?.trim() || !progress.evidence?.length || !Array.isArray(progress.linkedWork)) return false;
+    const saved = savedApplication(store, progress.lastReviewId, goal.id);
+    if (saved?.reviewFingerprint !== fingerprint || saved.dropped?.length || !isDeepStrictEqual(saved.after, goal)) return false;
+    const facts = [...progress.evidence, ...progress.linkedWork].map(ref => ref.id && ref.version ? workEvidence(store, ref) : null);
+    return facts.every(fact => fact?.started) && (goal.status !== 'done' || facts.some(fact => fact?.accepted));
+}
+
 /** Local goal + application receipt commit together; central acknowledgement follows. */
-export function applyGoalReview(store: Store, reviewId: string, update: DailyGoalUpdate) {
+export function applyGoalReview(store: Store, reviewId: string, update: DailyGoalUpdate, reviewFingerprint = '') {
     return store.transaction(() => {
-        const previous = store.db.prepare('SELECT body FROM goal_review_applications WHERE review_id=? AND project_id=? AND goal_id=?').get(reviewId, store.project.id, update.goalId) as {
-            body: string;
-        } | undefined;
+        const previous = savedApplication(store, reviewId, update.goalId);
         if (previous)
-            return JSON.parse(previous.body);
+            return previous;
         const goal = store.state.goals?.find(goal => goal.id === update.goalId);
         if (!goal || update.projectId !== store.project.id || goal.projectId !== store.project.id || goal.mapping !== 'mapped')
             throw new Error('Goal has no unambiguous canonical project mapping');
@@ -118,7 +133,7 @@ export function applyGoalReview(store: Store, reviewId: string, update: DailyGoa
         }
         goal.updatedAt = new Date(Math.max(Date.parse(at), Date.parse(goal.updatedAt) + 1)).toISOString();
         queueGoalNotice(store, before.status, goal, 'Avery');
-        const application = { reviewId, projectId: store.project.id, goalId: goal.id, at, proposal: update, before, after: structuredClone(goal), ...(cited.dropped.length ? { dropped: cited.dropped } : {}) };
+        const application = { reviewId, projectId: store.project.id, goalId: goal.id, at, proposal: update, before, after: structuredClone(goal), ...(reviewFingerprint ? { reviewFingerprint } : {}), ...(cited.dropped.length ? { dropped: cited.dropped } : {}) };
         store.db.prepare('INSERT INTO goal_review_applications VALUES(?,?,?,?,?)').run(reviewId, store.project.id, goal.id, at, JSON.stringify(application));
         store.emit('goal-review-applied', `Avery updated progress for ${goal.title}.${cited.dropped.length ? ' A pull request citation that was no longer current was left out.' : ''}`, 'cto');
         return application;

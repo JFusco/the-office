@@ -11,7 +11,9 @@ export function FeatureList({ features, onOpen }: { features: Feature[]; onOpen:
         {features.length ? <nav aria-label="Features" className="mt-4">
             {features.map(feature => <DrawerRow key={feature.id} title={feature.title}
                 detail={<>
-                    <span className="block capitalize">{feature.paused ? 'Paused' : feature.phase + ' · ' + feature.status}</span>
+                    <span className="block capitalize">{feature.paused ? 'Paused'
+                        : feature.progression === 'private-draft' && feature.plans.at(-1)?.revision === feature.revision ? 'Private draft ready'
+                        : feature.phase + ' · ' + feature.status}</span>
                     {!feature.paused && pendingRounds(feature).length > 0 && <span className="block">Decision waiting</span>}
                 </>}
                 onOpen={() => onOpen(feature.id)} />)}

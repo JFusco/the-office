@@ -80,9 +80,14 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
         store.activeClaims().some(c => c.id === entry.claim && c.status === 'running' && isInvestigationClaim(c, store.project.id)) &&
         read().some(l => l.id === entry.id && l.evidence === entry.evidence);
     let finished = false;
+    const completed = new Set<string>();
     try {
         if (!current()) return;
-        const result = await run(current, () => record(store, entry));
+        const result = await run(current, () => {
+            record(store, entry);
+            for (const tool of Object.values(entry.turn?.tools ?? {}))
+                if (tool.status === 'completed' && tool.result) completed.add(tool.result);
+        });
         if (!current()) return;
         store.transaction(() => {
             const now = store.clock.now();
@@ -103,7 +108,9 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
         if (!finished) store.transaction(() => {
             const now = store.clock.now();
             record(store, { ...entry, state: 'interrupted', at: now.toISOString(),
-                next: 'Recheck evidence, policy and worker availability before continuing from the saved turn.',
+                next: completed.size
+                    ? `Saved ${completed.size} completed tool result${completed.size === 1 ? '' : 's'} this wake. Inspect saved evidence and reconcile missing results before continuing.`
+                    : 'Recheck evidence, policy and worker availability before continuing from the saved turn.',
                 nextAt: new Date(now.getTime() + Math.min(1440, 5 * 2 ** Math.min(9, entry.attempts)) * 60000).toISOString() });
             store.finishClaim(entry.claim, 'interrupted');
         });

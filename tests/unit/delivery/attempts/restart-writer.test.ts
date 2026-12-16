@@ -21,19 +21,23 @@ test('a dead writer run on a hands-off job is a restart candidate from the accep
     expect(writerRestartCandidate(f.store, job, new Date('2026-11-16T12:00:20Z'), gone)).toBeNull();
     expect(writerRestartPending(f.store, job, gone)).toBe(true);
     expect(writerRestartCandidate(f.store, job, LATER, gone)).toMatchObject({ work: { id: 'run-1' }, accepted: HEAD, attempt: 1, released: false });
+    expect(writerRestartInstruction(job, false)).toBe('');
+    expect(writerRestartInstruction(job, true)).toContain('At most 3 ordinary harness restarts');
     // The old readback blocker stands until the harness records the restart.
     expect(assessDeliveryEligibility(f.store, job).blockers).toContain('Original incomplete worker needs readback');
     job.writerRestarts = [{ workId: work.id, stage: 'update-base', at: STOPPED, accepted: HEAD, abandoned: 'b'.repeat(40), ref: 'refs/office/salvage/x/run-1' }];
     expect(assessDeliveryEligibility(f.store, job).blockers).not.toContain('Original incomplete worker needs readback');
     expect(writerRestartCandidate(f.store, job, LATER, gone)).toBeNull();
-    expect(writerRestartInstruction(job)).toContain('refs/office/salvage/x/run-1');
+    expect(writerRestartInstruction(job, true)).toContain('refs/office/salvage/x/run-1');
 });
 
 test('three restarts from the same accepted head use up the allowance', () => {
     const { f, job } = stopped();
     job.writerRestarts = [1, 2].map(n => ({ workId: `old-${n}`, stage: 'update-base', at: STOPPED, accepted: HEAD, abandoned: HEAD, ref: '' }));
+    expect(writerRestartInstruction(job, true)).toContain('At most 1 ordinary harness restart');
     expect(writerRestartCandidate(f.store, job, LATER, gone)).toMatchObject({ attempt: 3 });
     job.writerRestarts.push({ workId: 'old-3', stage: 'update-base', at: STOPPED, accepted: HEAD, abandoned: HEAD, ref: '' });
+    expect(writerRestartInstruction(job, true)).toContain('At most 0 ordinary harness restarts');
     expect(writerRestartCandidate(f.store, job, LATER, gone)).toBeNull();
     expect(writerRestartPending(f.store, job, gone)).toBe(false);
 });

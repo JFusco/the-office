@@ -71,7 +71,7 @@ function FeatureOverview({ snapshot, saved, onOpen }: FeatureWorkspaceProps & { 
         <div>
             <PanelHeader icon={<FileText size={26}/>}>{feature.title}</PanelHeader>
             <ol aria-label="Feature progress" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-12 capitalize text-muted">
-                {phases.map(phase => <li className="aria-[current=step]:border-b aria-[current=step]:font-bold aria-[current=step]:text-ink"
+                {(feature.progression === 'private-draft' ? phases.slice(0, 2) : phases).map(phase => <li className="aria-[current=step]:border-b aria-[current=step]:font-bold aria-[current=step]:text-ink"
                     key={phase} aria-current={feature.phase === phase ? 'step' : undefined}>{phase}</li>)}
             </ol>
             <p role="status">{recoveryDetail ? 'A recovery decision is waiting in Conversation.' : feature.detail}</p>

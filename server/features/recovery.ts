@@ -8,6 +8,8 @@ import { automaticFeature, automaticEnabled } from './progression/policy';
 import { FEATURE_PLANNING } from '../office/config';
 import { reserveReplacement, stageBudget } from './progression/attempt-budget';
 import { recoveryQuestion } from './questions/recovery-question';
+import { privateDraftWait } from './progression/private-draft';
+import { recoverSavedDraftCapture } from './progression/private-recovery';
 import { wakeFeature } from './progression/wake';
 import {retainStoppingClaim} from '../scheduling/stopping-claims';
 
@@ -40,6 +42,8 @@ export function recoverFeatures(store: Store, startup = false, alive = processGr
         const workers = store.state.workLog?.filter(w => w.requestId === feature.id && ['running', 'stopping'].includes(w.status)) || [];
         if (groups.length || workers.some(w => w.processId && alive(w.processId))) continue;
         if (fenced) continue;
+        recoverSavedDraftCapture(store, feature);
+        if (privateDraftWait(store, feature)) continue;
         wakeFeature(store, feature, true);
         if (automaticFeature(feature)) {
             if (!automaticEnabled(feature, FEATURE_PLANNING) || feature.paused || store.state.paused) continue;
@@ -59,15 +63,19 @@ export function recoverFeatures(store: Store, startup = false, alive = processGr
         }
         const attempt = feature.attempts.find(a => a.id === feature.activeAttempt);
         if (attempt?.status !== 'interrupted' || feature.paused || store.state.paused || !['discovery', 'plan'].includes(feature.phase) || feature.revision !== attempt.revision || feature.baseline?.sha !== attempt.baselineSha) continue;
+        const privateDraft = feature.progression === 'private-draft';
+        // An explicitly queued private retry must reach the reader without reserving another replacement.
+        if (privateDraft && feature.status !== 'blocked') continue;
+        const bounded = automaticFeature(feature) || privateDraft;
         store.transaction(() => {
             const prior = feature.attempts.find(a => a.replacementOf === attempt.id);
-            if (automaticFeature(feature) && !prior && !reserveReplacement(feature, feature.phase, attempt.id, store.clock.now())) {
+            if (bounded && !prior && !reserveReplacement(feature, feature.phase, attempt.id, store.clock.now())) {
                 feature.recovery!.wait = 'questions'; feature.recovery!.nextAt = null;
                 recoveryQuestion(feature, store.clock.now(), 'Interrupted reader has exhausted its automatic attempts.'); return;
             }
             const replacement = prior || { ...attempt, id: randomUUID(), replacementOf: attempt.id, status: 'queued' as const, startedAt: '', endedAt: '' };
             if (!prior) feature.attempts.push(replacement);
-            feature.activeAttempt = replacement.id; feature.status = automaticFeature(feature) ? 'waiting' : 'queued';
+            feature.activeAttempt = replacement.id; feature.status = bounded ? 'waiting' : 'queued';
             feature.enqueuedAt = store.clock.now().toISOString(); feature.detail = 'Interrupted reader is stopped; one replacement assignment is queued.';
         });
     }

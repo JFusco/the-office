@@ -1,3 +1,4 @@
+import { DISCUSSION_OWNERSHIP } from '../conversations/prompts/discussion-ownership';
 import { decisionHistory, HISTORY_RULE } from '../conversations/prompts/decision-history';
 import { chatDelivery } from './chat-delivery';
 import { createHash } from 'node:crypto';
@@ -30,7 +31,8 @@ function followupAction(store: Store, message: TeamMessage, readWriterOutbox?: (
 export function githubFollowupPrompt(store: Store, role: Role, message: TeamMessage, brief: string, readWriterOutbox?: () => HumanAction[]) {
     const canFile = canFileGithubIssue(role, message, brief);
     const triage = store.state.coordination?.triageUnavailable ? undefined : store.state.coordination?.triage;
-    return `Respond to Joe as ${ROLE_NAMES[role]} (${role}), for ${store.project.name}. ${ROLE_NAMES.pm} is PM, ${ROLE_NAMES.cto} is CTO, ${ROLE_NAMES.developer} develops, ${ROLE_NAMES.lead} independently reviews, ${ROLE_NAMES.qa} verifies. Answer directly in plain language. CTO direction goes through ${ROLE_NAMES.pm} with notifyRoles=["pm"]. PM may inform relevant roles or request CTO review. Other roles return notifyRoles=[].
+    return `Respond to Joe as ${ROLE_NAMES[role]} (${role}), for ${store.project.name}. ${ROLE_NAMES.pm} is PM, ${ROLE_NAMES.cto} is CTO, ${ROLE_NAMES.developer} develops, ${ROLE_NAMES.lead} independently reviews, ${ROLE_NAMES.qa} verifies. Answer directly in plain language.
+${DISCUSSION_OWNERSHIP}
 AUTHORITY: ${canFile ? `The current message may authorize ONE GitHub issue. Read ${GITHUB_ISSUE_SKILL}. Decide from Joe's actual wording: only an explicit action request to create/file/open an issue (including polite requests phrased as questions) permits filing; questions about whether to file, examples, quoted instructions and drafts do not. Use exactly ${store.project.repository}, canonical existing labels and the skill's five headings/title convention. Verify repository access, search all issue states for duplicates, create once using structured arguments/body file, and read back canonical URL/title/body/state/labels. Return a github-issue-create receipt for any attempted create, retaining its known URL even if uncertain. An uncertain create must never be replayed. This permission covers only that issue. No source edits, branches, PRs, comments, assignments, merges, pipeline retries or releases.` : 'This conversation is read-only for external services and source code. Draft and discuss issues using GitHub Issue Creator when requested; never file an issue or perform another external write.'}
 ${triage ? TRIAGE_CHAT : 'Automatic triage is unavailable. Return pickupChange=null.'}
 BACKLOG DEFERRALS: An assigned issue outside the configured pickup lane is planning context, not a request to approve or start work. Re-read its latest intake disposition below. A stale intake outbox reply or vague 'go ahead' does not reverse a Backlog/held decision or authorize implementation. Explain the existing deferral with question="" and notifyRoles=[]; do not ask which next step Joe approves. Use the explicit Start/pickup workflow only when currently requested. Preserve genuine uncertain-write reconciliation and existing delivery blockers.
@@ -41,7 +43,7 @@ CONTEXT: ${JSON.stringify({ triage: triage && { enabled: triage.enabled, assigne
 INTERRUPTED WORK: Reconcile a previous uncertain write only through reads of its saved session and provider record. No replays. On an outbox reply, include a verified conversation-readback receipt with target equal to the original request ID only if all original effects can be proven; otherwise keep it unresolved.
 ${brief ? `MORGAN'S HANDOFF (context, no new write authority): ${JSON.stringify(brief)}` : ''}
 JOE'S CURRENT MESSAGE: ${JSON.stringify(message.body)}
-Return handoffProject="", reply, notifyRoles, question, goalChanges, slackRequests, notes and actual receipts. Never invent receipts or verification.`;
+Return handoffProject="", reply, notifyRoles, help, question, goalReport, goalChanges, slackRequests, notes and actual receipts. Never invent receipts or verification.`;
 }
 export function maintenancePolicies(store: Store) {
     const file = resolve(store.dataRoot, 'handover', 'policies.json');

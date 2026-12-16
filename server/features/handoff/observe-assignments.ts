@@ -9,6 +9,7 @@ import { assessmentEnabled, assessmentEpisodes, latestAssessment, openAssessment
 import { requestCapture, captureRequest } from './capture-store';
 import { automaticPickupStatus } from '../../delivery/intake/automatic-lane';
 import { hasTriagePromotion, promotionWait } from '../../delivery/intake/backlog-promotion-ledger';
+import { syncDraftCaptureRecovery } from '../progression/private-recovery';
 /** Assignment metadata schedules evidence reads before ordinary intake can obtain ownership. */
 export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[],pickup:PickupPolicy,now=store.clock.now()) {
  if(!assessmentEnabled(store))return;
@@ -26,7 +27,13 @@ export function observeAssessmentAssignments(store:Store,assigned:AssignedIssue[
     episode=openAssessment(store,issue.key,issue.updated,true,now);
    if(!episode||episode.departedAt&&!enrolled(store,issue.key)&&!owned)episode=openAssessment(store,issue.key,issue.updated,eligible,now);
    if(episode.closedAt){
-    if(episode.outcome==='planning-enrolled'&&enrolled(store,issue.key)&&episode.providerVersion!==issue.updated){requestCapture(store,'assessment:'+episode.id,issue.key,'provider-version',issue.updated,now.toISOString());episode.providerVersion=issue.updated;saveAssessment(store,episode);}
+    const owner = episode.outcome === 'planning-enrolled' && enrolled(store, issue.key)?.feature;
+    if (owner && episode.providerVersion !== issue.updated) {
+     const capture = requestCapture(store, 'assessment:' + episode.id, issue.key, 'provider-version', issue.updated, now.toISOString());
+     episode.providerVersion = issue.updated;
+     saveAssessment(store, episode);
+     syncDraftCaptureRecovery(owner, capture, now);
+    }
     continue;
    }
    if(store.state.coordination?.listener.reviews.some(r=>r.key===issue.key&&r.workRequested==='manual'&&!r.featureBinding&&['queued','working'].includes(r.status))){closeAssessment(store,episode,'ordinary-by-start',now,'Existing explicit Start retained');continue;}

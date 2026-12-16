@@ -41,6 +41,8 @@ test.each([
     expect(options.timeout).toBe(timeout ?? 45 * minute);
     expect(options.inactivityTimeout).toBe(inactivityTimeout);
     expect(options.input).toContain(label);
+    expect(options.input).toContain('0 self-retries');
+    expect(options.input).toContain('The harness owns recovery');
     expect(options.input!.split(task)).toHaveLength(2);
 });
 
