@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { GitHubMonitor } from '../../../server/github/github';
+import { observations } from '../../../server/office/work-results/checks';
+import { windowFor } from '../../../server/office/work-results/window';
 import { githubPRDescription } from '../../../server/github/pr-evidence';
 import { projectPRFacts } from '../../../server/leadership/goal-reporting';
 import { workEvidence } from '../../../server/leadership/goal-reviews';
@@ -164,6 +166,57 @@ test('a PR its detail shows reopened keeps its last row until the next inventory
     await p.monitor.poll();
     expect(s.state.github!.prs).toStrictEqual([FROZEN_GOLDEN[0]]);
     expect(p.restCalls.filter(path => FOUR_FAMILIES.test(path))).toEqual(['pulls/22']);
+});
+
+test('retained PRs keep the original check read through slow polls and a restart until GraphQL reads them again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    cleanup.push(vi.useRealTimers);
+    const start = Date.UTC(2026, 11, 1), iso = (ms: number) => new Date(ms).toISOString();
+    vi.setSystemTime(start);
+    const pr = { ...pr22.graphql, statuses: [], suites: [{ id: 'CS_22', runs: [run(2201, 'test', 'COMPLETED', 'SUCCESS', 'https://example.test/check')] }] };
+    let open = [pr];
+    const s = store(() => new Date());
+    const p = provider(s, () => open, () => ({ 22: pr22.rest }), (_kind, body) => {
+        if (open.length) vi.setSystemTime(start + 30000);
+        return body;
+    });
+    await p.monitor.poll();
+    const sha = pr.node.headRefOid, proof = { repository: REPOSITORY.toLowerCase(), sha, observedAt: iso(start) };
+    expect(s.state.github).toMatchObject({ status: 'idle', observedAt: iso(start + 30000), checkProvenance: { 22: proof } });
+    expect(s.state.github!.prs[0].checks).toMatchObject([{ sha, conclusion: 'success' }]);
+    const rows = structuredClone(s.state.github!.prs);
+    open = [];
+    vi.setSystemTime(start + 60000);
+    await p.monitor.poll();
+    expect(s.state.github!.checkProvenance).toStrictEqual({ 22: proof });
+    expect(p.restCalls.filter(path => FOUR_FAMILIES.test(path))).toEqual(['pulls/22']);
+    expect(p.pulls.calls.map(call => call.kind)).toEqual(['root', 'root']);
+
+    const restarted = store(() => new Date());
+    restarted.state.github = JSON.parse(JSON.stringify(s.state.github));
+    const next = provider(restarted, () => open, () => ({ 22: pr22.rest }));
+    function expectCheck(time?: string) {
+        const state = restarted.state.github!;
+        const w = windowFor(restarted.project.id, proof.repository, Date.now());
+        const checks = observations(state, state.prs, w)(22, sha);
+        expect(checks).toEqual(time ? [{ label: 'test', sha, observedAt: time, status: 'completed', conclusion: 'success' }] : []);
+        expect(w.coverage.github).toBe(time ? 'fresh' : 'partial');
+    }
+    for (const elapsed of [120000, 900000, 900001]) {
+        vi.setSystemTime(start + elapsed);
+        await next.monitor.poll();
+        expect(restarted.state.github).toMatchObject({ status: 'idle', observedAt: iso(start + elapsed) });
+        expect(restarted.state.github!.prs).toStrictEqual(rows);
+        expect(restarted.state.github!.checkProvenance).toStrictEqual({ 22: proof });
+        expectCheck(elapsed <= 900000 ? proof.observedAt : undefined);
+    }
+    open = [pr];
+    vi.setSystemTime(start + 910000);
+    await next.monitor.poll();
+    expect(restarted.state.github!.checkProvenance).toStrictEqual({ 22: { ...proof, observedAt: iso(start + 910000) } });
+    expectCheck(iso(start + 910000));
+    expect(next.restCalls.filter(path => FOUR_FAMILIES.test(path))).toEqual(['pulls/22', 'pulls/22', 'pulls/22']);
+    expect(next.pulls.calls.map(call => call.kind)).toEqual(['root', 'root', 'root', 'root']);
 });
 
 test.each([

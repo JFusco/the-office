@@ -1,0 +1,1 @@
+[["https://github.com/Example/App.git","example/app"],["git@github.com:Example/App","example/app"],["ssh://git@github.com/example/app.git","example/app"],["https://github.com/fork/app.git","fork/app"],["https://example.invalid/example/app",null],["",null],["https://github.com/example/app?x",null]]

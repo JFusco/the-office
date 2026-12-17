@@ -1,3 +1,4 @@
+import { workResults } from './office/http/work-results';
 import { runtimeRevision } from './office/revision';
 import { ITSpecialist } from './it/it-specialist';
 import { ServiceHealthChecks } from './office/service-health';
@@ -75,7 +76,9 @@ async function respond(req: Request): Promise<Response> {
             const response = await route(req, url, service);
             if (response) return response;
         }
-        const project = url.searchParams.get('project') || offices.entries.keys().next().value;
+        const selected = url.searchParams.get('project');
+        if (url.pathname === '/api/work-results' && (!selected || !offices.entries.has(selected))) return workResults(req, '', undefined, Date.now());
+        const project = selected || offices.entries.keys().next().value;
         const { store, engine, conversations, coordinator } = offices.get(project);
         const context = { ...service, project: store.project.id, store, engine, conversations, coordinator };
         for (const route of [apiRoute, commandRoute, staticRoute]) {

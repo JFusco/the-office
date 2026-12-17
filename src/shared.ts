@@ -665,6 +665,8 @@ export interface GitHubState {
     status: Activity;
     observationFailure?: 'pr-inventory';
     observedAt: string;
+    /** Start of the last check read by PR number. A retained PR can predate this inventory. */
+    checkProvenance?: Record<number, { repository: string; sha: string; observedAt: string }>;
     error: string;
     issues: GitHubIssue[];
     prs: GitHubPR[];
