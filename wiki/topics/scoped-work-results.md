@@ -9,3 +9,5 @@ The route has no scheduling or delivery effects. Removing the route makes client
 An active retry can retain its queue time after work starts. A source diagnosis alone cannot establish that a replacement was accepted. The [repair projection](../../server/office/work-results/repair.ts) checks attempt identity, candidate and chronology before reporting a recovery event.
 
 The [worker timeline](../../server/office/work-results/worker.ts) starts no earlier than the job request. A job update time by itself cannot establish when a writer completed a fix. A scheduled retry needs a compatible lifecycle and dated evidence before it can count as recovery.
+
+A maintenance incident keeps its checkpoint identity. If a retry would move an already independent failure under a different incident, the projection excludes the ambiguous history and its dependents and marks coverage incomplete. A backdated retry cannot use its timestamp to overrule its own recorded ancestry. Explicitly linked retries can continue at the same instant a prior stop ended. Unrelated incidents remain visible.
