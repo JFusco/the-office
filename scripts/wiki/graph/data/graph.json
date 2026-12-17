@@ -20865,8 +20865,15 @@
       "label": "Preserve incident identities through retries",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 786,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 1926,
+          "url": "https://github.com/jfusco/the-office/issues/1926"
+        }
+      ],
+      "bytes": 905,
       "degree": 3,
       "x": 0.55557,
       "y": -0.83147,
