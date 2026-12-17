@@ -1,6 +1,6 @@
 ---
-issue: 'https://github.com/JFusco/the-office/issues/1926'
-issues: ['https://github.com/JFusco/the-office/issues/1926']
+issue: 'https://github.com/jfusco/the-office/issues/1926'
+issues: ['https://github.com/jfusco/the-office/issues/1926']
 topics: [scoped-work-results]
 plans: [2026-12-14-serve-scoped-work-results-8f2dde0005.md]
 ---

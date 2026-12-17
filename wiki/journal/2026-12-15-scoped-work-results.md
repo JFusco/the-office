@@ -1,6 +1,8 @@
 ---
 topics: [scoped-work-results]
 plans: [2026-12-15-preserve-separate-maintenance-incidents-in-work-results-1df1599367.md]
+issue: 'https://github.com/jfusco/the-office/issues/1926'
+issues: ['https://github.com/jfusco/the-office/issues/1926']
 ---
 
 # Preserve incident identities through retries
