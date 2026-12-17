@@ -5,6 +5,7 @@ import type { UnsettledEffects } from '../../operations/stale-records';
 import { incompleteReadOutput, temporaryReadFailure } from '../../scheduling/temporary-read';
 import { harnessDelivers } from '../harness/scope';
 import { trackedFirstWriter } from '../intake/dependabot/writer-observation';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { BOARD_STOP, draftRetryAdmission, unsettledFor } from './draft-retry';
 import { activeRetry, bindingChanged, inScope, queuedRetry } from './retry-binding';
@@ -13,7 +14,9 @@ import type { Store } from '../../store/store';
 import type { DeliveryRetryBinding, TicketJob } from '../../../src/shared';
 
 /** A job at a read-only review stage with nothing written or unsettled: the stage whose stop is re-run as it was. */
-export function readOnlyStageJob(job: Pick<TicketJob, 'stage' | 'mergeAttempt' | 'steps'>): boolean {
+export function readOnlyStageJob(job: Pick<TicketJob, 'stage' | 'mergeAttempt' | 'steps'> & { head?: string }): boolean {
+    // Snapshot-only readers must not hide an unfinished plan behind the review retry grace period.
+    if (job.stage === 'review' && !job.head && job.steps[0]?.stage === 'plan') return false;
     return ['review', 'lead-pr'].includes(job.stage) && !job.mergeAttempt && !job.steps.some(s => s.result.receipts.some(r => r.uncertain || !r.verified && !/^(?:get|read|query|inspect)\b/i.test(r.action)));
 }
 
@@ -85,6 +88,8 @@ export function deliveryRetryDecision(store: RetryStore, job: TicketJob, now: Da
     // So is a definitive card miss, and a record this stage and head already planned retries on.
     const retryShaped = bound || retryable(detail) || BOARD_STOP.test(detail) || !!job.boardUpdates?.some(update => update.readBack) || !!retry?.binding;
     const veto = (reason: string): DeliveryRetryDecision => ({ ...base, state: retryShaped ? 'ineligible' : 'none', reason });
+    // A plan can occupy the review slot or await its first source change after the writer log has aged out.
+    if (protectedPlanning(job)) return veto('An unfinished planning handoff requires reconciliation');
     let mode: DeliveryRetryBinding['mode'], diagnostic: string, reason: string, updates: DeliveryRetryBinding['updates'];
     if (['review', 'lead-pr'].includes(job.stage)) {
         if (!readOnlyStageJob(job) || job.steps.some(step => hasUncertainEffects(step.stage, step.result))) return veto('A saved result has an unconfirmed write receipt');

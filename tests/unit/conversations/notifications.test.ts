@@ -1,3 +1,5 @@
+import { CommandFailure } from '../../../server/workers/process';
+import { provider, connected, directory, person } from './slack/directory-fixture';
 import { projectById } from '../../../server/office/projects';
 import { afterEach,expect,test } from 'vitest';
 import { Store } from '../../../server/store/store';
@@ -6,7 +8,7 @@ import { coordination } from '../../../server/scheduling/coordination';
 import { configureNotices,queueMergeNotice,MergeNotifications,retryRecipientLookup } from '../../../server/conversations/notifications';
 import { SlackMessages } from '../../../server/conversations/slack';
 const stores:Store[]=[];afterEach(()=>stores.splice(0).forEach(s=>s.close()));
-function setup(){const store=new Store(':memory:');stores.push(store);store.state.coordination=coordination();const engine=new Engine(store);return {store,engine,notices:new MergeNotifications(store,engine)};}
+function setup(){const store=new Store(':memory:');stores.push(store);store.state.coordination=coordination();const engine=new Engine(store);return {store,engine,notices:new MergeNotifications(store,engine,provider(),connected)};}
 const request={key:'CEC-999',prUrl:'https://example.invalid/pr/1',mergeCommit:'a'.repeat(40),mergedAt:'2099-01-01T00:00:00Z',summary:'Build observation separate.',assignees:[{id:'assignee',email:'person@example.invalid'}],reporter:{id:'assignee',email:'person@example.invalid'}};
 test('per-project notices default off, exclude history and deduplicate assignee/reporter',()=>{
  const {store}=setup();queueMergeNotice(store,request);expect(store.state.coordination!.notices!.entries).toHaveLength(0);
@@ -15,13 +17,13 @@ test('per-project notices default off, exclude history and deduplicate assignee/
 });
 test('automatic notices reuse durable Slack send + send-receipt confirmation, never duplicate',async()=>{
  const {store,engine,notices}=setup();configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:'assignee = Person Fixture'});queueMergeNotice(store,request);let sends=0;
- engine.agents.run=async(_r,task,_s,opts)=>{expect(opts?.readOnly).toBe(true);expect(task).toContain('Joe explicitly mapped');return {found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any;};
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};
  engine.agents.sendSlack=async()=>{sends++;expect(store.state.slackDeliveries![0].status).toBe('sending');return receipt;};engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'U123',workspaceId:'T123',text:store.state.coordination!.notices!.entries[0].text});
  await notices.pump();await notices.pump();expect(sends).toBe(1);expect(store.state.coordination!.notices!.entries[0].status).toBe('sent');expect(store.state.slackDeliveries![0].status).toBe('confirmed');
 });
 test('disabled, ambiguous and interrupted notices never send automatically',async()=>{
- const {store,engine,notices}=setup();configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,request);engine.agents.run=async()=>({found:false,targetId:'',targetName:'',workspaceId:'',evidence:[],blocker:'Need explicit person mapping'} as any);await notices.pump();expect(store.state.coordination!.notices!.entries[0].status).toBe('blocked');expect(store.state.slackDeliveries).toHaveLength(0);
+ const {store,engine}=setup();configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,request);
+ const notices=new MergeNotifications(store,engine,provider(),async(_,run)=>run(directory([person,{...person,'User ID':'U456'}])));await notices.pump();expect(store.state.coordination!.notices!.entries[0].status).toBe('blocked');expect(store.state.slackDeliveries).toHaveLength(0);
  const n=store.state.coordination!.notices!.entries[0];n.status='working';store.recover();expect(n.status).toBe('uncertain');await notices.pump();expect(store.state.slackDeliveries).toHaveLength(0);
  await expect(new SlackMessages(store,engine.agents).sendNotification(n.id,{targetType:'person',targetId:'U123',targetName:'Unknown',workspaceId:'T123',text:n.text})).rejects.toThrow('authorization');
  n.status='queued';configureNotices(store,{enabled:false,recipients:'both',workspace:'Fixture',mappings:''});await notices.pump();expect(n.status).toBe('cancelled');
@@ -52,15 +54,16 @@ test('a recipient lookup that failed without an effect of unknown outcome can be
 });
 
 test('GitHub assignee email is read from the exact provider profile before Slack matching',async()=>{
- const store=new Store(':memory:',projectById('brain'));stores.push(store);store.state.coordination=coordination();const engine=new Engine(store);engine.slackIdentityContext=()=>[{targetId:'U123',workspaceId:'T123',permalink:'https://fixture.slack.com/archives/D123/p1',confirmedAt:'2026-10-28T00:00Z'}];
+ const store=new Store(':memory:',projectById('brain'));stores.push(store);store.state.coordination=coordination();const engine=new Engine(store);engine.slackIdentityContext=()=>[{targetId:'U123',workspaceId:'T123',confirmedAt:'2026-10-28T00:00Z'}];
  configureNotices(store,{enabled:true,recipients:'assignee',workspace:'Fixture',mappings:''});queueMergeNotice(store,{...request,assignees:[{id:'JFusco'}]});
- engine.agents.run=async(_r,task)=>{expect(task).toContain('joe@example.invalid');expect(task).toContain('Historical independently confirmed Office DM bindings');expect(task).toContain('U123');return {found:false,targetId:'',targetName:'',workspaceId:'',evidence:[],blocker:'Synthetic no Slack member'} as any;};
  const execute=async(_b:string,args:string[])=>{expect(args).toEqual(['api','users/JFusco']);return JSON.stringify({login:'JFusco',email:'joe@example.invalid'});};
- await new MergeNotifications(store,engine,execute as any).pump();expect(store.state.coordination!.notices!.entries[0].email).toBe('joe@example.invalid');expect(store.state.slackDeliveries).toHaveLength(0);
+ const queries:string[]=[];
+ const notices=new MergeNotifications(store,engine,execute,async(_,run)=>run({...directory([]),search:async query=>{queries.push(query);return directory([]).search(query);}}));
+ await notices.pump();expect(queries).toEqual(['joe@example.invalid']);expect(store.state.coordination!.notices!.entries[0].email).toBe('joe@example.invalid');expect(store.state.slackDeliveries).toHaveLength(0);
 });
 
 test('a configured channel gets one merge post that tags people, skips the lookup and sends as a channel',async()=>{
- const {store,engine,notices}=setup();
+ const {store,engine}=setup();
  const {configureChannelNotices}=await import('../../../server/conversations/channel-notice');
  expect(()=>configureChannelNotices(store,{enabled:true,channelId:'not-a-channel',channelName:'x',workspaceId:'T123',mentionIds:[]})).toThrow();
  configureChannelNotices(store,{enabled:true,channelId:'C0DELIVER',channelName:'delivery',workspaceId:'T123',mentionIds:['U111','U222','U111']});
@@ -69,7 +72,8 @@ test('a configured channel gets one merge post that tags people, skips the looku
  const entries=store.state.coordination!.notices!.entries;expect(entries).toHaveLength(1); // DM notices still off; one channel post
  expect(entries[0]).toMatchObject({channel:true,resolved:{targetId:'C0DELIVER',workspaceId:'T123'}});
  expect(entries[0].text.split('\n')[0]).toBe('<@U111> <@U222>');
- let lookups=0,sent:any;engine.agents.run=async()=>{lookups++;return {} as any;};
+ let lookups=0,sent:any;
+ const notices=new MergeNotifications(store,engine,provider(),async(signal,run)=>{lookups++;return connected(signal,run);});
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'C0DELIVER',messageTs:ts,permalink:`https://fixture.slack.com/archives/C0DELIVER/p${ts.replace('.','')}`,detail:'Synthetic only'};
  engine.agents.sendSlack=async delivery=>{sent=delivery;return receipt;};engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'C0DELIVER',workspaceId:'T123',text:entries[0].text.replace('<@U111>','<@U111|Joe>')});
  await notices.pump();
@@ -97,7 +101,7 @@ test('invalid channel settings explain themselves instead of returning raw valid
 });
 
 test('channel posts never block a person DM retry, and channel edits never cancel a DM mid-lookup',async()=>{
- const {store,engine,notices}=setup();
+ const {store,engine}=setup();
  const {configureChannelNotices}=await import('../../../server/conversations/channel-notice');
  const channel={enabled:true,channelId:'C0DELIVER',channelName:'delivery',workspaceId:'T123',mentionIds:['U111']};
  configureNotices(store,{enabled:true,recipients:'assignee',workspace:'Fixture',mappings:'assignee = Person Fixture'});configureChannelNotices(store,channel);
@@ -106,8 +110,151 @@ test('channel posts never block a person DM retry, and channel edits never cance
  post.status='blocked';dm.status='blocked';store.state.workLog=[{id:'w',requestId:dm.id,stage:'slack-recipient',status:'interrupted'} as any];
  retryRecipientLookup(store,dm.key);expect(dm.status).toBe('queued');
  post.status='sent';
- engine.agents.run=async()=>{configureChannelNotices(store,{...channel,mentionIds:['U999']});return {found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any;};
+ const notices=new MergeNotifications(store,engine,provider(),async(signal,run)=>{
+  configureChannelNotices(store,{...channel,mentionIds:['U222']});
+  return connected(signal,run);
+ });
  const ts=(Date.now()/1000).toFixed(6),receipt={channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,detail:'Synthetic only'};
  engine.agents.sendSlack=async()=>receipt;engine.agents.verifySlack=async()=>({...receipt,preview:'', found:true,targetId:'U123',workspaceId:'T123',text:dm.text});
  await notices.pump(dm.id);expect(dm.status).toBe('sent');
+ expect(store.state.coordination!.notices!.policy.channel?.mentionIds).toEqual(['U222']);
+ expect(store.state.slackDeliveries).toHaveLength(1);
+});
+
+test('directory failure leaves only a retryable administrative lookup, never a model dispatch',async()=>{
+ const {store,engine}=setup();
+ configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});
+ queueMergeNotice(store,request);
+ let models=0;
+ engine.agents.run=async()=>{models++;throw new Error('unexpected model');};
+ await new MergeNotifications(store,engine,provider(),async()=>{throw new Error('Directory unavailable');}).pump();
+ const n=store.state.coordination!.notices!.entries[0];
+ expect(n.status).toBe('blocked');expect(models).toBe(0);expect(store.state.slackDeliveries).toHaveLength(0);
+ expect(store.state.workLog?.at(-1)).toMatchObject({provider:'harness',stage:'slack-recipient',requestId:n.id});
+ retryRecipientLookup(store,n.key);expect(n.status).toBe('queued');
+});
+test('a policy change during lookup or an uncertain delivery for the same merge cancels the handoff',async()=>{
+ for(const change of ['settings','duplicate']){
+  const {store,engine}=setup();
+  const settings={enabled:true,recipients:'both',workspace:'Fixture',mappings:''};
+  configureNotices(store,settings);queueMergeNotice(store,request);
+  const entries=store.state.coordination!.notices!.entries;
+  const notices=new MergeNotifications(store,engine,provider(),async(_,run)=>{
+   const target=await run(directory());
+   if(change==='settings')configureNotices(store,{...settings,mappings:'assignee = Other'});
+   else entries.push({...entries[0],id:'other',identity:'another',status:'uncertain',resolved:{targetId:'U123',workspaceId:'T123',targetName:'PF'}});
+   return target;
+  });
+  await notices.pump();expect(entries[0].status).toBe('cancelled');expect(store.state.slackDeliveries).toHaveLength(0);
+ }
+});
+
+const binding={targetId:'U123',workspaceId:'T123',confirmedAt:'2026-10-28T00:00Z'};
+const { 'Workspace ID': _workspace, ...noWorkspace }=person;
+test.each(['brain','cec'])('retry refreshes %s identity after mail changes or disappears',async project=>{
+ const store=new Store(':memory:',projectById(project));stores.push(store);store.state.coordination=coordination();
+ const engine=new Engine(store);engine.slackIdentityContext=()=>[binding];
+ configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,request);
+ const n=store.state.coordination!.notices!.entries[0];
+ let reads=0,sends=0;
+ const addresses=[person.Email,'changed@example.invalid',null,person.Email];
+ const notices=new MergeNotifications(store,engine,async(program,args,options)=>{
+  options?.onSpawn?.(123456);
+  return provider(addresses[reads++])(program,args);
+ },async(_,run)=>{
+  if(reads===1)throw new Error('directory unavailable');
+  return run(directory([noWorkspace]));
+ });
+ engine.agents.sendSlack=async()=>{
+  sends++;
+  const ts=(Date.now()/1000).toFixed(6);
+  return {channelId:'D123',messageTs:ts,permalink:'https://fixture.slack.com/archives/D123/p'+ts.replace('.',''),detail:'Synthetic'};
+ };
+ for(let i=0;i<3;i++){
+  await notices.pump();
+  expect(n.status).toBe('blocked');expect(n.email).toBe(addresses[i]||'');expect(sends).toBe(0);
+  expect(store.state.workLog?.at(-1)?.processId).toBe(123456);
+  retryRecipientLookup(store,n.key);
+ }
+ await notices.pump();expect(reads).toBe(4);expect(sends).toBe(1);expect(n.status).toBe('sent');
+});
+test.each([
+ { category: 'uncertain-effect', code: undefined, retryable: false },
+ { category: 'other', code: 'surviving-subprocesses', retryable: false },
+ { category: 'transient-read', code: undefined, retryable: true },
+] as const)('keeps retry eligibility for $category ($code) while hiding provider diagnostics', async ({ category, code, retryable }) => {
+ const privateMarker = 'private-provider-diagnostic@example.invalid';
+ for (const interruption of ['none', 'paused', 'settled']) {
+  const {store,engine}=setup();
+  configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,request);
+  const paused = interruption !== 'none';
+  let aborted: boolean | undefined;
+  await new MergeNotifications(store, engine, async (_program, _args, options) => {
+   if (paused) engine.pause();
+   if (interruption === 'settled') {
+    // The process monitor can finish stopped work before the command rejection reaches the harness.
+    const work = store.state.workLog!.at(-1)!;
+    store.finishWork(work.id, 'interrupted', work.elapsedMs);
+   }
+   aborted = options?.signal?.aborted;
+   throw new CommandFailure(privateMarker, category, true, code);
+  }, connected).pump();
+  const notice = store.state.coordination!.notices!.entries[0];
+  expect(aborted).toBe(paused);
+  expect(notice.status).toBe('blocked');
+  expect(notice.detail).not.toContain(privateMarker);
+  const retry = () => retryRecipientLookup(store, request.key);
+  if (retryable) {
+   expect(store.state.workLog?.at(-1)?.status).toBe(paused ? 'interrupted' : 'completed');
+   expect(notice.detail).toContain(paused ? 'paused' : category);
+   retry();
+   expect(notice.status).toBe('queued');
+  } else {
+   expect(store.state.workLog?.at(-1)).toMatchObject({
+    status: interruption === 'settled' ? 'interrupted' : 'failed',
+    failure: { category, ...(code && { code }), detail: expect.stringContaining(code ?? category) },
+   });
+   expect(store.state.workLog?.at(-1)?.failure?.detail).not.toContain(privateMarker);
+   expect(notice.detail).toContain(code ?? category);
+   expect(retry).toThrow('Only a recipient lookup');
+  }
+  expect(store.state.slackDeliveries).toHaveLength(0);
+ }
+});
+test('an explicitly failed Jira read blocks a queued notice before directory access', async () => {
+ const store = new Store(':memory:', projectById('cec'));
+ stores.push(store);
+ store.state.coordination = coordination();
+ const engine = new Engine(store);
+ configureNotices(store, { enabled: true, recipients: 'assignee', workspace: 'Fixture', mappings: 'assignee = Person Fixture' });
+ queueMergeNotice(store, request);
+ let directoryCalls = 0;
+ const notices = new MergeNotifications(store, engine, async (program, args) => {
+  const response = JSON.parse(await provider()(program, args));
+  return JSON.stringify({ ...response, ok: false });
+ }, async () => {
+  directoryCalls++;
+  throw new Error('Unexpected directory access');
+ });
+ await notices.pump();
+ expect(store.state.coordination!.notices!.entries[0]).toMatchObject({ status: 'blocked', email: '', detail: expect.stringContaining('Incomplete Jira notice identity') });
+ expect(directoryCalls).toBe(0);
+ expect(store.state.slackDeliveries).toHaveLength(0);
+});
+test.each([person, noWorkspace])('workspace proof must remain consistent until handoff across projects',async current=>{
+ const {store,engine}=setup();
+ configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});queueMergeNotice(store,request);
+ engine.agents.sendSlack = async () => { throw new Error('Unexpected Slack handoff'); };
+ engine.agents.verifySlack = async () => { throw new Error('Unexpected Slack read-back'); };
+ const history='Workspace ID' in current ? [] : [binding];
+ engine.slackIdentityContext=()=>history.slice();
+ const notices=new MergeNotifications(store,engine,provider(),async(_,run)=>{
+  const result=await run(directory([current]));
+  history.unshift({...binding,workspaceId:'T999'});
+  history.push(...Array.from({length:21},(_,i)=>({...binding,targetId:'U99'+i})));
+  return result;
+ });
+ await notices.pump();expect(store.state.coordination!.notices!.entries[0].detail).toContain('conflicting');
+ expect(history[0].workspaceId).toBe('T999');
+ expect(store.state.slackDeliveries).toHaveLength(0);
 });

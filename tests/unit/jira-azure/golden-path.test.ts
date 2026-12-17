@@ -61,9 +61,17 @@ test('a Jira/Azure ticket goes from understanding to the Ready for Staging wait'
     expect(t).toMatchObject({ stage: 'ci', activity: 'waiting', blocker: 'Waiting for required Azure policies on the current PR head' });
     expect(stages.at(-1)).toBe('developer:publish');
 
-    // Required Azure policies pass on the current PR head.
+    // Green policy builds for another PR or a moved head must leave the ticket waiting.
     const pr: AzurePR = { id: 9, title: 'Synthetic', draft: false, status: 'active', source: 'fixture', target: LEGACY_JIRA_CONNECTION.target, commit: sha, mergeCommit, url: '', policies: [{ name: 'Build', status: 'approved', buildId: 77 }] };
     const build = { id: 77, name: 'Build', status: 'completed', result: 'succeeded', commit: mergeCommit } as AzureBuild;
+    for (const observed of [{ ...pr, id: 10 }, { ...pr, commit: 'c'.repeat(40) }]) {
+        Object.assign(store.state.azure, { prs: [observed], builds: [build], observedAt: new Date().toISOString() });
+        await engine.run(t.key);
+        expect(t).toMatchObject({ stage: 'ci', activity: 'waiting', blocker: 'Waiting for required Azure policies on the current PR head' });
+        expect(stages.at(-1)).toBe('developer:publish');
+    }
+
+    // Required Azure policies pass on the current PR head.
     Object.assign(store.state.azure, { prs: [pr], builds: [build], observedAt: new Date().toISOString() });
     await engine.run(t.key);
 

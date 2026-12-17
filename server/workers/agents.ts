@@ -100,8 +100,7 @@ export class Agents extends WorkerRuntime {
         if (this.store.project.provider === 'github')
             return this.run(role, githubFollowupPrompt(promptStore, role, message, brief, this.readWriterOutbox) + guidance, ConversationResultSchema, { cwd: this.store.project.repo, ticket: message.ticket, stage: deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) ? 'deferred-conversation' : message.actionId ? 'conversation-readback' : 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly, effortKind: canFileGithubIssue(role, message, brief) || message.actionId.startsWith('message:') ? 'administrative' : undefined, timeout: 15 * 60 * 1000 });
         const ticket = message.ticket ? this.store.ticket(message.ticket) : null;
-        const history = promptStore.state.messages.filter(m => m.id !== message.id && (message.ticket ? m.ticket === message.ticket : !m.ticket)).slice(-24);
-        return this.run(role, jiraChatPrompt(promptStore, role, message, brief, ticket, history) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly, timeout: 15 * 60 * 1000 });
+        return this.run(role, jiraChatPrompt(promptStore, role, message, brief, ticket) + guidance, ConversationResultSchema, { ticket: message.ticket, stage: 'conversation', requestId: message.requestId, enqueuedAt: brief ? undefined : message.createdAt, readOnly, timeout: 15 * 60 * 1000 });
     }
     async intake() {
         return this.run('pm', jiraIntakePrompt(this.store), IntakeSchema, { readOnly: true, stage: 'intake', timeout: 15 * 60 * 1000 });

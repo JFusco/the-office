@@ -196,13 +196,6 @@ export function publicationEvidenceGap(t: Ticket, artifactRoot: string): string 
         return 'Selected current-head QA evidence is missing';
     return '';
 }
-export function ciMatches(head: string, mergeCommit: string, build: {
-    commit: string;
-    status: string;
-    result: string;
-}, policyBuildId: number, buildId: number) {
-    return !!head && !!mergeCommit && mergeCommit === build.commit && policyBuildId === buildId && build.status === 'completed' && build.result === 'succeeded';
-}
 export function advance(t: Ticket, stage: Stage, r: StageResult) {
     if (t.skippedStages)
         delete t.skippedStages[stage];

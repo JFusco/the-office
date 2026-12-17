@@ -242,3 +242,54 @@ test('ordinary vendor read-back preserves the original reported gap and its bloc
     expect(reopened.state.coordination?.checkpoints).toEqual([oldCheckpoint]);
     expect(publicMaintenance(reopened.project, reopened.state)?.cmsSourceCoverage).toEqual(before);
 });
+
+test.each([
+    ['Pending at provider', 'Provider has started'],
+    ['Provider has started', 'Pending at provider'],
+])('Brain records the provider change from %s to %s and still requires fresh proof', async (before, latest) => {
+    const f = fixture(), prepare = readback.prepareMaintenanceReadback;
+    vi.spyOn(readback, 'prepareMaintenanceReadback').mockImplementation((s, r) => prepare(s, r, f.roots));
+    const execute = vi.fn(), prompts: string[] = [];
+    const due = '2026-11-01T01:00:00Z';
+    f.run.readbackRetry = { attempts: 1, nextAt: due, exhausted: false, history: [] };
+    const agents = { run: vi.fn(async (_role, prompt, schema, opts) => {
+        expect(opts).toMatchObject({ stage: 'maintenance-readback', readOnly: true });
+        prompts.push(prompt);
+        const coverage = passed(prepare(f.store, f.run, f.roots).packet);
+        if (prompts.length < 3) {
+            coverage.receipts[0].verified = false;
+            coverage.receipts[0].uncertain = true;
+            coverage.receipts[0].evidence = prompts.length === 1 ? before : latest;
+            coverage.calls[0].evidence = prompts.length === 1 ? 'Earlier call evidence' : 'Latest call evidence ' + 'x'.repeat(1000);
+        }
+        return schema.parse({ outcome: 'passed', approach: null, checks: [], summary: 'Observation ' + prompts.length,
+            ledger: 'Native completion remains separate', blocker: '', receipts: [], candidates: [], coverage });
+    }) };
+    const maintenance = new GitHubMaintenance(f.store, agents as any, execute);
+    for (const attempt of [1, 2, 3]) {
+        f.run.readbackRetry.attempts = attempt;
+        await f.owned(() => maintenance.reconcile(f.run.id));
+        expect(f.run.status).toBe(attempt < 3 ? 'blocked' : 'reconciled');
+    }
+    const [legacy, next, last] = prompts.map(prompt =>
+        JSON.parse(prompt.split('Recovery handoff (historical evidence only): ')[1].split('\n')[0]));
+    const receiptId = 'receipt:checkpoint:worker-original:original-write';
+    expect(legacy.priorCoverageAvailable).toBe(false);
+    expect(next).toMatchObject({ owner: 'Morgan', provisionalNextAt: due, priorCoverageAvailable: true,
+        lastResult: { summary: 'Observation 1' }, outstanding: [receiptId],
+        observations: [{ id: receiptId, matchesCurrentInput: true, latest: { verified: false, uncertain: true, evidence: before } }],
+    });
+    expect(last).toMatchObject({
+        provisionalNextAt: null, lastResult: { summary: 'Observation 2' }, outstanding: [receiptId], changedOrNew: ['call:execute', receiptId],
+        observations: [
+            { id: 'call:execute', matchesCurrentInput: true, latest: { verified: true, uncertain: false, evidence: expect.stringMatching(/^Latest call evidence x+…$/) } },
+            { id: receiptId, matchesCurrentInput: true, latest: { verified: false, uncertain: true, evidence: latest } },
+        ],
+    });
+    expect(last.observations[0].latest.evidence).toHaveLength(500);
+    expect(prompts[2]).not.toContain('Observation 1');
+    expect(prompts[2]).not.toContain(before);
+    expect(f.run.steps.map((step: any) => step.result.summary)).toContain('Observation 1');
+    expect(f.run.nativeCompletion).toBeUndefined();
+    expect(execute).not.toHaveBeenCalled();
+});

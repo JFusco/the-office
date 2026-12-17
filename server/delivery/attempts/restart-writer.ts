@@ -28,12 +28,17 @@ export function latestWriterRun(store: Pick<Store, 'state'>, job: TicketJob): Wo
 }
 
 /** The same count, stop timestamp and inclusive deadline the harness uses for ordinary restarts. */
-export function ordinaryWriterRestart(job: TicketJob, work: WorkTime, accepted: string) {
+export function writerRestartCounts(job: TicketJob, accepted: string) {
     const attempts = job.writerRestarts?.filter(restart => restart.stage === job.stage && restart.accepted === accepted).length || 0;
+    return { attempts, limit: ATTEMPT_DELAYS_MS.length };
+}
+
+export function ordinaryWriterRestart(job: TicketJob, work: WorkTime, accepted: string) {
+    const { attempts, limit } = writerRestartCounts(job, accepted);
     const stoppedAt = Date.parse(work.endedAt || work.startedAt);
     if (!Number.isFinite(stoppedAt)) return null;
     return {
-        attempts, limit: ATTEMPT_DELAYS_MS.length, releaseDue: new Date(stoppedAt + ATTEMPT_DELAYS_MS.at(-1)!), deadline: new Date(stoppedAt + MAX_STOPPED_MS),
+        attempts, limit, releaseDue: new Date(stoppedAt + ATTEMPT_DELAYS_MS.at(-1)!), deadline: new Date(stoppedAt + MAX_STOPPED_MS),
         due: nextAttemptAt(attempts, new Date(stoppedAt)),
     };
 }
@@ -45,7 +50,7 @@ export function writerRestarted(job: Pick<TicketJob, 'writerRestarts'>, workId: 
 
 /** The latest unhandled process stop, excluding jobs and failures with their own disposition. */
 export function stoppedWriterRun(store: Pick<Store, 'state'>, job: TicketJob): WorkTime | undefined {
-    if (job.repairCycle || job.mergeAttempt || job.parked) return;
+    if (job.repairCycle || job.mergeAttempt || job.parked || job.baseRefreshResume) return;
     // A pending release-marker correction keeps its refused checkout for a person.
     if (Object.values(job.releaseMarkerReturns ?? {}).some(item => item.status === 'pending')) return;
     const work = latestWriterRun(store, job);

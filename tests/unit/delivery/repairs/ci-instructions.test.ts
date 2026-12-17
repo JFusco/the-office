@@ -1,4 +1,5 @@
 import { test, expect, vi } from 'vitest';
+import { Agents } from '../../../../server/workers/agents';
 import { ciFixture, oldHead, plan } from '../../../fixtures/ci-repair';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { logFixture } from './workflow-log/fixture';
@@ -22,14 +23,30 @@ const writes = (calls: { bin: string; args: string[] }[]) =>
 
 test('CI diagnosis carries AGENTS.md from the fetched target and names that copy at launch', async () => {
     const f = ciFixture(); await f.delivery.queueCIRepair(f.job); supplyInstructions(f.delivery);
-    const runs: { prompt: string; options: any }[] = [];
-    f.engine.agents.run = vi.fn(async (_role, prompt, _schema, options) => { runs.push({ prompt, options }); return plan('blocked') as any; });
+    const issued: { program: string; args: string[]; prompt: string; readOnly?: boolean }[] = [];
+    f.engine.agents = new Agents(f.store, async (program, args, options = {}) => {
+        issued.push({ program, args, prompt: options.input || '', readOnly: options.readOnly });
+        const events = [{ type: 'thread.started', thread_id: crypto.randomUUID() },
+            { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(plan('blocked')) } }];
+        for (const event of events) options.onLine?.(JSON.stringify(event));
+        return events.map(event => JSON.stringify(event)).join('\n');
+    });
+    const runs = vi.spyOn(f.engine.agents, 'run');
     await claimedDelivery(f.store, f.job, () => f.delivery.step(f.job));
-    expect(runs).toHaveLength(1);
-    expect(runs[0].prompt).toContain(`<<<AGENTS.md@${oldHead}\n${RULES}\nAGENTS.md@${oldHead}>>>`);
-    expect(runs[0].prompt).toContain(`Read the repository instructions this assignment supplies (${REFERENCE})`);
-    expect(runs[0].prompt).not.toContain('Read its current AGENTS.md');
-    expect(runs[0].options).toMatchObject({ cwd: f.store.project.repo, suppliedInstructions: REFERENCE, stage: 'github-ci-diagnosis', readOnly: true });
+    expect(runs).toHaveBeenCalledTimes(1);
+    expect(runs.mock.calls[0][3]).toMatchObject({ cwd: f.store.project.repo, suppliedInstructions: REFERENCE, stage: 'github-ci-diagnosis', readOnly: true });
+    expect(issued).toHaveLength(1);
+    const [{ prompt, args }] = issued;
+    expect(issued[0]).toMatchObject({ program: 'codex', readOnly: true });
+    expect(args).toContain('project_doc_max_bytes=0');
+    expect(prompt.match(/PROJECT CONTEXT/g)).toHaveLength(1);
+    expect(prompt.split(RULES)).toHaveLength(2);
+    expect(prompt).toContain(`<<<AGENTS.md@${oldHead}\n${RULES}\nAGENTS.md@${oldHead}>>>`);
+    expect(prompt).toContain(`Read the repository instructions this assignment supplies (${REFERENCE})`);
+    expect(prompt).not.toContain('Read its current AGENTS.md');
+    expect(prompt).toContain(f.job.ciRepairs![0].evidencePath);
+    expect(prompt).toContain('body-max-line-length');
+    expect(f.job.ciRepairs![0].plan).toEqual(plan('blocked'));
     expect(f.job.ciRepairs![0].diagnosisStarted).toBe(true);
 });
 

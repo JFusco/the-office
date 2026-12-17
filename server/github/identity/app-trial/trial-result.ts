@@ -1,7 +1,7 @@
 import type { EffectIntent } from '../../../../src/shared';
 import type { EffectWriter, WriteQualification } from '../../../../src/contracts/write-identity';
 import type { CommentReceipt } from '../../../delivery/closeout/proof-comment';
-import type { BoundTrial } from './trial-packet';
+import type { TrialBinding } from './trial-packet';
 
 export interface AppTrialResult {
     mode: 'check' | 'run';
@@ -34,7 +34,7 @@ function nextStep(intent: Readonly<EffectIntent> | undefined, mode: AppTrialResu
  * What the saved intent shows for the trial, public fields only. Qualified needs the approved bot on the bound issue.
  * `readBackFailure` is the sanitized diagnostic of a read-back that failed this run and left the attempt as it was.
  */
-export function trialResult(intent: Readonly<EffectIntent> | undefined, trial: BoundTrial, mode: AppTrialResult['mode'], readBackFailure?: string): AppTrialResult {
+export function trialResult(intent: Readonly<EffectIntent> | undefined, trial: Pick<TrialBinding, 'packet' | 'target'>, mode: AppTrialResult['mode'], readBackFailure?: string): AppTrialResult {
     const { packet, target } = trial, qualification = intent?.qualification ?? null, writer = intent?.writer;
     const qualified = intent?.status === 'verified' && !!qualification && qualification.target === target &&
         qualification.actor.login === packet.botLogin && qualification.actor.id === packet.botId;

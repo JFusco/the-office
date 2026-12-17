@@ -25,6 +25,7 @@ export async function authorizeFeature(store: Store, id: string, input: Authoriz
         if (previous.digest !== digest(input)) throw new Error('Request ID belongs to different content');
         return previous.response ? JSON.parse(previous.response) : feature;
     }
+    if (feature.progression === 'private-draft') throw new FeatureError('policy-disabled', 'Private drafts cannot authorize publication or delivery.');
     const plan = feature.plans.at(-1), brief = feature.briefs.at(-1);
     if (feature.paused || feature.phase !== 'approval' || feature.revision !== input.expectedRevision || !plan || !brief || !feature.baseline || !feature.manifest || plan.digest !== input.planDigest || digest(feature.manifest) !== input.manifestDigest || feature.confirmedBrief !== brief.digest) throw new Error('Approval must match the current confirmed brief, reviewed plan and ticket preview');
     if (feature.review?.pendingDecision || pendingRounds(feature).length) throw new Error('Resolve pending decisions before approval');

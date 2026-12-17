@@ -5,6 +5,7 @@ import { CommandFailure } from '../../workers/process';
 import { incompleteReadOutput, temporaryReadFailure } from '../../scheduling/temporary-read';
 import { APPROACH_GUARD_REJECTION } from './approach';
 import { OPEN_FINDINGS_STOP } from '../findings/advisory';
+import { PlanningRefusal } from './planning-reroute';
 import { SourceClosed } from './source-closed';
 import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
 
@@ -44,8 +45,27 @@ export function classifyStop(error: unknown, paused = false): StopKind {
     return 'unclassified';
 }
 
+const planningCheck = Symbol('unverified planning request');
+const planningHold = Symbol('planning ownership hold');
+
+export function planningHoldError(error: unknown) {
+    const failure = error instanceof Error && Object.isExtensible(error) ? error : new Error(String(error), { cause: error });
+    return Object.assign(failure, { [planningHold]: true });
+}
+type Counts = NonNullable<StopReason['planningReroute']>;
+
+/** Preserve the original error type, message and diagnostic when a verified proposal fails preflight. */
+export function planningCheckFailed(error: unknown, counts: Counts) {
+    const failure = error instanceof Error && Object.isExtensible(error) ? error : new Error(String(error), { cause: error });
+    return Object.assign(failure, { [planningCheck]: { ...counts, prework: false } });
+}
+
 /** The saved form of a stop: its kind and when the harness recorded it. */
 export function stopReason(error: unknown, paused: boolean, now: Date): StopReason {
     const kind = classifyStop(error, paused);
+    if (error instanceof Error && planningHold in error) return { kind, at: now.toISOString(), planningHold: true };
+    if (error instanceof Error && planningCheck in error)
+        return { kind, at: now.toISOString(), planningReroute: (error as ReturnType<typeof planningCheckFailed>)[planningCheck] };
+    if (error instanceof PlanningRefusal) return { kind, at: now.toISOString(), planningReroute: { ...error.evidence } };
     return error instanceof ReleaseMarkerRefusal ? { kind, at: now.toISOString(), releaseMarker: structuredClone(error.evidence) } : { kind, at: now.toISOString() };
 }

@@ -2,13 +2,12 @@ import { describe, test, expect, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { eligibility, ingest, resultGate, advance, ciMatches, containedFile } from '../../../server/jira-azure/workflow';
+import { eligibility, ingest, resultGate, advance, containedFile } from '../../../server/jira-azure/workflow';
 import { Store, initialSnapshot } from '../../../server/store/store';
-import { correlatedBuild } from '../../../server/jira-azure/azure';
 import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 import { projectById } from '../../../server/office/projects';
 import { safeOrigin, sanitize } from '../../../server/office/security';
-import { STAGE_ROLE, type Ticket, type StageResult, type AzurePR, type AzureBuild } from '../../../src/shared';
+import { STAGE_ROLE, type Ticket, type StageResult } from '../../../src/shared';
 const sha='a'.repeat(40),merge='b'.repeat(40);
 const project=projectById('cec');
 function ticket(p:Partial<Ticket>={}):Ticket{return {key:'CEC-999',summary:'Unit-test fixture',type:'Bug',status:'To Do',statusId:'10000',assignee:LEGACY_JIRA_CONNECTION.account,subtask:false,boardMember:true,url:`${LEGACY_JIRA_CONNECTION.site}/browse/CEC-999`,updated:'2026-10-27T12:00:00Z',stage:'mailbox',activity:'waiting',blocker:'',runId:'unit-fixture',attempt:0,commit:sha,branch:'',worktree:'',previewUrl:'',prId:0,results:{},findings:[],evidence:[],pilot:false,observedAt:'2026-10-27T12:00:00Z',...p};}
@@ -40,12 +39,6 @@ describe('durability and ownership',()=>{
   test('one pipeline owner, including across database connections',()=>{const p=resolve(temp(),'office.sqlite'),a=new Store(p),b=new Store(p);expect(a.claim('one',100)).toBe(true);expect(b.claim('two',101)).toBe(false);a.release('one');expect(b.claim('two',102)).toBe(true);a.close();b.close();});
   test('restart retains failed work and does not replay external actions',()=>{const p=resolve(temp(),'office.sqlite');let s=new Store(p);s.state.tickets=[ticket({activity:'working',stage:'draft-pr'})];s.state.agents[0].activity='working';s.save();s.close();s=new Store(p);s.recover();expect(s.ticket('CEC-999').stage).toBe('draft-pr');expect(s.ticket('CEC-999').activity).toBe('blocked');expect(s.ticket('CEC-999').blocker).toContain('Reconcile');expect(s.state.agents[0].activity).toBe('disconnected');s.close();});
   test('event cursor resumes only new observations',()=>{const s=new Store(':memory:');const a=s.emit('test','one');s.emit('test','two');expect(s.replay(a.id).map(e=>e.message)).toEqual(['two']);s.close();});
-});
-describe('Azure acceptance correlation',()=>{
-  const pr:AzurePR={id:3,title:'Synthetic test',draft:false,status:'active',source:'refs/heads/test',target:'refs/heads/staging',commit:sha,mergeCommit:merge,url:'',policies:[{name:'Build',status:'approved',buildId:9}]};
-  const build:AzureBuild={id:9,name:'shell-ci',status:'completed',result:'succeeded',commit:merge,branch:'refs/pull/3/merge',url:'',stages:[]};
-  test('uses exact current PR merge candidate and policy build identity',()=>{expect(correlatedBuild(pr,[build])?.id).toBe(9);expect(correlatedBuild({...pr,mergeCommit:sha},[build])).toBeUndefined();expect(correlatedBuild(pr,[{...build,id:8}])).toBeUndefined();expect(ciMatches(sha,merge,build,9,9)).toBe(true);});
-  test('CI failure, stale commit and missing policies never clear acceptance',()=>{expect(correlatedBuild(pr,[{...build,result:'failed'}])).toBeUndefined();expect(correlatedBuild({...pr,policies:[]},[build])).toBeUndefined();expect(correlatedBuild({...pr,policies:[{...pr.policies[0],status:'running'}]},[build])).toBeUndefined();});
 });
 describe('local boundaries',()=>{
   test('rejects cross-origin commands',()=>{expect(safeOrigin(new Request('http://127.0.0.1:4318/api/commands',{headers:{origin:'https://evil.example'}}))).toBe(false);expect(safeOrigin(new Request('http://127.0.0.1:4318/api/commands',{headers:{origin:'http://127.0.0.1:4318'}}))).toBe(true);});

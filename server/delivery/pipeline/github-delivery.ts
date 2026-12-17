@@ -1,3 +1,4 @@
+import { verifyResumedBaseUpdate } from '../recovery/stale-base-update';
 import { deliveryHints } from '../../knowledge/delivery-hints';
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
 import { completedBoardContinuation } from '../recovery/board-block-history';
@@ -35,7 +36,7 @@ import { SourceClosed } from './source-closed';
 import { writerRestartInstruction } from '../attempts/restart-instruction';
 import { applyReviewWait, readReviewWait } from '../readiness/review-wait';
 import { maintenanceVerifiedDraft, returnDraftToPromotion } from '../publication/maintenance-verified-draft';
-import { stopReason } from './stop-reason';
+import { planningHoldError, stopReason } from './stop-reason';
 import { persistMarkerStop } from '../publication/marker-interruption';
 import { assertCorrectionCheckout, runMarkerCorrection, startWorking } from '../publication/marker-correction-task';
 import { checkoutIdentity } from './technical-review/checkout';
@@ -45,6 +46,7 @@ import { prepareRefusalPickup } from '../parking/refusal-pickup';
 import { RefusalPickupParkFailure } from '../parking/park';
 import { ConflictingRefusal, repeatRefusal, refusalOrigin } from './blocked-implement-refusal';
 import { assertNoModelFallback } from '../attempts/retry-entry';
+import { assertWorkerAdmitted } from '../../github/identity/worker-gate';
 import { redispatchSavedAssessment } from '../recovery/redispatch-assessment';
 import { finishMetadataPark } from '../parking/finish-metadata-park';
 import { inspectMetadataPark, recordMetadataParkIssueStop } from '../parking/inspect-metadata-park';
@@ -93,6 +95,8 @@ import { basePreflightReads, exhaustBasePreflight } from '../attempts/base-prefl
 import { stagePrompt } from './stage-prompts';
 import { deliveryTask } from './delivery-task';
 import { readSuppliedInstructions, runsInPrimaryCheckout, suppliedInstructionsReference, type SuppliedInstructions } from './fresh-instructions';
+import { firstPlanWriter } from './planning-reroute';
+import { checkPlanWriter, reviewPlan } from './review-plan';
 import { acceptStageResult } from './accept-stage-result';
 import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
@@ -186,6 +190,7 @@ export class GitHubDelivery {
         const pickup = job.stage === 'implement' ? job.refusalPickup : undefined;
         const pickupClaim = pickup && !pickup.dispatched ? currentReviewAssignment()?.claim : undefined;
         const pickupDisplaced = () => pickupClaim && !claimOwnsReview(this.store, job, pickupClaim, 'implement');
+        const planClaim = job.stage === 'review' && !job.head && job.steps[0]?.stage === 'plan' ? currentReviewAssignment()?.claim : undefined;
         const writerClaim = job.stage === 'implement' && ordinaryWriter(this.store, job) ? currentReviewAssignment()?.claim : undefined;
         const writerDisplaced = () => writerClaim && (this.jobs.find(current => current.id === job.id) !== job ||
             !this.store.activeClaims().some(claim => claim.id === writerClaim.id));
@@ -210,6 +215,8 @@ export class GitHubDelivery {
                 recordMetadataParkIssueStop(this, job, issue);
                 throw new SourceClosed('Issue is closed or no longer assigned to its admitted owners; delivery stopped');
             }
+            try { if (await reviewPlan(this, job, issue, root)) return; }
+            catch (error) { throw planningHoldError(error); }
             if (await publishTechnicalReviewPark(this, job)) return;
             const pickupWriter = await prepareRefusalPickup(this, job, stores);
             if (job.stage === 'implement' && job.automaticStatus && !pickupWriter) {
@@ -225,8 +232,10 @@ export class GitHubDelivery {
                 const assertCurrent = () => assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
                 assertCurrent();
                 await assertCorrectionCheckout(this, job);
-                await createCandidate(this.store, this.execute, job, issue, assertCurrent);
-                await moveLane(this.store, this.execute, job, 'In progress', assertCurrent);
+                if (!firstPlanWriter(job)) {
+                    await createCandidate(this.store, this.execute, job, issue, assertCurrent);
+                    await moveLane(this.store, this.execute, job, 'In progress', assertCurrent);
+                }
             }
             if (job.stage === 'update-base' && job.pr) {
                 const current = await preflight.read('pr', () => this.verifyPR(job, true));
@@ -234,6 +243,7 @@ export class GitHubDelivery {
                 if (current.state !== 'open' || current.head.sha !== expectedRemote || current.head.ref !== job.branch)
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
+            if (job.stage === 'update-base' && job.baseRefreshResume) await verifyResumedBaseUpdate(this, job);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base') {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
@@ -352,7 +362,7 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
                 instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
-            instructions += `\n${writerRestartInstruction(job)}`;
+            if (!job.baseRefreshResume) instructions += `\n${writerRestartInstruction(job, !technicalPhase && harnessDelivers(this.store, job))}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
             // The exceptional prepare-pr worker still owns its retarget/promotion steps.
             if (handsOff(this.store))
@@ -368,7 +378,7 @@ export class GitHubDelivery {
             const writerCheckout = await observeWriterCheckout(this, job);
             const reacceptedQA = await savedQAResult(this, job);
             const harnessResult = reacceptedQA ?? await runHarnessStage(this, job, root, readyChecks);
-            if (!harnessResult) { assertNoModelFallback(job); assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
+            if (!harnessResult) { assertNoModelFallback(job); assertWorkerAdmitted(this.store, job.stage); assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead); }
             const correction = harnessResult ? undefined : await runMarkerCorrection(this, job, { store: this.store, root, inputSha256, beforeWorkers,
                 task: text => deliveryTask({ store: this.store, project, job, root, issue, instructions: text, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds }) });
             if (correction?.kind === 'settled') return;
@@ -391,6 +401,10 @@ export class GitHubDelivery {
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
+                if (job.stage === 'implement' && job.steps[0]?.stage === 'plan') {
+                    try { await checkPlanWriter(this, job); preflight.guard(); }
+                    catch (error) { throw planningHoldError(error); }
+                }
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
                 workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { knowledgeHints, ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
@@ -436,7 +450,7 @@ export class GitHubDelivery {
                 }
                 if (boardAdmission && boardAdmission === completedBoardContinuation(this.store, job)) boardAdmission.boardBlockRefusal ??= String(error);
             }
-            if (writerDisplaced()) {
+            if (writerDisplaced() || planClaim && !claimOwnsReview(this.store, job, planClaim, 'review')) {
                 preserveDisposition = true;
                 return;
             }

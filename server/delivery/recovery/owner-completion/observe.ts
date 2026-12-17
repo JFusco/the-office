@@ -1,7 +1,9 @@
+import { scheduleRetiredCheckout } from '../../candidate/retired-checkout';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../../src/shared';
 import type { DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import { clearPlanningOwner, protectedPlanning } from '../../pipeline/planning-reroute';
 import { completedClosure } from './completed-closure';
 import { retirementHold, retirementRecords } from './retirement-hold';
 
@@ -17,8 +19,9 @@ function retirable(job: TicketJob) {
 }
 
 /**
- * Joe's rule: an issue closed as completed retires its Office job. No closing pull request, ownership proof or
- * account of the earlier attempts is asked for; `retirementHold` names what still holds a job. Reads only:
+ * Joe's rule: an issue closed as completed retires its Office job. No closing pull request or account of
+ * earlier attempts is asked for. An unfinished planning handoff waits until other sessions release the ticket.
+ * `retirementHold` names the local holds. Reads only:
  * nothing is sent to a provider, and the job's history, worktree and branch are kept. Reopening the issue
  * does not start the job again under triage; moving its card back to Backlog does.
  */
@@ -32,17 +35,24 @@ export async function retireCompletedIssues(delivery: GitHubDelivery,
         if (!standing(job) || retirementHold(delivery, job, stores)) continue;
         const prior = structuredClone(job);
         try {
+            const planning = protectedPlanning(prior);
+            const ownerClear = () => !planning || clearPlanningOwner(delivery.sessionBridge?.forProject(store, prior.key), store.project.id, prior.key);
+            if (!ownerClear()) continue;
             const before = retirementRecords(store, job);
             const closure = await completedClosure(delivery, job);
             if (!closure) continue;
+            if (planning) await delivery.sessionBridge?.refresh();
             store.transaction(() => {
                 // A claim, hold, write or any change to the job taken during the read leaves it as it is, finished or not.
-                if (!standing(job) || !isDeepStrictEqual(job, prior) || retirementHold(delivery, job, stores) ||
+                if (!standing(job) || !isDeepStrictEqual(job, prior) || !ownerClear() || retirementHold(delivery, job, stores) ||
                     !isDeepStrictEqual(retirementRecords(store, job), before)) return;
                 job.status = 'cancelled';
+                // The closure replaces the refusal text and appends a step. Keep the ownership requirement for deferred cleanup.
+                if (planning && job.stop) job.stop = { ...job.stop, planningHold: true };
                 delete job.ownerCompletionWait;
                 job.updatedAt = store.clock.now().toISOString();
-                job.detail = `${job.key} was closed as completed. Retired the Office job at ${prior.stage}; its history${job.worktree ? ', worktree and branch are' : ' is'} kept. Office completion is not claimed.`;
+                scheduleRetiredCheckout(delivery, job);
+                job.detail = `${job.key} was closed as completed. Retired the Office job at ${prior.stage}; its history${job.candidateCleanup?.retired ? ' is kept and checkout cleanup is scheduled' : job.worktree ? ', worktree and branch are kept' : ' is kept'}. Office completion is not claimed.`;
                 job.steps.push({ stage: 'external-delivery-readback', result: { outcome: 'passed', summary: job.detail, commit: job.head || '', evidence: [], findings: [],
                     receipts: [{ id: 'external-delivery:' + job.id, action: 'external-delivery-readback', target: closure.issue, verified: true, uncertain: false,
                         detail: JSON.stringify({ prior, closure, observedAt: job.updatedAt }) }],

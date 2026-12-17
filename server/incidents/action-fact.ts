@@ -6,7 +6,8 @@ export const ActionFactSchema = z.strictObject({
     revision: z.int().positive(),
     subject: z.string().min(1),
     digest: z.string().regex(/^[a-f0-9]{64}$/),
-    basis: z.enum(['history', 'recovery', 'readback', 'hours', 'proposal', 'investigate', 'current', 'unknown']),
+    basis: z.enum(['history', 'recovery', 'readback', 'hours', 'proposal', 'investigate', 'current', 'unknown',
+        'planningOwned', 'planningUnclear', 'planningEvidence', 'planningWorker', 'planningHarness', 'planningRestart']),
     harper: z.boolean(),
 });
 export type ActionFact = z.infer<typeof ActionFactSchema>;

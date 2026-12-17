@@ -1,3 +1,4 @@
+import { provider, connected } from './slack/directory-fixture';
 import {afterEach,expect,test} from 'vitest';
 import {Store} from '../../../server/store/store';
 import {Engine} from '../../../server/scheduling/engine';
@@ -10,9 +11,8 @@ const request={key:'GH-999',prUrl:'https://example.invalid/pr/1',mergeCommit:'a'
 function setup(){
  const store=new Store(':memory:');stores.push(store);store.state.coordination=coordination();const engine=new Engine(store);
  configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:'assignee = Person Fixture'});queueMergeNotice(store,request);
- engine.agents.run=async()=>({found:true,targetId:'U123',targetName:'Person Fixture',workspaceId:'T123',evidence:['Synthetic profile'],blocker:''} as any);
  let sends=0,reads=0;engine.agents.sendSlack=async()=>{sends++;throw new CommandFailure('Worker exited with surviving subprocesses; effects require reconciliation','uncertain-effect',true);};
- return {store,engine,notices:new MergeNotifications(store,engine),counts:()=>({sends,reads}),read:(found:boolean)=>{engine.agents.verifySlack=async()=>{reads++;const ts=(Date.now()/1000).toFixed(6);return {found,preview:'',channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,targetId:'U123',workspaceId:'T123',text:found?store.state.coordination!.notices!.entries[0].text:'',detail:'Synthetic only'};};}};
+ return {store,engine,notices:new MergeNotifications(store,engine,provider(),connected),counts:()=>({sends,reads}),read:(found:boolean)=>{engine.agents.verifySlack=async()=>{reads++;const ts=(Date.now()/1000).toFixed(6);return {found,preview:'',channelId:'D123',messageTs:ts,permalink:`https://fixture.slack.com/archives/D123/p${ts.replace('.','')}`,targetId:'U123',workspaceId:'T123',text:found?store.state.coordination!.notices!.entries[0].text:'',detail:'Synthetic only'};};}};
 }
 const open=(store:Store)=>{syncOutbox(store.state);return openActions(store.state).map(i=>i.id.split(':')[0]);};
 test('an uncertain send that reads back confirmed is settled without a resend or outbox item',async()=>{

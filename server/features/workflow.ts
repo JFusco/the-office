@@ -17,6 +17,7 @@ import { publishFeature, type FeaturePublisher } from './publication';
 import { GitHubFeaturePublisher } from './github-publication';
 import { JiraFeaturePublisher } from './jira-publication';
 import { releaseStep } from './release/release-step';
+import { privateDraftWait } from './progression/private-draft';
 import { recoverFailure } from './progression/recover-failure';
 import { automaticFeature, automaticEnabled } from './progression/policy';
 import { FEATURE_PLANNING } from '../office/config';
@@ -51,7 +52,7 @@ export class FeatureWorkflow {
     }
     async step(id: string) {
         let feature = featureById(this.store, id);
-        if (feature.paused || this.store.state.paused || feature.status !== 'queued' || automaticIntakeWait(this.store, feature)) return;
+        if (privateDraftWait(this.store, feature) || feature.paused || this.store.state.paused || feature.status !== 'queued' || automaticIntakeWait(this.store, feature)) return;
         const revision = feature.revision;
         let attemptId: string | undefined;
         try {
@@ -65,9 +66,9 @@ export class FeatureWorkflow {
             const attempt = beginReader(this.store, feature), baseline = feature.baseline!;
             attemptId = attempt.id;
             const options = { timeout: 0, inactivityTimeout: 45 * 60_000, cwd: baseline.path, readOnly: true, stage: attempt.stage, requestId: feature.id, enqueuedAt: feature.enqueuedAt, knowledgeHints: {topic: feature.title}, featureContext: { id: feature.id, revision: feature.revision, attemptId: attempt.id, baseline } };
-            const context = attempt.stage === 'feature-plan' ? await this.publisher(feature).context() : '';
+            const context = attempt.stage === 'feature-plan' && feature.progression !== 'private-draft' ? await this.publisher(feature).context() : '';
             feature = featureById(this.store, id);
-            if (feature.revision !== revision || feature.paused || this.store.state.paused || feature.activeAttempt !== attemptId) throw new Error('Feature reader changed before dispatch');
+            if (privateDraftWait(this.store, feature, attempt) || feature.revision !== revision || feature.paused || this.store.state.paused || feature.activeAttempt !== attemptId) throw new Error('Feature reader changed before dispatch');
             const role = attempt.stage === 'feature-plan' ? 'developer' : 'analyst', prior = this.workers.active.get(role);
             const pending = attempt.stage === 'feature-plan'
                 ? this.workers.run('developer', planPrompt(feature, context), FreshPlanSchema, options)

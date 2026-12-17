@@ -18,6 +18,10 @@ The Office uses the assignment scope and question to select advice. A citation r
 
 Employees investigate opportunities in quiet time and can hold project discussions. Personal observations stay scoped. Independent evidence supports growth, and a separate future grant controls limited delivery. [Employee memory and project discussions](../journal/2026-12-13-employee-initiative.md)
 
+## Routine completions and blocked maintenance
+
+[Issue 2011](https://github.com/JFusco/the-office/issues/2011) groups compatible completions when they are already due. A shared call keeps two distinct evidence catalogs and two results. A blocker still gets its own brief. Morgan's next maintenance check starts from the last conclusion and open effects. Historical conclusions cannot authorize a write or substitute for fresh provider evidence.
+
 ## Evidence
 
 - [Feature planning](../../docs/feature-planning.md) and [knowledge loop](../../docs/knowledge-loop.md)

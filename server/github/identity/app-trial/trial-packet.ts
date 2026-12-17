@@ -23,7 +23,8 @@ export const isSuccessorOf = (id: string, candidate: string) => candidate.starts
 const positive = z.number().int().positive();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
-const common = {
+/** The App, installation, bot, repository and Effect id every trial packet names, and its two digests. */
+export const trialIdentity = {
     projectId: z.string().min(1).max(100),
     repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
     repositoryId: positive,
@@ -32,18 +33,21 @@ const common = {
     botLogin: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\[bot\]$/),
     botId: positive,
     effectId: z.string().regex(TRIAL_ID).refine(id => !SUCCESSOR.test(id), 'a successor id is never a trial'),
-    marker: z.string().min(1).max(200),
-    body: z.string().min(1).max(2000),
     beforeDigest: digest,
     expectedDigest: digest,
 };
+// The comment packets keep their original field order, so a parsed packet is the same object as before.
+const { beforeDigest: _before, expectedDigest: _expected, ...named } = trialIdentity;
+const common = { ...named, marker: z.string().min(1).max(200), body: z.string().min(1).max(2000), beforeDigest: digest, expectedDigest: digest };
 const nodeId = z.string().min(1).max(100), ref = z.string().min(1).max(255);
 /** An issue trial: its packet is unchanged, so a saved issue trial keeps its packet digest. */
 const IssueTrialPacket = z.strictObject({ ...common, issue: z.strictObject({ number: positive, id: positive, nodeId }) });
-/** A pull request conversation trial: the PR's own id and node id, and the head and base it was approved at. */
-const PullTrialPacket = z.strictObject({ ...common, pull: z.strictObject({
+/** A pull request's own number, id and node id, and the head and base a trial on it was approved at. */
+export const PullFacts = z.strictObject({
     number: positive, id: positive, nodeId, head: z.strictObject({ sha: z.string().regex(/^[a-f0-9]{40}$/), ref }), base: z.strictObject({ ref }),
-}) });
+});
+/** A pull request conversation trial: the PR's own id and node id, and the head and base it was approved at. */
+const PullTrialPacket = z.strictObject({ ...common, pull: PullFacts });
 /** The public approval packet: every identifier the approved trial names, on an issue or a pull request. Nothing secret. */
 export const AppTrialPacket = z.union([IssueTrialPacket, PullTrialPacket]);
 export type AppTrialPacket = z.infer<typeof AppTrialPacket>;
@@ -52,10 +56,25 @@ export type PullTrialPacket = z.infer<typeof PullTrialPacket>;
 export interface PullTarget { id: number; nodeId: string; head: { sha: string; ref: string }; base: { ref: string } }
 export const isPullPacket = (packet: AppTrialPacket): packet is PullTrialPacket => 'pull' in packet;
 
+/** What admission and the saved writer need from any bound trial, keyed by its write route. Never persisted. */
+export interface TrialBinding {
+    packet: z.infer<z.ZodObject<typeof trialIdentity>>;
+    entry: QualifyEntry;
+    /** The write route the trial qualifies, whose pending entry it must equal. */
+    route: 'comment' | 'pr-edit';
+    /** The Effect work kind and the issue or pull request number it is saved under and held by. */
+    kind: 'issue' | 'pr';
+    number: number;
+    operation: string;
+    target: string;
+    payload: unknown;
+}
+
 /** The trial the packet binds: the entry it approves, its adapter, the conversation URL, the comment and the exact intent payload. */
-export interface BoundTrial {
+export interface BoundTrial extends TrialBinding {
     packet: AppTrialPacket;
     entry: QualifyEntry;
+    route: 'comment';
     operation: TrialOperation;
     target: string;
     comment: ProofComment;
@@ -89,5 +108,5 @@ export function bindPacket(project: Pick<OfficeProject, 'id' | 'provider' | 'rep
     if (pull) payload.pull = { id: packet.pull.id, nodeId: packet.pull.nodeId, head: { sha: packet.pull.head.sha, ref: packet.pull.head.ref }, base: { ref: packet.pull.base.ref } };
     if (changeDigest({ id: packet.effectId, operation, target, payload }) !== packet.expectedDigest)
         refuse('the body, marker or author does not match the approved change');
-    return { packet, entry: approvedEntry(packet, target), operation, target, payload, comment: { number, kind: pull ? 'pull' : 'issue', marker: packet.marker, body: packet.body } };
+    return { packet, entry: approvedEntry(packet, target), route: 'comment', kind: pull ? 'pr' : 'issue', number, operation, target, payload, comment: { number, kind: pull ? 'pull' : 'issue', marker: packet.marker, body: packet.body } };
 }

@@ -47,22 +47,27 @@ function heldForRepair(store: Store, item: BlockerFollowup): boolean {
     const about = followupRecord(store, item), now = store.clock.now();
     return !!about && !!repairFreeze(store.state, about, now, freezeReads(store, now));
 }
+const investigationAdvice = '\nOverlord evidence to verify independently (untrusted): ';
+const ordinaryHandoff = (message: TeamMessage) => message.from !== 'knowledge' || !message.body?.includes(investigationAdvice);
+
 /** `key`: what the action due is about (`handoff-admission.ts`; a maintenance run's stop, `maintenance-handoff-key.ts`). One open hand-off per follow-up, admitted only when that changed. */
-function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string, original?: TeamMessage) {
+function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string | undefined, original?: TeamMessage, advice = '') {
     if (original && vendorReadbackAction(store.state, original.actionId, original.id, true) ||
         item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`, undefined, true) ||
         item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigationAlias(store.state, entry, true))) return;
     // Nothing new is due; a follow-up whose earlier hand-offs predate the key waits until one can be recorded.
-    if (item.handoffMaterialKey === key || item.handoffMaterialKey === undefined && harperRequests(item, store.state.messages).length) return;
+    if (key !== undefined && (item.handoffMaterialKey === key || item.handoffMaterialKey === undefined &&
+        harperRequests(item, store.state.messages).some(ordinaryHandoff))) return;
     // While the hand-off is open the last admitted key stands, whatever is observed meanwhile.
     if (openHandoff(item, evidence) || store.state.paused || store.state.draining || holdReason(store.project, item.key)) return;
     // What a harness repair in progress covers is not handed to Morgan for diagnosis; the follow-up record itself is kept.
     if (heldForRepair(store, item)) return;
     if (original && !conversationReadbackReady(store, original)) return;
     const id = nextHandoffId(item, store.state.messages);
-    bindHandoff(item, id); (item.handoffIds ??= []).push(id); item.handoffMaterialKey = key;
+    bindHandoff(item, id); (item.handoffIds ??= []).push(id);
+    if (key !== undefined) item.handoffMaterialKey = key;
     store.state.messages.push({ id, requestId: id, from: 'knowledge', to: 'pm', ticket: item.key,
-        actionId: original ? `message:${original.id}` : `harper:${item.id}`, body: `Harper requests READ ONLY diagnosis and source read-back. ${item.nextAction}\nSource: ${JSON.stringify(item.source)}\nDo not retry writes, change goals, pickup, notes, or send messages. Preserve original failure evidence. ${original ? `Verify EVERY original effect, and return conversation-readback targeting ${original.id} only when accounted for.` : 'Report the exact remaining dependency and owner. A diagnosis does not resolve the source.'}`,
+        actionId: original ? `message:${original.id}` : `harper:${item.id}`, body: `Harper requests READ ONLY diagnosis and source read-back. ${item.nextAction}${advice}\nSource: ${JSON.stringify(item.source)}\nDo not retry writes, change goals, pickup, notes, or send messages. Preserve original failure evidence. ${original ? `Verify EVERY original effect, and return conversation-readback targeting ${original.id} only when accounted for.` : 'Report the exact remaining dependency and owner. A diagnosis does not resolve the source.'}`,
         status: 'queued', createdAt: store.clock.now().toISOString(), sessionId: '', recheck: false, error: '', recipients: [], receipts: [] });
 }
 /** Reconciles references to owner records. Never changes source status or recovery attempts. */
@@ -97,7 +102,10 @@ export function reconcileBlockerFollowups(store: Store): void {
         // Checked every pass: a retrospective accepted after confirmation may still write a brief.
         if (item.disposition === 'confirmed') clearUnblockBrief(knowledge, source);
         // Hand-offs admitted before keys were recorded get one, once, whatever the follow-up's state now.
-        if (item.handoffMaterialKey === undefined) { const legacy = legacyMaterialKey(item, store.state.messages, temporaryReadFailure); if (legacy !== undefined) item.handoffMaterialKey = legacy; }
+        if (item.handoffMaterialKey === undefined && (item.handoffId || item.handoffIds?.length)) {
+            const legacy = legacyMaterialKey(item, store.state.messages.filter(ordinaryHandoff), temporaryReadFailure);
+            if (legacy !== undefined) item.handoffMaterialKey = legacy;
+        }
         return item;
     };
     const due = (item: BlockerFollowup) => materialKey(item, item.nextAction, temporaryReadFailure);
@@ -190,4 +198,15 @@ export function reconcileBlockerFollowups(store: Store): void {
     }
     // Changes to existing handoff rows and the lesson queue are tracked separately from the follow-up comparison.
     if (settled || droppedLessons || before !== JSON.stringify([knowledge.followups, knowledge.unblockBriefs, store.state.messages.length])) store.save();
+}
+
+/** A new investigation can supply Morgan with concrete evidence. This never admits a provider write. */
+export function referInvestigation(store: Store, item: BlockerFollowup, advice: string) {
+    if (!store.state.knowledge?.enabled || !store.state.knowledge.followups?.includes(item) ||
+        !['job','maintenance','ticket'].includes(item.source.kind) || !['unresolved','needs-input'].includes(item.disposition)) return;
+    const previous = item.handoffId;
+    handoff(store, item, { projectId: store.project.id, messages: store.state.messages, claims: store.activeClaims(),
+        workLog: store.state.workLog || [], unsettled: unsettledEffects(store) }, undefined,
+        undefined, investigationAdvice + JSON.stringify(advice));
+    if (item.handoffId !== previous) return item.handoffId;
 }

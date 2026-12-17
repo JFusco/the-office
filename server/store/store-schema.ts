@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 export function initializeStoreSchema(db: DatabaseSync): void {
     db.exec(`
+    CREATE TABLE IF NOT EXISTS investigation_log (sequence INTEGER PRIMARY KEY, thread TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS investigation_thread ON investigation_log(thread, sequence DESC);
     CREATE TABLE IF NOT EXISTS overlord_recoveries (
         sequence INTEGER PRIMARY KEY, case_key TEXT NOT NULL, updated_at TEXT NOT NULL, body TEXT NOT NULL
     );

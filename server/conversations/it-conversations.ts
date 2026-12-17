@@ -1,6 +1,7 @@
 import { sanitize } from '../office/security';
 import type { OfficeSnapshot, TeamMessage } from '../../src/shared';
-import { isItHandoffReply, itHandoffReplyId, itHandoffSource } from '../../src/conversations/it-handoff';
+import { itFollowupSource, itReplyId } from '../../src/conversations/it-request';
+import { itDisposition, isItHandoffReply, itHandoffReplyId, itHandoffSource } from '../../src/conversations/it-handoff';
 import { currentAssignment } from '../workers/assignment-context';
 import type { Conversations } from './conversations';
 
@@ -51,12 +52,15 @@ export async function pumpIT(this: Conversations, id?: string) {
             });
             return;
         }
-        this.record({ ...message, id: crypto.randomUUID(), from: 'it', body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'it')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, recheck: false, error: '', question: reply.question });
+        const answer: TeamMessage = { ...message, id: message.from === 'human' ? itReplyId(message.id) : crypto.randomUUID(), from: 'it', body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'it')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        this.record(answer);
+        const target = itFollowupSource(this.store.state, message)?.original.id ?? message.id;
+        const verified = itDisposition(answer, target) === 'answered';
         if (reply.notifyRoles.includes('pm'))
-            this.store.state.messages.push({ ...message, id: `it-report:${message.id}`, requestId: `it-report:${message.id}`, from: 'it', to: 'pm', body: `Ellis's verified operational report: ${reply.reply}\nJoe's request: ${message.body}`, status: 'queued', createdAt: new Date().toISOString(), ticket: message.ticket, actionId: '', recheck: false, recipients: [], receipts: [] });
+            this.store.state.messages.push({ ...message, id: `it-report:${message.id}`, requestId: `it-report:${message.id}`, from: 'it', to: 'pm', body: `Ellis's ${verified ? 'verified operational report' : 'operational update (evidence still needed)'}: ${reply.reply}\nJoe's request: ${message.body}`, status: 'queued', createdAt: new Date().toISOString(), ticket: message.ticket, actionId: '', recheck: false, recipients: [], receipts: [] });
         message.status = 'answered';
         message.sessionId = this.store.state.agents.find(a => a.id === 'it')?.sessionId || '';
-        this.store.emit('message-answered', 'Ellis replied; any Morgan follow-up is queued separately.', 'it', message.ticket);
+        this.store.emit('message-answered', verified ? 'Ellis verified the operational answer.' : 'Ellis replied. The original question still needs evidence.', 'it', message.ticket);
     }
     catch (error) {
         message.status = 'failed';

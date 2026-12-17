@@ -7,6 +7,7 @@ import { freezeReads } from '../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { holdReason } from '../../office/project-holds';
 import { deliveryAdmission } from '../harness/delivery-admission';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 
@@ -17,7 +18,7 @@ import type { TicketJob } from '../../../src/shared';
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
     const now = store.clock.now();
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
-        job.status === 'blocked' && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
+        job.status === 'blocked' && !protectedPlanning(job) && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
         !!deliveryAdmission(store, job) && (unreplayableQuotaWriter(store, job) || !writerRestartPending(store, job)) &&

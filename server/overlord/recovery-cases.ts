@@ -1,6 +1,8 @@
 import { subjectKey, type Incident } from '../../src/contracts/incidents';
 import { workKey, type ProgressionItem, type WorkRef } from '../../src/contracts/work';
 import { hasReaderRecoveryEvidence, isFailedITReport } from '../conversations/recover-read-only';
+import type { PlanningOwner } from '../incidents/action-planning';
+import { planningCases } from './planning-recovery';
 import { actionFacts } from '../incidents/action-facts';
 import { repairWaitFor } from '../incidents/repair/repair-wait';
 import { stoppedRecord } from '../incidents/sources/stopped-record';
@@ -13,16 +15,16 @@ import { digest } from './repair-case';
 import { checkIncidents, ledger, type RecoveryTarget } from './check-incidents';
 
 export interface RecoveryCase {
-    key: string; projectId: string; id: string; route: 'source' | 'native' | 'reader';
+    key: string; projectId: string; id: string; route: 'source' | 'native' | 'reader' | 'planningWorker' | 'planningHarness' | 'planningRestart';
     rows: WorkRef[]; incidents: string[]; evidence: string;
 }
 
 /** An observed incident is a pointer, never a command. Recompute its facts from the owning stores.
  * Keep excluded members in the index so a partial request cannot bypass a held sibling. */
 export function eligibleSubjects(incidents: Incident[], targets: RecoveryTarget[], stores: Map<string, Store>, fresh: Set<string>, owners: Map<string, string>,
-    hours?: { projectId: string; entryId: string }[]) {
+    hours?: { projectId: string; entryId: string }[], owner?: PlanningOwner) {
     const subjects = new Map<string, { id: string; digest: string; stage: string } | null>();
-    const live = ledger.parse({ incidents: incidents.map(item => ({ ...item, actionFacts: actionFacts(item, stores) })) });
+    const live = ledger.parse({ incidents: incidents.map(item => ({ ...item, actionFacts: actionFacts(item, stores, undefined, undefined, owner) })) });
     const matches = new Set<string>();
     checkIncidents(live.incidents, fresh, owners, (target, proven) => {
         const sent = targets.find(t => t.id === target.id);
@@ -59,7 +61,7 @@ export function recoveryCases(store: Store, items: ProgressionItem[], subjects: 
         const key = (work.kind === 'conversation' ? 'message:' : 'run:') + runId;
         groups.set(key, [...groups.get(key) ?? [], item]);
     }
-    const result: RecoveryCase[] = [];
+    const result = planningCases(store, items, subjects);
     for (const group of groups.values()) {
         const rows = group.map(i => i.work).sort((a, b) => workKey(a).localeCompare(workKey(b)));
         const message = rows.find(w => w.kind === 'conversation');

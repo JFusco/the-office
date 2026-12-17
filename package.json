@@ -25,7 +25,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-react": "^5.0.4",
     "lucide-react": "^0.577.0",
-    "mammoth": "1.13.0",
+    "mammoth": "1.13.1",
     "motion": "^14.7.1",
     "parse5": "8.1.1",
     "pdfjs-dist": "6.5.438",
@@ -34,6 +34,7 @@
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
     "semver": "7.8.6",
+    "sigstore": "4.1.1",
     "smol-toml": "^1.9.1",
     "tailwindcss": "4.3.5",
     "three": "^0.187.0",
@@ -60,7 +61,7 @@
     "typescript": "^5.9.3",
     "vitest": "^5.0.5"
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
     "node": ">=24.14.0 <25",
     "pnpm": ">=12 <13"

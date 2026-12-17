@@ -1,6 +1,8 @@
+import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
+import { admitPublisherRecovery } from '../../delivery/closeout/successor-publication/recover';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../jira-azure/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
@@ -30,7 +32,7 @@ import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
 import { closeOfficeImprovement } from '../../knowledge/close-office-improvement';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
-import { appTrialComment } from '../../github/identity/app-trial/trial-comment';
+import { runAppTrial } from '../../github/identity/app-trial/trial-route';
 import { configureTriage } from '../../triage/configure';
 import { quotaCheck } from '../../github/quota-hold';
 import { command } from '../../workers/process';
@@ -63,8 +65,8 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');
                 return json(await auditStoppedWorkflow(new GitHubDelivery(store, engine, coordinator.execute), key, workflowAudit), 200);
-            // Joe's approved GitHub App trial: checked against the store, config and GitHub, then sent once through Effects.
-            case 'app-trial-comment': return json(await appTrialComment(store, command, appTrial), 200);
+            // Joe's approved GitHub App trial (a comment, or a pull request description edit): checked against the store, config and GitHub, then sent once through Effects.
+            case 'app-trial-comment': return json(await runAppTrial(store, command, appTrial), 200);
             case 'continue-saved-implementation': return json(await decideImplementation(store, key, implementationContinuation, engine.implementationOwnership), 202);
             case 'recover-cto-input': return json(recoverCTOInput(store, messageId, DATA), 202);
             case 'recover-it-handoff':
@@ -211,7 +213,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'approve-merge': assertHarnessMayMerge(store); return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-activation':
             case 'reconcile-review': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
-            case 'reconcile-base-update': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
+            case 'reconcile-base-update': {
+                const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
+                const original = jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker;
+                return json({ accepted: true, id: enqueueRequest(store, action, key, head || (original && original.id) || '').id }, 202);
+            }
             case 'reconcile-closeout': return json({ accepted: true, id: enqueueCloseoutReconciliation(store, key, head || '', closeoutSupervisionProof).id }, 202);
             case 'prepare-pr':
                 coordinator!.preparePR(key);
@@ -228,6 +234,13 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 requeueWaitedImplement(store, key);
                 break;
             case 'review-pr': {
+                if (parsed.publisherRecovery !== undefined) {
+                    if (url.searchParams.get('project') !== store.project.id) throw new Error('An exact publisher project is required');
+                    const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
+                    if (jobs.length !== 1) throw new Error('A unique original publisher delivery is required');
+                    admitPublisherRecovery(store, jobs[0], head, parsed.publisherRecovery);
+                    return json({ accepted: true, outcome: 'queued' }, 202);
+                }
                 const attestation = parsed.metadataAttestation;
                 if (attestation !== undefined && (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator))
                     throw new Error('An explicit configured project is required for an operator metadata attestation');

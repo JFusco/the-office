@@ -86,3 +86,24 @@ test('a settled Harper sibling is never claimed or run; the pump takes its eligi
     await conversations.pump();
     expect(agent).toHaveBeenCalledTimes(1);
 });
+
+test('the dedicated IT and CTO handlers own rechecks and direction even with an occupied delivery lane', async () => {
+    const reply = { ...failedRead, receipts: [], notifyRoles: [] };
+    const { conversations, queued, agent } = setup({ from: 'human', to: 'it', actionId: '', recheck: true }, false, reply);
+    const { engine } = conversations;
+    const it = vi.spyOn(engine.itAgents, 'followup').mockResolvedValue(reply);
+    const cto = vi.spyOn(engine.ctoAgents, 'followup').mockResolvedValue({ ...reply, notifyRoles: ['pm'], handoffProject: 'cms-field-vocabulary' });
+    const check = conversations.checkIT = vi.fn(async () => undefined);
+    const direction = conversations.enqueue({ id: crypto.randomUUID(), role: 'cto', body: 'Ask Morgan to explain the hold.' });
+    engine.busy = true;
+    await conversations.pump();
+    await conversations.pump();
+    expect(it).toHaveBeenCalledExactlyOnceWith('it', queued);
+    expect(check).toHaveBeenCalledOnce();
+    expect(cto).toHaveBeenCalledExactlyOnceWith('cto', direction);
+    expect(agent).not.toHaveBeenCalled();
+    expect(engine.busy).toBe(true);
+    engine.busy = false;
+    await conversations.pump();
+    expect(agent).toHaveBeenCalledExactlyOnceWith('pm', expect.objectContaining({ id: `cto-handoff:${direction.id}`, from: 'cto' }));
+});

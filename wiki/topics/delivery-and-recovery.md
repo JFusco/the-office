@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+On an opted-in GitHub publisher, the Office checks the target’s release before merging. A pending release defers the merge through normal observation. See the [publisher wait](../journal/2026-12-14-publisher-merge-wait.md).
+
 A stopped candidate review runs again when a person puts its card back in In review after the stop; one placement answers one stop, and no other stage is rerun this way. [A card return runs a stopped review again](../journal/2026-12-06-card-return-runs-a-stopped-review-again.md)
 
 A technical review the harness declines and leaves blocked records its stop at the decision time, so that card return can rerun it once the cause is fixed. A decision that queues or parks the job records none. [A declined technical review records a stop](../journal/2026-12-11-declined-review-records-a-stop.md)
@@ -255,3 +257,13 @@ dispatch. [Diagnostic receipt and ownership](../journal/2026-12-02-post-merge-wo
 A verified executable refusal can establish that the Office capture stopped before
 launch. The original worker's own tool effects and workflow failure cause remain
 separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)
+
+An unresolved stop can reach Overlord for isolated investigation even when its cause has no automatic remedy. The team keeps authority over delivery. An IT check, a command result and the disappearance of a blocked row do not prove that the original objective was met. See the [investigation journal](../journal/2026-12-14-blocked-work-investigations.md).
+
+## Slack merge recipient identity
+
+The Office resolves the recipient from current directory reads before the sender checks the destination independently. A saved mapping or previous message alone never proves identity. Without a workspace ID on the current profile, require a matching organization, exact provider email and confirmed workspace for that same Slack user. Keep the lookup record distinct from the delivery attempt so recovery can repeat a read without repeating a send.
+
+## Shared promotion and optional evidence
+
+A staging promotion can cover several tickets. Recover an uncertain creation against the same repository and branches before allowing another create. Joining a PR cannot establish which request opened it. A separate, optional comparison observation can reuse a passing result for the same verified inputs. It has no role in accepting a change or authorizing a write. [Evidence and ownership](../journal/2026-12-15-evidence-ownership.md)

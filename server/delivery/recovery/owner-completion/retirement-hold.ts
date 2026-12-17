@@ -37,7 +37,7 @@ export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores:
     if (pendingCoveredBinding(store, job) || job.dependabotWriterBinding || job.dependabotWriterObservation || job.dependabotWriterWait ||
         state?.alertIssues?.some(row => job.key === 'GH-' + row.issue))
         return 'Dependabot alert closeout owns this job.';
-    if (job.parked?.published || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' ||
+    if (job.parked?.published || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' && !(job.status === 'cancelled' && job.candidateCleanup.retired) ||
         job.stoppedCard && !['commented', 'released'].includes(job.stoppedCard.phase) || waitingForCard(job))
         return 'A park, board move, cleanup or feature still needs settlement.';
     if (delivery.jobs.some(other => live(other) && other.ciFollowupKey === job.key) ||

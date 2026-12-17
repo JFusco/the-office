@@ -59,7 +59,7 @@ export class FeatureReviewRunner {
     }
     async step(feature: Feature) {
         feature = featureById(this.store, feature.id);
-        if (feature.paused || this.store.state.paused || feature.phase !== 'review') throw new Error('Feature review is not eligible');
+        if (feature.progression === 'private-draft' || feature.paused || this.store.state.paused || feature.phase !== 'review') throw new Error('Feature review is not eligible');
         const revision = feature.revision, install = helperInstallation();
         if (!feature.baseline || !feature.plans.at(-1)) throw new Error('Plan and baseline required');
         const creating = !feature.review;

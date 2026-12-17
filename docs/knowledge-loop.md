@@ -42,6 +42,10 @@ Each accepted observation keeps its source reference. A new event ID, a later re
 
 The scheduler checks the same material identities before claiming a review and again before charging an attempt. The prior daily budget, blocker priority and busy-work checks apply. A claimed or frozen packet remains fixed while later observations collect separately. Acceptance saves covered identities, references, lessons and the report together. Terminal reports can include earlier conclusions as context only. A retired job never establishes Office delivery.
 
+Harper can review two ready routine completions together in one project. Both must have only a completion to review and match on subject kind and final stage. Maintenance also matches on weekly cadence. The scheduler never delays work to fill a pair. Urgent work, conflicts, blockers, earlier failures, uncertain receipts, retries and historical records without material identities stay separate.
+
+One paired call spends one daily attempt. Each subject keeps its own trigger, proof digest, citations, report, improvements and proposals to share. A report may be useful even when it adds no lesson. If the combined evidence exceeds the existing limit, the second packet waits for its own turn without spending an attempt. A missing or duplicated result, a citation outside its own catalog or conflicting edits to a lesson leave both subjects for separate retries. Both evidence packets are checked before any proposal is filed. Each report then uses the ordinary single-subject transaction. If the second filing fails, the first report and proposal stand and only the failed subject retries. New blockers retain their priority and bypass the daily limit.
+
 For isolated backlog inspection, `previewReviews(store)` in `server/knowledge/review-eligibility.ts` lists pending subjects, reference counts, due times and waits. It reads retained owner evidence and claims without running workers or changing records. The older `previewReviews(knowledge)` form can show only what the knowledge record itself establishes.
 
 An older batch with one complete recovery can duplicate a later direct report. A cancelled job needs a verified retirement receipt. A blocked maintenance run needs the same stop, error and readback with no intervening progress or replacement. The latest follow-up fingerprint and the full observed result must match. The direct report must have the same typed subject and trigger, an unchanged owner snapshot in the facts packet and a completed worker on the same claim that started after the observation. A consumed ID alone can be a baseline. Without proof the historical input keeps its original deadline and evidence. With proof, maintenance records the input and links it to the accepted report without changing any budget counter, lesson, brief or report.
@@ -88,6 +92,14 @@ Joe accepts or declines Harper's Office proposals in the Lessons panel, and can 
 ## Sharing a verified method
 
 The harness can share reviewed advice from `server/knowledge/sharing/methods.ts` when two independent repositories prove the same version of a method. Each must have active local guidance and a matching committed result from the registered check. A citation is optional. Repository aliases, repeated attempts, copied inputs, model votes and proposals cannot establish independent support. Local release markers and other unregistered methods stay local.
+
+A confirmed upstream range can recur in the same accepted writer handoff. The Office
+can reuse the optional continuity check within the process when the repository,
+candidate revision, base, comparison inputs, evaluator, runtime, acceptance criteria
+and verified output match. It rechecks the writer and retained bytes first. Missing
+bindings, changed inputs and unsuccessful comparisons require fresh evaluation.
+This saves only the repeated comparison. Technical review, independent validation,
+QA and hosted CI retain their own checks.
 
 Four delivery checks can qualify alongside the original wiki check. The Office tests each action against accepted project work.
 

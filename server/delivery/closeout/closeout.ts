@@ -1,4 +1,5 @@
 import { AttestedCloseoutWait, attestedCloseoutCards } from './attested-closeout-cards';
+import { verifiedSuccessorForCloseout } from './successor-publication/recover';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { moveLane } from '../board/move-lane';
 import { removeCandidate } from '../candidate/remove-candidate';
@@ -13,6 +14,7 @@ const PASSING = ['success', 'skipped', 'neutral'];
 
 /** Verifies merge-commit Actions, or the completed CI repair chain, before any closeout write. */
 export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJob): Promise<string> {
+    if (job.ciPublisherRecovery) return verifiedSuccessorForCloseout(delivery, job);
     if (job.ciFollowupKey) {
         const repair = delivery.jobs.find(candidate => candidate.key === job.ciFollowupKey);
         if (repair?.status !== 'completed' || !repair.mergeCommit)

@@ -14,14 +14,21 @@ export interface InventoryEntry {
     mutation: WriteMutation;
     module: string;
     publisher: Publisher;
-    /** Where an unchecked publisher applies: every GitHub project, or only non-hands-off delivery projects. */
-    scope?: 'all' | 'non-hands-off';
+    /**
+     * Where an unchecked publisher applies: every GitHub project, or only non-hands-off delivery projects. A `gated`
+     * worker applies everywhere but is stopped before a model starts while the project's route is requested, active
+     * or held (`worker-gate.ts`), so promotion checks its drain instead of refusing outright.
+     */
+    scope?: 'all' | 'non-hands-off' | 'gated';
+    /** The delivery stage whose model worker a `gated` row stands for. */
+    stage?: string;
 }
 
 const harness = (adapter: string, mutation: WriteMutation, module: string): InventoryEntry => ({ adapter, mutation, module, publisher: 'harness' });
 const direct = (adapter: string, mutation: WriteMutation, module: string): InventoryEntry => ({ adapter, mutation, module, publisher: 'direct' });
 const journal = (mutation: WriteMutation, module: string): InventoryEntry => ({ adapter: '', mutation, module, publisher: 'journal', scope: 'all' });
 const worker = (mutation: WriteMutation, module: string, scope: 'all' | 'non-hands-off'): InventoryEntry => ({ adapter: '', mutation, module, publisher: 'worker', scope });
+const gated = (mutation: WriteMutation, module: string, stage: string): InventoryEntry => ({ adapter: '', mutation, module, publisher: 'worker', scope: 'gated', stage });
 
 export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     // The separate repair checkpoint uses these fixed adapters for both supervised trials and activated writes.
@@ -69,6 +76,8 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     direct('github-issue-comment', 'rest-issue-comment', 'server/github/identity/app-trial/trial-packet.ts'),
     direct('github-pr-comment', 'rest-pr-comment', 'server/delivery/repairs/bot-redo/request.ts'),
     direct('github-pr-comment', 'rest-pr-comment', 'server/github/identity/app-trial/trial-packet.ts'),
+    // The description trial's own adapter, declared with the rule that only it may be a `pr-edit` trial (`app-trial/trial-pr-edit.ts`).
+    direct('github-pr-edit-trial', 'rest-update-pull', 'server/github/identity/trial-grant.ts'),
     harness('ci-retry', 'rest-rerun-failed-jobs', 'server/delivery/repairs/ci-publication.ts'),
     harness('github-merge-scanner-retry', 'rest-rerun-failed-jobs', 'server/delivery/repairs/merge-scanner-retry.ts'),
     harness('github-project-add', 'graphql-add-project-item', 'server/delivery/intake/dependabot/tracking-issue.ts'),
@@ -109,6 +118,12 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     worker('rest-close-issue', 'server/delivery/pipeline/stage-prompts.ts', 'non-hands-off'),
     worker('rest-issue-comment', 'server/delivery/pipeline/stage-prompts.ts', 'non-hands-off'),
     worker('graphql-update-single-select', 'server/delivery/pipeline/stage-prompts.ts', 'non-hands-off'),
+    // Model workers that can edit a pull request under the shared login wherever the harness does not run the stage:
+    // the draft worker on a job the harness does not deliver (a legacy-recovery job, or any job on a project that is
+    // not hands-off), and the preparation worker, including the hands-off fallback for a closed PR, a different base
+    // or open dependents (`server/delivery/publication/prepare-stage.ts`).
+    gated('rest-update-pull', 'server/delivery/pipeline/stage-prompts.ts', 'draft'),
+    gated('rest-update-pull', 'server/delivery/pipeline/stage-prompts.ts', 'prepare-pr'),
 ];
 
 /** Feature and improvement board operations send either mutation; the payload's action says which. */
@@ -127,7 +142,8 @@ export function routeOf(project: Pick<OfficeProject, 'provider'>, adapter: strin
 
 /**
  * Publishers of the project's route that do not go through the checked dispatch claim: journal-only board writers and
- * direct model-worker publication. Promotion refuses a route while any of them can still send it.
+ * direct model-worker publication. Promotion refuses a route while any of them can still send it. `gated` workers are
+ * not listed here: promotion checks their drain (`worker-gate.ts`).
  */
 export function sharedPublishers(project: Pick<OfficeProject, 'provider'>, handsOff: boolean, operation: WriteOperation): InventoryEntry[] {
     if (project.provider !== 'github') return [];

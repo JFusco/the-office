@@ -1,4 +1,4 @@
-import { basename, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { StageResult, TicketJob } from '../../../../src/shared';
 import { containedFile } from '../../../jira-azure/workflow';
@@ -53,17 +53,27 @@ export function reviewRepairEvidence(store: Store, job: TicketJob, attempt: Revi
     catch { fail('source-repair-writer-unverified'); }
     const citations = result.citedInputIds ?? [];
     for (const { path } of outside) {
-        const matches = writer.inputs.filter(input => input.artifact?.path === path);
-        const input = matches[0], artifact = input?.artifact;
-        const file = basename(path);
-        if (matches.length !== 1 || !artifact || input.gap ||
+        const matches = writer.inputs.flatMap(input => {
+            const evidence = [input.artifact, ...(input.directoryCapture?.files.map(file => file.artifact) ?? [])];
+            return evidence.flatMap(artifact => artifact?.path === path ? [{ input, artifact }] : []);
+        });
+        if (matches.length !== 1) fail('source-repair-input-unissued');
+        const { input, artifact } = matches[0];
+        const file = basename(path), directory = dirname(path);
+        const canonical = input.directoryCapture
+            ? dirname(directory) === dir && /^directory-review-[\da-f-]{36}-\d+$/.test(basename(directory)) &&
+                input.artifact?.path === resolve(directory, 'manifest.json') &&
+                (path === input.artifact.path || input.directoryCapture.files.some(({ artifact }, index) =>
+                    artifact.path === path && path === resolve(directory, 'file-' + index)))
+            : /^input-\d+$/.test(file) && path === resolve(dir, file);
+        if (input.gap ||
             input.suppliedBy !== writer.attempt || input.producer !== writer.attempt ||
             writer.inputs.filter(item => item.id === input.id).length !== 1 ||
             citations.filter(id => id === input.id).length !== 1 ||
-            !/^[\w-]+$/.test(writer.attempt) || !/^input-\d+$/.test(file) || path !== resolve(dir, file) ||
+            !/^[\w-]+$/.test(writer.attempt) || !canonical ||
             input.expectedSha256 && input.expectedSha256 !== artifact.sha256)
             fail('source-repair-input-unissued');
-        try { verifyReviewBytes(store.dataRoot, artifact!); }
+        try { verifyReviewBytes(store.dataRoot, artifact); }
         catch (error) {
             fail((error as NodeJS.ErrnoException).code === 'ENOENT'
                 ? 'source-repair-input-missing' : 'source-repair-input-altered');

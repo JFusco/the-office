@@ -1,6 +1,6 @@
 import type { Execute } from '../../../delivery/board/project-graphql';
 import type { Store } from '../../../store/store';
-import { isPullPacket, type BoundTrial } from './trial-packet';
+import { isPullPacket, type BoundTrial, type PullTarget } from './trial-packet';
 import { refuse } from './trial-refusal';
 
 /**
@@ -14,21 +14,30 @@ import { refuse } from './trial-refusal';
  */
 export async function observeTarget(store: Store, execute: Execute, trial: BoundTrial): Promise<void> {
     const { packet, target } = trial;
-    const read = async (path: string) => JSON.parse(await execute('gh', ['api', path], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
+    if (isPullPacket(packet)) return observePull(store, execute, packet, packet.pull, target);
+    const read = reader(store, execute);
     const repository = await read(`repos/${packet.repository}`);
     if (repository?.id !== packet.repositoryId) refuse('GitHub reports a different repository id');
-    if (isPullPacket(packet)) {
-        const approved = packet.pull, pr = await read(`repos/${packet.repository}/pulls/${approved.number}`);
-        if (pr?.number !== approved.number || pr.id !== approved.id || pr.node_id !== approved.nodeId || pr.html_url !== target ||
-            pr.base?.repo?.full_name !== packet.repository || pr.head?.repo?.full_name !== packet.repository)
-            refuse('GitHub reports a different pull request');
-        if (pr.head.sha !== approved.head.sha || pr.head.ref !== approved.head.ref || pr.base.ref !== approved.base.ref)
-            refuse('the pull request is not at the approved head and base');
-        if (pr.state !== 'open' || pr.merged !== false || pr.locked !== false) refuse('the pull request is not open, unmerged and unlocked');
-        return;
-    }
     const issue = await read(`repos/${packet.repository}/issues/${packet.issue.number}`);
     if (issue?.number !== packet.issue.number || issue.id !== packet.issue.id || issue.node_id !== packet.issue.nodeId || issue.html_url !== target || issue.pull_request)
         refuse('GitHub reports a different issue');
     if (issue.state !== 'open' || issue.locked !== false) refuse('the issue is not open and unlocked');
+}
+
+const reader = (store: Store, execute: Execute) => async (path: string) =>
+    JSON.parse(await execute('gh', ['api', path], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
+
+/** The pull request check of `observeTarget`, shared by the comment and description trials: the same reads, in the same order. */
+export async function observePull(store: Store, execute: Execute, packet: { repository: string; repositoryId: number },
+    approved: PullTarget & { number: number }, target: string): Promise<void> {
+    const read = reader(store, execute);
+    const repository = await read(`repos/${packet.repository}`);
+    if (repository?.id !== packet.repositoryId) refuse('GitHub reports a different repository id');
+    const pr = await read(`repos/${packet.repository}/pulls/${approved.number}`);
+    if (pr?.number !== approved.number || pr.id !== approved.id || pr.node_id !== approved.nodeId || pr.html_url !== target ||
+        pr.base?.repo?.full_name !== packet.repository || pr.head?.repo?.full_name !== packet.repository)
+        refuse('GitHub reports a different pull request');
+    if (pr.head.sha !== approved.head.sha || pr.head.ref !== approved.head.ref || pr.base.ref !== approved.base.ref)
+        refuse('the pull request is not at the approved head and base');
+    if (pr.state !== 'open' || pr.merged !== false || pr.locked !== false) refuse('the pull request is not open, unmerged and unlocked');
 }

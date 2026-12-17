@@ -14,6 +14,7 @@ test('a completed run whose draft-pr step names this issue, this branch and the 
 
 test.each<[string, unknown[], { key: string; branch: string }?]>([
     ['there is no maintenance run', []],
+    ['the branch escapes the worktree directory', [run([step('draft-pr', [candidate({ branch: 'codex/173-x/../../foreign', worktree: '/work/foreign' })])])], { key: 'GH-173', branch: 'codex/173-x/../../foreign' }],
     ['the run did not complete', [run([step('draft-pr', [candidate()])], 'blocked')]],
     ['the run built the candidate but never published a draft', [run([step('proposal', [candidate()]), step('proposal-review', [candidate()])])]],
     ['the draft-pr step did not pass', [run([step('draft-pr', [candidate()], { outcome: 'blocked' })])]],

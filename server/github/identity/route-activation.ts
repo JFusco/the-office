@@ -7,6 +7,8 @@ import type { ActiveEntry, GitHubAppConfig, RollbackEntry } from './app-config';
 import { normalizedProofs, rollbackDigest } from './route-entry';
 import { routeOf, sharedPublishers } from './write-inventory';
 import { checkpointPublisher } from './checkpoint-publisher';
+import { workerDrainRefusal } from './worker-drain';
+import { prEditProofRefusal } from './app-trial/pr-edit-proof';
 import { MUTATIONS, routeMutations, type WriteOperation } from './write-operations';
 
 /**
@@ -88,6 +90,7 @@ function proofRefusal(store: Store, config: GitHubAppConfig, operation: WriteOpe
     const evidence = proof.qualification;
     if (!evidence || evidence.actor.login !== writer.login || writer.login !== config.botLogin || config.botId !== undefined && evidence.actor.id !== config.botId || evidence.target !== writer.binding.target)
         return 'a proof Effect has no actor-bearing read-back for the App on its bound target';
+    return prEditProofRefusal(config, operation, proof);
 }
 
 /**
@@ -119,6 +122,8 @@ export function promoteRoute(store: Store, config: GitHubAppConfig, operation: W
         const shared = sharedPublishers(store.project, projectPolicy(store.project).handsOff, operation);
         if (shared.length && !(checkpointPublisher(store, operation) && intents.length === 1 && intents[0]?.authorization === 'overlord-app-trial'))
             return { ok: false, reason: `${shared[0].module} can still publish this route without the checked claim` };
+        const undrained = workerDrainRefusal(store, operation);
+        if (undrained) return { ok: false, reason: undrained };
         const boards = new Set(intents.map(proof => proof!.writer!.binding.board)), fields = new Set(intents.map(proof => proof!.writer!.binding.field));
         if (boards.size !== 1 || fields.size !== 1) return { ok: false, reason: 'the proofs bind different boards or fields' };
         const binding: RouteBinding = { ...configuredBinding(store, config, operation)!, adapters };

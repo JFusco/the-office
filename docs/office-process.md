@@ -2,6 +2,9 @@
 
 This is the shared process baseline agreed on November 15, 2026. Every employee
 uses the existing Office runtime, scheduler and role-specific response schema.
+The [write ownership guide](write-ownership.md) identifies the writer, receipt and recovery
+path for each major provider action. A proof used for learning cannot authorize a write.
+
 The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,
 validation or recovery. Existing owners still decide acceptance. A later observed
 workflow can corroborate a method across independent repositories. Learning adds
@@ -534,8 +537,9 @@ flowchart LR
     C --> N{"Product decision actually missing?"}
     N -->|Yes| Q["One current question round; no answer selected automatically"]
     Q --> C
-    N -->|No| B["Confirmed brief under saved manual / automatic policy"]
-    B --> P["Alex plan and required independent plan review"]
+    N -->|No| B{"Confirm under current and saved policy"}
+    B -->|Private draft| T["Save a local plan and stop"]
+    B -->|Manual or automatic approval path| P["Alex plan and required independent plan review"]
     P --> A["Recheck baseline, requirements, decisions and authority"]
     A --> O
 ```
@@ -548,7 +552,62 @@ not an approval or retry. A resolved decision stays bound to its recorded scope;
 an expired observation prompts a fresh check, not another approval for unchanged
 scope. Changed requirements use the existing revision and approval policy.
 
+Under [private drafting](feature-planning.md#private-drafts), the feature stops at Plan.
+The saved draft cannot authorize review, publication, delivery or release.
+Interrupted readers use the bounded retry schedule. An exhausted reader or
+enrolled evidence capture needs an explicit recovery decision.
+
+### Who answers a discussion
+
+The original responder answers with supporting evidence or explains what remains,
+who owns it and the next step. Morgan can request help with a particular gap in
+evidence, authority or independent judgment. A notification alone needs no further
+round. A request for help returns to Morgan for a read-only conclusion that owns
+any remaining question for Joe. Existing
+CTO decisions and operational IT work retain their own routes.
+
+An acknowledgment from Ellis leaves the question visible. A verified resolution
+must match the original request and its evidence. A stale reply, another ticket's
+receipt or an uncertain result cannot settle it. The Office keeps new direct
+questions, PM handoffs and outstanding questions in older direct chats in the
+outbox until the evidence matches. Older direct chats without a question remain
+available as history.
+
+Avery still reviews the day. The Office accounts for an unchanged goal only when
+the goal, prior review and current project evidence still match. It preserves the
+version, dates and citations. Missing or changed evidence needs a current assessment.
+The same coverage check applies to an interrupted review.
+
 ## Development, review and QA
+
+### Resuming an assignment
+
+A worker receives one assignment with the project boundary, task, completion criteria and
+the time limits the command runner applies. A disabled wall timer can still have a stdout
+inactivity limit. A worker has no self-retries. Eligible writers see the ordinary
+restart allowance remaining for the stage and accepted commit. Only the harness
+can decide whether to use it after a stop. The [Git delivery
+guide](git-delivery.md) applies when filing issues or delivering an interactive change.
+The harness retains its publication role.
+
+Jira and GitHub keep human corrections and open evidence separately from routine chat.
+A later team summary cannot grant authority the user withheld. Planning retains the
+current source baseline, brief, review decisions and approval evidence when settled updates
+drop out. Prior messages and references do not authorize a new write.
+
+Each Overlord wake allows six model turns and six reads. A turn can group
+independent named reads. They run in order, with a current claim and matching
+evidence checked around each read. Each read spends one slot, even on failure.
+Saved pages are read individually. A group cannot also run a command.
+The Office saves the request and each outcome separately. If interrupted
+between them, the next investigator sees an unknown outcome and must reconcile it before
+relying on the result. A fresh investigator can look up unresolved requests and page large
+results even after their turns leave the prompt. Saved reads require the same investigation,
+evidence and release under the current claim. A reused workspace retains snapshot identities
+and outstanding-operation warnings when evidence changes. If the final append was cut
+short, the current claim can preserve its bytes separately and resume from the complete
+records once all committed references are accounted for. A missing or changed record
+cannot prove success. Recovery does not replay a command.
 
 ### Worker request compatibility
 
@@ -629,6 +688,38 @@ Only a finding another stage raised about its own work and that is already verif
 developer's note that its verification was unfinished once the review has settled it, is not owed a
 QA disposition. A refusal names the findings that are missing
 (`server/jira-azure/qa/retest-dispositions.ts`).
+
+### Reviewed planning requests during GitHub implementation
+
+Before changing source on a hands-off job, the first developer can propose steps in a
+reviewed planning request. The harness verifies the worker result, ticket inputs,
+ownership and clean, unpublished checkout. A proposal can carry explicitly advisory
+open findings. Blocking or unclassified findings still stop the job. The stop retains
+counts and whether the pre-work checks passed, without copying the worker's narrative.
+
+The Lead reviews the proposal read-only in the next review slot. Only independent
+approval of the same proposal and inputs lets implementation continue. The returning
+developer receives the plan and advisory notes. The candidate still needs full
+technical review and independent validation. A plan approval earns no code review
+credit. A changed checkout, competing session or unverified result stops the handoff.
+The first writer reuses the verified In progress card. A later return after an actual
+implementation result follows the existing parking and pickup rules and keeps the review
+floor. A plan with a quota-bound writer counts only for its original sealed worker.
+
+The unfinished handoff cannot schedule a source-review retry, move a stopped card or
+post a stop comment. Existing writes still receive read-back. A sealed result reporting
+an unverified write keeps its receipt for reconciliation. Failed pre-work checks keep
+the original stop reason and cannot establish fault.
+
+Overlord may return a rejected, unowned proposal to the Lead once per delivery job.
+The original completed delivery claim, assignment and sealed developer result must
+show only advisory open findings. A missing stop summary can be checked against that
+result. A missing result, parked card, competing worker, changed base or published
+candidate keeps the stop. Office checks the issue, linked PRs, ticket branches,
+original In progress card where configured, clean checkout, session inventory and
+write ledger before queuing. The same checks protect review and first implementation.
+The local recovery receipt and the original stop on the plan step commit together.
+Recovery never restores a missing checkout, moves a card or grants approval to write.
 
 ### GitHub technical review receipts
 
@@ -769,6 +860,21 @@ or outside it, uncommitted work, or an open pull request from or into the branch
 everything. A cleanup recorded before a maintenance run's candidate counted is tried once more by
 the poll. A branch the Office did not create is left alone.
 
+The harness checks the linked worktree registration, branch, head, lock and local changes before
+removal. It preserves cited evidence and unknown ignored files. Uncited generated dependency
+and build directories, Husky's generated hooks and identical local input copies may be removed.
+The harness unregisters only the inspected worktree and deletes a direct local ref only at the
+observed commit. An assignment poll with current background authority retries confirmed disposals
+by directory identity while the project is neither paused nor draining. It removes the empty `.office-removed`
+and sibling `<repo>-worktrees` directories with nonrecursive directory removal. An unexpected
+entry or an unconfirmed move stays for inspection.
+
+GitHub delivery workers put disposable files and temporary screenshots in
+`ticket-work/<job>/.office-scratch`. Final screenshots, QA reports and other evidence stay
+outside that directory. After completion or cancellation, a regular poll removes only that
+private directory when the job has no pending cleanup, worker or claim and does not cite it.
+A linked directory or a reference to scratch preserves it. The next poll retries failed removals.
+
 The remote branch is deleted through the provider API, not by a push, so the repository's pre-push
 hook does not run on a delete. Deleting a merged branch a second time changes nothing more. When an attempted delete is still
 unverified ten minutes later and the branch is read back at the delivered head with every guard
@@ -783,8 +889,13 @@ A person moving a stopped job's card to Backlog retires the job
 project and in every mode, for each job the Office may act on: every job with background authority,
 and under runtime-only triage the jobs triage or a person admitted. The job is kept while it has a
 pull request, a live worker, a queued request, an active claim, an unverified board update or an
-unsettled write. A candidate the Office created is removed first; a branch or worktree a worker
-made itself is left where it is, and the retirement says so. On a project that is not hands-off,
+unsettled write. The Office first removes its own clean worktree. If the candidate was published
+at its recorded head and has no PR, retirement keeps its remote branch and any matching local
+branch for recovery. An unpublished local branch is removed only when Git proves its tip is in
+the live target. The cleanup record names retained refs, and a fresh pickup uses a job-specific
+name when a predecessor retains refs or has a scheduled retirement cleanup still pending.
+Remote branch deletion requires verified closeout. A worker-created checkout stays in place.
+On a project that is not hands-off,
 a job picked up from Backlog, or started by a person with no recorded lane, may still sit in the
 placement it was found in. It is retired only when the card's Status was set after the job began.
 Under triage the card then rests in Backlog. The placement was used while the job was live, so only
@@ -844,13 +955,17 @@ candidate. Moving the issue to Ready after retirement starts a fresh job on the 
 After staging QA passes on a project with production settings (the historical configuration uses branch `production`, pipeline
 `prod-deploy`), the harness follows the ticket to production without a model
 (`server/jira-azure/production/`). When the ticket's commit is on staging and not on production it makes
-sure one staging-to-production pull request is open: the one already open is joined, otherwise one
-is opened through Effects and read back. An uncertain creation is settled by reading the open pull
-requests and is never sent again. The harness never completes that pull request and never starts a
+sure one staging-to-production pull request is open. It joins an existing PR or opens one
+through Effects. Changing the lead ticket or using an equivalent organization URL preserves the original intent.
+An uncertain creation requires a read-back of its saved PR ID, including a late ID from Azure, or a unique
+Office reference across matching active and terminal PRs. Current tickets can join an active PR without
+establishing authorship. The harness never resends an uncertain create. The harness never completes that pull request and never starts a
 deploy. A ticket is recorded as in production when a passed `prod-deploy` run on the production
 branch ran a commit that contains the ticket's commit; a squashed copy does not count. Nothing is
 opened while another ticket of the Office is still in staging QA, because the pull request carries
-everything on staging. A pull request someone abandoned is said once and not reopened. A ticket is
+everything on staging. A pull request someone abandoned is said once and not reopened. A fresh creation after
+closure requires a different candidate revision. For a historical intent without saved members, a ticket must
+also have entered production follow-through after the dispatch. A ticket is
 followed for 30 days. The harness then keeps Jira in step, each move one effect that carries its comment and is read back
 (`server/jira-azure/production/production-status.ts`). With the promotion pull request open, a parent in
 Ready for Staging moves to Ready for Production. Once production is recorded, every sub-task that is
@@ -981,6 +1096,12 @@ a required approval on the pull request still binds
 For drafts published by the older CMS maintenance workflow, the harness still verifies the
 historical run, issue, and reviewed head before marking the draft ready. Existing recovery
 jobs retain their own evidence and merge authority.
+
+### Waiting for npm releases
+
+The optional GitHub project setting `policy.npmPublisher` is `push` when pushes trigger Release and `quality` when a successful Quality run triggers it. Configure the latter only after the release workflow names its triggering run, attempt and SHA. Leave this setting absent for other projects.
+
+Before an Office merge and during final preflight, the harness checks the current target and its Release runs. It waits through active publication. A semantic-release commit can use its parent's successful workflow when the published GitHub Release and tag identify that exact commit. Missing trigger evidence on a new commit gets a fifteen-minute window. Morgan investigates older gaps and incomplete reads. The normal merge observer checks again. This operation cannot publish a package or certify npm contents, and all prior merge approvals and Effect checks still apply.
 
 ### Release-marker check
 
@@ -1305,6 +1426,14 @@ through the existing learning queue. For a shared source read, Harper receives t
 comparison identity, issue count and up to twelve issue numbers with known baseline gaps
 along with the count omitted. Every run must match the shared receipt. Keep the source
 review outstanding. A new observation cannot establish a historical write.
+For a rejected implementation plan, the Overlord requires fresh, clear ticket ownership.
+A verified worker mistake with blocking findings can go to Harper for guidance while the job stays
+held. A sealed original advisory-only result can support one independent Lead review through
+[reviewed planning](#reviewed-planning-requests-during-github-implementation).
+The saved counts may be absent. Any retained counts must match the sealed result.
+Other cases stay held, and Office continues to check for
+[external completion](#an-issue-closed-as-completed-retires-its-job).
+
 The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
 the delivery and deployment authority below.
 
@@ -1330,7 +1459,12 @@ admission pause and escalates recurrence without attempting a second resume.
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office
 retires that issue's job from one provider read (`server/delivery/recovery/owner-completion/observe.ts`).
-It asks for no closing pull request, no ownership proof and no account of the earlier attempts. The rule
+It asks for no closing pull request or account of the earlier attempts. A rejected planning request
+also requires fresh, complete, clear ownership for that exact ticket before the read and again
+before retirement. Moving a protected ticket to Backlog also waits for clear ownership.
+Office checks ownership again before removing a retired planning checkout, even when cleanup
+runs in a later poll. A planning handoff cannot take the unstarted-job shortcut after the worker
+log is pruned. The rule
 covers a queued, blocked or interrupted job that has no pull request or merge of its own; a job with one
 is settled through that pull request, and a saved draft result that names a published pull request
 counts as one. It runs for every job the project may run, including a project in
@@ -1353,11 +1487,15 @@ The job stays as it is while any of these hold (`retirement-hold.ts`):
   next poll reads again.
 
 An ended worker run whose result was never accepted does not hold the job. Retirement sends nothing to a
-provider and keeps the run's session, the worktree and the branch. The job is cancelled once with a
-verified `external-delivery-readback` receipt for the issue, and no Office review, CI or completion is
-claimed. The Office does not move the card. Reopening the issue does not start the job again under
-triage, because the cancelled job used its Ready promotion; moving the card back to Backlog does. A
-worktree kept at the same path has to be removed before a fresh candidate can be created there.
+provider and keeps the run's session. The job is cancelled once with a verified
+`external-delivery-readback` receipt. The Office leaves the card alone and claims no review, CI
+or delivery completion. When the job owns the checkout the same transaction schedules a separate
+cleanup. A regular assignment poll checks the holds again, verifies an unpublished clean checkout
+at the recorded head or original base, and applies the retirement branch rule above. Changed
+ownership, local edits, a competing job, a published ref or missing proof stop cleanup.
+The outbox reports pending cleanup. Old cancellations alone grant no removal authority.
+Reopening the issue does not start the job again under triage because the cancelled job used its
+Ready promotion. Moving the card back to Backlog does.
 
 
 | Observation | Next action | Boundary |
@@ -1420,6 +1558,10 @@ the worktree agrees with it (still holding exactly the kept work, or already res
 as `ORIG_HEAD` shows), and otherwise declines before any reset, naming the ref. A restart pass
 whose job, run, stage, accepted head, branch, worktree or grant changed while it awaited a read
 writes nothing. Jira/Azure work is unchanged.
+
+### Recapturing a technical review input
+
+A writer's required checks can reference a directory in its owned evidence folder. On an independent review, the Office can copy the current directory members into individually sealed files and give the reviewer a manifest with their names, digests and capture time. The manifest describes a fresh observation. The independent reviewer still checks provenance and scope. The old writer result and every prior review attempt remain in history. Missing files, inputs outside the writer's evidence folder and changed copies remain gaps.
 
 ### A recovered candidate keeps its findings
 
@@ -1770,7 +1912,9 @@ same exact revision and write-order checks.
 
 The guarded body-only write reads the live revision just before dispatch. GitHub does not condition
 the PATCH on the revision, so the operator coordinates the write and the Office verifies afterward
-that all prior edits remain and exactly one new edit matches the selected body. Extra or ambiguous
+that all prior edits remain and exactly one new edit matches the selected body. That edit must be by the
+dispatch's own writer: for the Office App, its pinned bot by numeric id and either login form, as in the patch
+observation; for the operator, its login. Extra or ambiguous
 edits hold readiness on the original Effect. A lost response is read back on that Effect without
 another PATCH. Fresh Lead readiness must verify the reserved metadata finding, preserve the carried
 advisories and recheck the saved description and card revisions before the ordinary merge gates.
@@ -2300,6 +2444,11 @@ Morgan or Joe:
   service that died then is removed by a sweep at start and every five minutes after, once it is older
   than a minute
   (`server/workers/session-snapshot-cleanup.ts`). Hosts without the clone primitive keep the byte copy.
+- Office collects native sessions, their context and Git checkout identities in a reusable
+  background worker. A refresh makes one round trip from the service, so a busy service loop
+  cannot delay each session read in turn. The 45-second ownership window starts before dispatch.
+  Office applies current worker claims on receipt. A failed scan leaves ownership unverified and
+  the next refresh can start a new worker.
 - The session inventory is complete when every Codex process is explained: by a session transcript it
   holds, by being a running Office worker, or by descending from one of these. Three kinds of process
   that hold no transcript and cannot work in a checkout are explained by what they are: an exec-server
@@ -2325,17 +2474,24 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` whose head is the board-preflight head its job admits;
+  - `reconcile-base-update` for a bound board preflight or the completed writer of a stale base update;
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
   Other work keeps running. The startup wait ends at the first read with complete coverage.
-  Of these requests, only the headed recovery of a declined technical review also waits before
+  A headed recovery of a declined technical review or stale base update also waits before
   claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
   return as inventory or ownership changes. The request's own ownership check still runs at
   execution. A startup wait alone records no stopped work. A hold on the request's key and a
   pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
   A write refused before it took effect is a known outcome and does not stop a completed run.
+  Morgan receives the last read-back summary, open or changed effects with their latest saved disposition
+  and a bounded evidence excerpt, and the scheduler's provisional next observation when one remains.
+  Earlier checks stay in the store. A prior disposition only guides
+  attention. Each timed check still covers every original call and saved receipt with fresh evidence.
+  Reconciliation never replays a write or establishes native completion on its own.
+- Harper can use one knowledge claim to review two [routine completions](knowledge-loop.md#when-harper-runs)
+  together. Each keeps its own evidence and outcome. Blocked work receives a separate review.
 - A failed project refresh or assignment read is retried by Ellis; Morgan is told only after
   three failures in a row. While a GitHub quota hold stands neither is retried or counted (see GitHub
   quota hold). The Azure monitor's reads are read-only, so a lingering helper is not
@@ -2737,6 +2893,18 @@ an answer that cannot have changed.
   A verified merge with no assignee or reporter for the configured recipients waits 30 minutes for that
   issue and PR. A change to the notice settings ends either wait. Waits are in memory
   (`server/conversations/merge-notice-cooldown.ts`) and clear on restart.
+- **Slack merge recipients.** For each GitHub or Jira person notice the Office records an administrative
+  `slack-recipient` lookup. Its ephemeral Codex connection can list workspaces, search users and read
+  individual profiles. It starts no model turn. Each attempt refreshes the GitHub account or Jira issue
+  identity through the project connection. An explicit People mapping needs one exact current match.
+  Without a mapping, the provider email must match one current profile. A conflicting provider match,
+  unavailable or incomplete directory, ineligible account or ambiguous identity blocks the notice.
+  Confirm the configured organization and workspace. If the native profile omits the workspace ID,
+  only a previous confirmed DM for that same user and workspace plus a current matching provider email
+  and organization can fill the gap. A first contact with direct workspace evidence needs no history.
+  Before handoff, check current authority, person settings and duplicate destinations for that merge.
+  The existing sender verifies the destination again. A read-only retry needs evidence of a lookup and
+  no saved delivery attempt. Read back uncertain deliveries without sending again.
 - **The one durable no-notice reason.** A verified merge older than the valid start of every enabled
   destination can never be sent. Its job keeps a `noMergeNotice` marker (`server/conversations/no-merge-notice.ts`)
   bound to the repository, issue, PR, merge SHA, merge time and a fingerprint of the direct settings
@@ -2816,7 +2984,9 @@ Every Office GitHub mutation is a write route: one project and one fixed operati
 `comment`, `workflow-dispatch`, `workflow-rerun`, `board-add`, `board-status` and `board-field`. The
 inventory (`write-inventory.ts`) lists every publisher of each route, the mutation it sends, and the
 publishers that do not yet go through the checked claim: the journal-only board writers and the model
-workers that still publish directly until D4. A route is sent as the operator (Joe's stored `gh` login) or
+workers that still publish directly until D4. Two of those workers are gated rather than shared: the draft and
+preparation workers, which can edit a pull request (`rest-update-pull`) wherever the harness does not run their
+stage. A route is sent as the operator (Joe's stored `gh` login) or
 as the Office GitHub App, never by a model's choice.
 
 - **Configuration.** The public `githubApp` block of `office-config.json`
@@ -2839,7 +3009,11 @@ as the Office GitHub App, never by a model's choice.
   target, pre-state digest and intended-change digest; every other write on the route still uses the
   operator, and a retry suffix needs its own grant. A different target or change on the reserved id holds.
   The trial is verified by the adapter's independent read-back; only actor-bearing evidence (the bot on the
-  bound target) qualifies. A lost response is reconciled read-only under the saved App writer.
+  bound target) qualifies. A lost response is reconciled read-only under the saved App writer. A `pr-edit`
+  trial may designate only the trial command's own adapter, `github-pr-edit-trial`
+  (`server/github/identity/trial-grant.ts`): start-up refuses an entry naming a harness PATCH, and the
+  resolver holds the designated id of one that reaches it any other way, so a harness or CI metadata PATCH,
+  including one an earlier build prepared, is never sent or qualified as the App trial.
 - **App comment trial command.** `pnpm office app-trial check|run --project <id> --file <packet.json>`
   (`server/github/identity/app-trial/`) posts Joe's approved public packet to `/api/commands`, under the
   service's origin, fence and body-size checks. The packet names the project, repository and id, App,
@@ -2890,11 +3064,70 @@ as the Office GitHub App, never by a model's choice.
   - **Qualification.** Only this operation qualifies a PR conversation comment, with the saved POST ID and
     the bot by login and id. A harness proof comment on a PR records no evidence.
   - **Issue packets** and their payloads and digests are unchanged.
+- **Pull request description trial.** The same command takes a packet keyed by `edit`, which never parses as a
+  comment packet (`server/github/identity/app-trial/trial-pr-edit.ts`). It qualifies the `pr-edit` route.
+  - **Packet.** The common identity fields, then `edit`: the PR's number, id, node id, head sha and ref and
+    base ref; the one issue it natively closes; the approved current title, body and edit-history
+    fingerprint (`descriptionRevision`); and the new body. The pre-state digest covers the title, body and
+    fingerprint; the change digest covers the PR facts, the issue and the new body. The command body must
+    stay within the 4,096-byte request limit, so both bodies are at most 1,000 characters. A new body
+    holding text the Office redacts when it saves an intent (a credential-like query value, for example) is
+    refused, because the claim sends the saved payload.
+  - **Admission.** As for a comment trial, against the pending `pr-edit` entry, with work `pr`. The PR must
+    also be unowned: no Office job that has not finished and no adoption names it. Use a scratch PR.
+  - **Check.** `check` reads the PR at its approved identity, head and base, the exact pre-state, and every
+    scoped read below as the operator, and answers with that read report. It sends nothing and creates no
+    intent.
+  - **Scoped reads.** As the boundary's credential check, under the App token minted for `rest-update-pull`,
+    the trial runs every read a `pr-edit` adapter makes after promotion
+    (`server/github/identity/app-trial/scoped-reads.ts`): the PR over REST, its closing references by
+    `gh pr view`, the paginated closing references, the delivery closing-link read-back, the description
+    edit history with editor evidence, the linked issue, and the dependency-bot body and link read. Each
+    is read-only and records its own outcome (`ok`, `forbidden`, `not-found`, `differs` or `failed`); the
+    dependency-bot read is `ok` only for the open PR at the approved head, as the relink requires. The
+    report is saved on the intent's receipt at once. Any read that is not `ok` rejects the intent unsent;
+    its saved error and the command's answer list every outcome, and the trial is spent. After the reads,
+    the PR target and the exact pre-state are read again under the App token; that history read must
+    also show the PR open at the approved head and base, and the patch observer's baseline must have
+    matched the approved history.
+  - **Dispatch.** One body-only PATCH through Effects with the patch observer; the title is never sent.
+    The scoped-read report is saved on the claimed intent before the PATCH and kept on the receipt,
+    including one a reconciliation writes. The receipt also holds the PR opener's numeric id from the REST
+    read after the PATCH.
+  - **Qualification.** Only the dispatch's own observation qualifies: a first read the dispatch reserved
+    (never reconciliation), observed with matched content, under the trial adapter, the trial
+    authorization and a trial grant. The recomputed comparison must show exactly one new edit by the pinned
+    bot (by numeric id), recorded with the edit id, that id and the pinned REST login. A first edit of a
+    never-edited description also qualifies, only in its one unambiguous shape
+    (`server/github/identity/app-trial/first-edit.ts`): an unedited baseline, then exactly the original
+    entry, dated at the PR's creation and made by someone other than the App (neither the bot's login nor
+    its numeric id), and the App's own later
+    edit. A baseline with no edits qualifies only in that shape. Delivery's shared comparison and its D5
+    rule are unchanged. A PR the App opened (its opener id is the bot's) or one with no opener id stays
+    unqualified. A lost response is read back under the saved writer, never resent, and never qualifies.
+  - **Requalification** after a rollback is not supported by this command, which sends no `revokes`.
 - **Promotion.** `office-app` applies only when every mutation of the route has a verified, actor-bearing
   trial for the full binding, the trials follow the route's latest revocation (or none, on first
-  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. One
+  promotion), no proof belongs to an earlier activation, and no unchecked publisher shares the route. A
+  `pr-edit` proof also needs the configured numeric bot id it pinned, a saved qualification that recomputes
+  exactly from its dispatch observation, and a receipt showing every scoped read `ok` under its own
+  installation token, so a missing permission stops promotion (`app-trial/pr-edit-proof.ts`). A gated
+  worker of the route must also have drained: promotion is refused while one has a run that has not ended, or
+  while any delivery claim is stopping, because its processes are not yet observed gone. One
   project transaction saves the marker on the first proof id in sorted order and sets the reference;
   ordinary App writes start only after it commits. Reloading the same activation changes nothing.
+- **Worker gate.** The draft and preparation model workers can edit a pull request under the shared login: the
+  draft worker on a job the harness does not deliver (a legacy-recovery job, or any job on a project that is not
+  hands-off), and the preparation worker wherever the harness does not prepare, including its hands-off fallback
+  for a closed pull request, a different base or open dependents. While the project's `pr-edit` route is requested
+  (a `qualify` or `office-app` entry), active, or held, either worker stops before its model starts, with no
+  model worker started and the job blocked for a person (`server/github/identity/worker-gate.ts`). A route
+  admits them only when an ordinary write would select the operator cleanly: never activated with no App entry,
+  or revoked with its committed rollback entry and an unchanged binding. Ordinary harness preparation is not
+  affected. The configuration is read at start-up, so in any run of the service that can promote the route the
+  gate has already refused these workers; the promotion's drain check covers any worker started before it.
+  Deploy a change to the entry only while the service is idle. A worker process whose id was never recorded,
+  because the service stopped between starting it and saving its id, is outside what the store can see.
 - **Rollback.** On active(X), `{ "mode": "operator", "revokes": "X" }` re-reads and matches the reference,
   Effect, marker and binding inside one transaction, saves the rollback digest and project time on X and sets
   revoked(X). Operator writes resume only after that commit, through the stored login with ambient
@@ -3327,6 +3560,21 @@ automatic admission and advancement across a declared boundary count, with the o
 identity intact and no later recurrence or outstanding write for that subject. The original
 digest survives a change of head or episode. When its details are unavailable they remain
 unknown. The projections neither change verdicts nor authorize any work.
+
+### Closing out a verified successor publication
+
+A stopped push publisher can reconcile an original failed release with an exact successor attempt. Office checks the original merge and unrelated workflow outcomes, verifies the successor still contains the merged source after wiki reconciliation, checks the release commit and tag, and verifies the npm archive against signed provenance for the configured workflow. A completed audit of the original diagnostic worker must account for every call. The capture’s own pre-launch refusal remains separate. Only then do the original issue and PR enter the usual closeout. No new release or workflow attempt is dispatched.
+
+### Working through blocked items
+
+When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
+
+
+Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
+
+Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.
+
+Every normal drive follows the original work, including after an IT request finishes. A changed stop or answer returns to the investigator. An active delivery is progressing, a missing record has an unconfirmed outcome, and only the owning record can confirm completion. The project health view shows the investigator's findings and next step.
 
 ### Incident ledger
 

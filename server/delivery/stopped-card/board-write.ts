@@ -3,6 +3,7 @@ import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
 import { setCardStatus, type Execute } from '../board/project-graphql';
 import { activeEffectId, harnessEffect } from '../harness/effect';
+import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
@@ -35,6 +36,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         throw new Error('The stopped card differs from its original board intent');
     const assertCurrent = () => {
         if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
+        if (protectedPlanning(job)) throw new Error('A planning handoff cannot move its stopped card.');
     };
     if (prior?.status === 'verified') return;
     const read = async () => {

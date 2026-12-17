@@ -12,7 +12,7 @@ import type { TicketJob } from '../../../src/shared';
  */
 export function maintenanceCandidate(store: Pick<Store, 'project' | 'state'>, job: Pick<TicketJob, 'key' | 'branch'>): string {
     const issue = /^GH-\d+$/.test(job.key) ? Number(job.key.slice(3)) : 0, branch = job.branch || '';
-    if (!issue || !branch.startsWith(`codex/${issue}-`)) return '';
+    if (!issue || !/^codex\/\d+-[\w.-]+$/.test(branch) || !branch.startsWith(`codex/${issue}-`)) return '';
     const repo = store.project.repo, expected = resolve(dirname(repo), `${basename(repo)}-worktrees`, branch.slice('codex/'.length));
     for (const run of store.state.maintenance?.runs || []) {
         if (run.status !== 'completed') continue;

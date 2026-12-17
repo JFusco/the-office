@@ -17,6 +17,7 @@ export interface RepairSessionInput {
     qualification: RepairQualification; schema: object; prompt: string; current: () => boolean;
     reviewFor?: (writer: RepairRoute) => Extract<RepairTask, { stage: 'review' }>;
 }
+export const sessionLimits = { timeout: 300_000, inactivityTimeout: 120_000 } as const;
 const exclusive = { flag: 'wx', mode: 0o600, flush: true };
 const held = () => Error('Repair session held. Check qualification, current ownership and any reserved attempt before proceeding.');
 
@@ -79,7 +80,7 @@ export async function repairSession(input: RepairSessionInput, execute = command
                 const { provider } = attempt.route, previousSessions = priorSessions(attempt);
                 if (!ready()) throw held();
                 const raw = await runner(provider)(invocation.program, proposalArgs(attempt.route, invocation.args), {
-                    cwd, input: prompt, readOnly: true, timeout: 300_000, inactivityTimeout: 120_000,
+                    cwd, input: prompt, readOnly: true, ...sessionLimits,
                     checkLaunch() { if (!ready()) throw held(); },
                 });
                 if (!ready() || Buffer.byteLength(raw) > 8 * 1024 * 1024) throw held();

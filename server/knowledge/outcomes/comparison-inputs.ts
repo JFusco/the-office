@@ -5,8 +5,7 @@ import { pathWithin, verifyReviewBytes } from '../../delivery/pipeline/technical
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
 import { recordObservedAction, recordObservedActions, type CheckResult } from './observed';
-import { checkUpstreamWindow } from './upstream-window';
-
+import { comparisonEvaluator } from './comparison-reuse';
 import { handoff, range } from '../sharing/methods';
 
 function checkInput(store: Store, writer: WriterHandoff, root: string, item: DeclaredReviewInput, index: number): Buffer | CheckResult {
@@ -43,7 +42,7 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
     catch { return; }
     const inputSha256 = digest([writer.candidate.head, writer.candidate.checkoutSha256, step.result.expectedReviewInputs]);
     const assignment = { subject, eventId, assignmentId, resultSha256: writer.resultSha256 };
-    const source = 'writer-handoff:' + digest(writer);
+    const { source, evaluate } = comparisonEvaluator(store, job, writer, eventId);
     const root = resolve(store.dataRoot, 'sessions', writer.attempt);
     let availability: CheckResult = { result: 'confirmed', reason: 'Every declared comparison matched its independently rehashed handoff file.' };
     const windows: (CheckResult & { inputSha256: string; change: string })[] = [];
@@ -56,11 +55,8 @@ export function observeComparisonInputs(store: Store, subject: LearningSubject, 
         }
         const endpoints = /^https:\/\/(?:github\.com|api\.github\.com\/repos)\/[\w.-]+\/[\w.-]+\/compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})$/.exec(item.locator);
         if (!endpoints) continue;
-        let raw: unknown;
-        try { raw = JSON.parse(checked.toString('utf8')); }
-        catch { /* The retained comparison is unreadable as JSON. */ }
         windows.push({ change: digest([endpoints[1],endpoints[2]]), inputSha256: digest([inputSha256, item.locator, item.expectedSha256]),
-            ...checkUpstreamWindow(endpoints[1], endpoints[2], raw) });
+            ...evaluate(item, endpoints[1], endpoints[2], checked) });
     }
     recordObservedAction(store, handoff, { ...assignment, inputSha256, source, delivery: { head:job.head, change:digest(step.result.expectedReviewInputs.map(i=>i.expectedSha256).sort()) }, ...availability });
     recordObservedActions(store, range, assignment, windows.map(({change,...window}) => ({ ...window, source, delivery:{head:job.head,change} })));

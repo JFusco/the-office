@@ -4,8 +4,23 @@ import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/s
 import type { StoppedCard } from '../../../../src/contracts/stopped-card';
 import type { HarnessRequest } from '../../../../src/shared';
 import { cleanupFakes, fakeGitHub } from '../support/fake-github';
+import { planningFixture } from '../support/planning-fixture';
 
 afterEach(cleanupFakes);
+
+test.each(['owned', 'uncertain'])('an admitted planning refusal with %s ownership creates no card or write request', async status => {
+    const f = planningFixture();
+    f.proposal.findings[0].advisory = false;
+    await f.step();
+    expect(f.job).toMatchObject({ status: 'blocked', stage: 'implement', stop: { planningReroute: { blocking: 1 } } });
+    const { store } = f.delivery, writes = structuredClone(f.state.mutations);
+    f.ownership.ownership.status = status;
+    expect(stoppedCardEligible(store, f.job)).toBe(false);
+    scheduleStoppedCards(store);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(store.state.coordination!.requests ?? []).toHaveLength(0);
+    expect(f.state.mutations).toEqual(writes);
+});
 
 const STOPPED = '2026-12-09T01:50:11.000Z';
 const WITHDRAWN = '2026-12-09T01:51:00.000Z';

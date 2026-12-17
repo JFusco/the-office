@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { completedExecution, offlineNativeEvidence } from '../../workers/worker-completion';
 import { artifact, digest } from '../../store/readback-evidence';
 import { continuationWorkerProof, assertContinuationWorker } from '../recovery/implementation/continuation-evidence';
+import { retiredStageClaim } from '../harness/retired-stage-claim';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { containedFile } from '../../jira-azure/workflow';
 import { currentAssignment } from '../../workers/assignment-context';
@@ -59,6 +60,9 @@ export async function reconcileCIDiagnosis(delivery: GitHubDelivery, job: Ticket
     };
     assertCurrent();
     let audit: z.infer<typeof Audit>, readerId: string, savedReaderFiles: typeof original.files | undefined;
+    const retainedAudit = job.ciPublisherRecovery?.request.auditWorker;
+    const neverLaunched = retainedAudit && diagnosticInput?.captureLaunch === 'not-started' &&
+        diagnosticInput.assignment.disposition === 'gap' && !diagnosticInput.drift;
     if (saved) {
         if (saved.attemptAt !== attemptAt || saved.originalWorkerId !== writer.id || !containedFile(saved.evidencePath, root) || artifact(store, saved.evidencePath).sha256 !== saved.sha256)
             throw new Error('Saved CI diagnosis reconciliation identity changed');
@@ -67,6 +71,15 @@ export async function reconcileCIDiagnosis(delivery: GitHubDelivery, job: Ticket
         if (!isDeepStrictEqual(proof.localLogCaches || [], logCaches)) throw new Error('Original CI diagnosis log-cache evidence changed');
         if (!sameAuditInput(proof.diagnosticInput, diagnosticInput)) throw new Error('Saved CI diagnosis workflow-log input changed');
         audit = Audit.parse(proof.audit); readerId = saved.readerWorkerId; savedReaderFiles = proof.readerFiles;
+    } else if (retainedAudit) {
+        if (!neverLaunched) throw new Error('Successor recovery requires a verified pre-launch capture refusal');
+        const retained = store.state.workLog?.filter(w => w.id === retainedAudit && w.requestId === job.id &&
+            w.stage === 'ci-recovery-original-readback' && w.role === 'pm' && completedExecution(store, w)) ?? [];
+        if (retained.length !== 1) throw new Error('Original independent diagnosis audit is unavailable');
+        const [reader] = retained;
+        retiredStageClaim(store, job, 'ci-recovery', reader.claimId);
+        audit = Audit.parse(continuationWorkerProof(store, job, reader, true, store.project.repo).result);
+        readerId = reader.id;
     } else {
         // The reader starts in the primary checkout; a failed instruction read stops before it is dispatched.
         const instructions = await readCIInstructions(delivery, assertCurrent);
@@ -81,7 +94,7 @@ ${instructions.block}`, Audit,
     }
     const reader = store.state.workLog?.find(w => w.id === readerId);
     if (!reader || reader.role !== 'pm' || reader.stage !== 'ci-recovery-original-readback' || !completedExecution(store, reader) ||
-        !saved && currentAssignment() && reader.claimId !== currentAssignment()!.claim.id) throw new Error('CI diagnosis read-back completion missing');
+        !saved && !retainedAudit && currentAssignment() && reader.claimId !== currentAssignment()!.claim.id) throw new Error('CI diagnosis read-back completion missing');
     const proof = continuationWorkerProof(store, job, reader, true, store.project.repo);
     if (saved && !isDeepStrictEqual(proof.files, savedReaderFiles) || !isDeepStrictEqual(proof.result, audit) || audit.originalWorkerId !== writer.id || audit.nativeSha256 !== native.file.sha256 ||
         !audit.completeNativeExecution || audit.calls.length !== native.calls.length || new Set(audit.calls.map(c => c.id)).size !== native.calls.length ||
@@ -97,7 +110,7 @@ ${instructions.block}`, Audit,
     // The native inventory authenticates the PM's call/result pairs, but carries no first-party
     // operation receipts for those calls. Even a reader's read-only label cannot attribute their
     // local side effects to the separate Office log GET. An empty inventory also grants no shortcut.
-    if (diagnosticInput || audit.outcome !== 'passed' || !audit.noExternalWrites || audit.calls.some(c => !['read-only', 'owned-diagnostic'].includes(c.classification))) {
+    if (diagnosticInput && !neverLaunched || audit.outcome !== 'passed' || !audit.noExternalWrites || audit.calls.some(c => !['read-only', 'owned-diagnostic'].includes(c.classification))) {
         if (saved) throw new Error('Saved CI diagnosis no-external-write proof changed');
         return false; // A bound blocked/external audit leaves the existing READ-BACK ONLY route available.
     }

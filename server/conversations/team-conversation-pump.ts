@@ -21,6 +21,7 @@ import { uncertainEvidenceNotice } from '../leadership/uncertain-evidence-notice
 import { queueItHandoff } from './queue-it-handoff';
 import { finishLegacyItReadback } from './finish-legacy-it-readback';
 import type { Conversations } from './conversations';
+import { consultDeliveryTeam, validateDiscussionHelp } from './discussion-help';
 
 export async function pump(this: Conversations, id?: string) {
     if (!id && this.store.state.messages.some(m => !m.itHandoff && this.queuedITMessage(m)))
@@ -81,28 +82,24 @@ export async function pump(this: Conversations, id?: string) {
             this.store.emit('message-answered', 'Morgan read back the original maintenance run.', 'pm');
             return;
         }
-        if (message.to === 'it' && message.recheck)
-            await this.checkIT?.();
         const reply = await this.engine.agents.followup(message.to, message);
         assertConversationReadback(message, reply);
         if (harperHandoff(this.store, message) && (reply.goalChanges.length || reply.slackRequests.length || reply.notes.length || reply.notifyRoles.length || reply.pickupChange || reply.handoffProject)) throw new Error('Harper follow-up authorizes read-only diagnosis only');
         if (harperHandoff(this.store, message) && message.actionId.startsWith('message:')) assertConversationReadback({ ...message, from: 'it' }, reply);
-        if (message.to === 'it' && (reply.notifyRoles.some(r => r !== 'pm') || reply.goalChanges.length || reply.slackRequests.length || reply.notes.length || reply.pickupChange))
-            throw new Error('IT chat may report operational findings to Morgan, but cannot change delivery, goals, logins or external services');
         message.sessionId = this.store.state.agents.find(a => a.id === message.to)?.sessionId || '';
         const goalReport = message.to === 'pm' ? acceptedGoalReport(this.store, reply.goalReport) : null;
         const evidenceReply = message.to === 'pm' && message.from === 'cto' && message.goalEvidenceRequest?.projectId === this.store.project.id;
         if (evidenceReply && (reply.goalChanges.length || reply.pickupChange || reply.slackRequests.length || reply.notifyRoles.some(role => role !== 'cto') || !goalReport || goalReport.goalIds.length !== message.goalEvidenceRequest!.goalIds.length || goalReport.goalIds.some(id => !message.goalEvidenceRequest!.goalIds.includes(id)))) throw new Error('Goal evidence follow-up requires an owning-project report and cannot change goals, delivery or providers');
-        const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: message.from === 'human' ? [...new Set(reply.notifyRoles)].filter(r => r !== message.to) : [], receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: message.from === 'human' && message.to === 'pm' ? [...new Set(reply.notifyRoles)].filter(r => r !== 'pm') : [], receipts: reply.receipts, recheck: false, error: '', question: reply.question };
         const goalReturn = !!goalReport && (!!message.goalEvidenceRequest || certainReceipts(answer)) && permitsGoalEvidenceReturn(this.store, message);
         if (goalReturn) answer.recipients = ['cto'];
-        const notifyEllis = message.to === 'pm' && answer.recipients.includes('it');
+        const notifyEllis = answer.recipients.includes('it');
         if (notifyEllis) answer.recipients = answer.recipients.filter(role => role !== 'it');
-        if (message.to === 'pm' && !goalReport) answer.recipients = answer.recipients.filter(role => role !== 'cto');
+        if (!goalReport) answer.recipients = answer.recipients.filter(role => role !== 'cto');
+        validateDiscussionHelp(answer.recipients, reply.help);
+        if (reply.help?.length) answer.question = '';
         if (goalReport) answer.goalReport = goalReport;
         this.record(answer);
-        if (message.to === 'cto' && answer.recipients.some(r => r !== 'pm'))
-            throw new Error('CTO Office direction must go through Morgan');
         // A follow-up that ran read-only (Harper's diagnosis hand-off, a CTO or IT request) cannot write, so an unverified or
         // uncertain receipt there is a read that failed or was unsettled, not a write to reconcile. The worker decided this before the run.
         if (!reply.readOnly && reply.receipts.some(r => !r.verified || r.uncertain))
@@ -131,27 +128,19 @@ export async function pump(this: Conversations, id?: string) {
             answer.receipts.push({ id: crypto.randomUUID(), action: 'project-note', target: path, verified: true, uncertain: false, detail: `Saved ${reply.notes.length} project note${reply.notes.length === 1 ? '' : 's'}` });
             this.store.emit('project-notes-updated', 'Morgan updated the project notes.', 'pm', message.ticket);
         }
-        if (['pm', 'cto', 'it'].includes(message.to))
-            for (const role of answer.recipients) {
-                if (this.store.state.paused)
-                    throw new Error('Office paused during the handoff. Read the saved conversation before continuing.');
-                this.store.state.lastHandoff = { at: new Date().toISOString(), from: message.to, to: role, ticket: message.ticket || 'Team message' };
-                if (message.to === 'pm' && role === 'cto') {
-                    this.store.state.leadershipReports ??= [];
-                    this.store.state.leadershipReports.push({ id: crypto.randomUUID(), requestId: message.id, summary: reply.reply, ticket: message.ticket, createdAt: new Date().toISOString() });
-                }
-                this.store.emit('message-handoff', `${ROLE_NAMES[message.to]} passed your message to ${ROLE_NAMES[role]}.`, role, message.ticket);
-                if (role === 'cto') {
-                    if (goalReturn) continue; // Queue only after this original PM request is durably complete.
-                    const id = `pm-report:${message.id}`;
-                    if (!this.store.state.messages.some(m => m.id === id))
-                        this.store.state.messages.push({ ...message, id, requestId: id, to: 'cto', ticket: '', from: 'pm', contextProject: this.store.project.id, goalReport: goalReport!, actionId: '', recheck: false, recipients: [], receipts: [], sessionId: '', error: '', body: `${uncertainEvidenceNotice(answer.receipts)}Goal update for ${this.store.project.name}: ${goalReport!.summary}\nOwning project: ${this.store.project.id}. Goal IDs: ${goalReport!.goalIds.join(', ')}. Use only this project's delivery and PR evidence to assess these goals.\nJoe's request (context): ${message.body}`, status: 'queued', createdAt: new Date().toISOString() });
-                    continue;
-                }
-                const response = await this.engine.agents.followup(role, message, reply.reply);
-                this.saveGoals(response.goalChanges, role, message.id);
-                this.record({ ...answer, id: crypto.randomUUID(), from: role, to: 'pm', body: response.reply, recipients: [], receipts: response.receipts, question: response.question, sessionId: this.store.state.agents.find(a => a.id === role)?.sessionId || '', createdAt: new Date().toISOString() });
+        if (answer.recipients.includes('cto')) {
+            if (this.store.state.paused) throw new Error('Office paused during the handoff. Read the saved conversation before continuing.');
+            this.store.state.lastHandoff = { at: new Date().toISOString(), from: 'pm', to: 'cto', ticket: message.ticket || 'Team message' };
+            this.store.state.leadershipReports ??= [];
+            this.store.state.leadershipReports.push({ id: crypto.randomUUID(), requestId: message.id, summary: reply.reply, ticket: message.ticket, createdAt: new Date().toISOString() });
+            this.store.emit('message-handoff', `${ROLE_NAMES.pm} passed your message to ${ROLE_NAMES.cto}.`, 'cto', message.ticket);
+            if (!goalReturn) {
+                const id = `pm-report:${message.id}`;
+                if (!this.store.state.messages.some(m => m.id === id))
+                    this.store.state.messages.push({ ...message, id, requestId: id, to: 'cto', ticket: '', from: 'pm', contextProject: this.store.project.id, goalReport: goalReport!, actionId: '', recheck: false, recipients: [], receipts: [], sessionId: '', error: '', body: `${uncertainEvidenceNotice(answer.receipts)}Goal update for ${this.store.project.name}: ${goalReport!.summary}\nOwning project: ${this.store.project.id}. Goal IDs: ${goalReport!.goalIds.join(', ')}. Use only this project's delivery and PR evidence to assess these goals.\nJoe's request (context): ${message.body}`, status: 'queued', createdAt: new Date().toISOString() });
             }
+        }
+        if (answer.recipients.some(role => role !== 'cto')) await consultDeliveryTeam(this, message, answer, reply);
         this.store.transaction(() => {
             message.status = 'answered';
             if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
@@ -163,7 +152,7 @@ export async function pump(this: Conversations, id?: string) {
             const followup = queueEllis ? ' and queued an operational follow-up for Ellis' : answer.recipients.length ? ' and informed the team' : '';
             this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${followup}.`, message.to, message.ticket);
         });
-        shouldRecheck = message.recheck && message.to !== 'it';
+        shouldRecheck = message.recheck;
     }
     catch (e) {
         message.status = 'failed';

@@ -69,9 +69,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
     }
     if (card.phase === 'moved') {
-        await commentOnStop(store, execute, job, card, guard);
+        const commented = await commentOnStop(store, execute, job, card, guard);
         guard();
-        card.phase = 'commented';
+        // A protected handoff keeps the verified move and releases the local episode without posting.
+        card.phase = commented ? 'commented' : 'released';
         store.save();
     }
     if (card.phase === 'commented' && (!['blocked', 'interrupted'].includes(job.status) || priorMove(store, job, card, true)?.dispatchedAt)) {

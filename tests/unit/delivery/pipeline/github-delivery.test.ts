@@ -22,6 +22,8 @@ import { projectById } from '../../../../server/office/projects';
 import { coordination } from '../../../../server/scheduling/coordination';
 import { GitHubDelivery, closeoutReceipt } from '../../../../server/delivery/pipeline/github-delivery';
 import type { EffectIntent, StageResult } from '../../../../src/shared';
+import { bindGitHubIdentity } from '../../../../server/github/identity/identity-runtime';
+import { appConfig, APP } from '../../github/identity/support/route-fixture';
 const roots: string[] = [], stores: Store[] = [];
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
 const head = 'a'.repeat(40), url = 'https://github.com/JFusco/brain/issues/999';
@@ -1510,4 +1512,19 @@ test('a stale observed merge never closes out: merge Actions and the merged PR a
     expect(unmerged.calls).toContainEqual('api repos/JFusco/brain/pulls/700');
     expect(unmerged.job.status).not.toBe('completed');
     expect(unmerged.store.ticket('GH-999').stage).not.toBe('complete');
+});
+
+test('a preparation worker stops before its model starts while the project pr-edit route is requested for the App', async () => {
+    const a = setup();
+    Object.assign(a.job, { stage: 'prepare-pr', status: 'queued', pr: a.pr.number, head });
+    a.pr.draft = false;
+    bindGitHubIdentity(a.store, { config: () => appConfig({ 'pr-edit': { mode: 'qualify', effectId: 'office-app-trial:pr-edit', installationId: APP.installationId,
+        repositoryId: APP.repositoryId, adapter: 'github-pr-body', target: a.pr.html_url, beforeDigest: 'a'.repeat(64), expectedDigest: 'b'.repeat(64) } }) });
+    const run = vi.spyOn(a.engine.agents, 'run').mockResolvedValue(a.result());
+
+    await a.delivery.step(a.job);
+
+    expect(run).not.toHaveBeenCalled();
+    expect(a.job).toMatchObject({ stage: 'prepare-pr', status: 'blocked', stop: { kind: 'unclassified' } });
+    expect(a.job.detail).toContain("pr-edit route is requested for the Office App; no model worker was started");
 });

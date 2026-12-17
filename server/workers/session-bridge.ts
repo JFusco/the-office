@@ -1,3 +1,4 @@
+import type { ContextProject } from './session-context-file';
 import { claudeSessions } from './claude-session-inventory';
 export { claudeSessions } from './claude-session-inventory';
 import { validTicket } from '../office/ticket-key';
@@ -80,10 +81,36 @@ async function desktopSessions(execute:typeof command,workers:ReadonlySet<number
  // One query for every open transcript: a query per transcript scans Codex's whole table each time (codex-thread-metadata.ts).
  try{const metadata=codexThreadMetadata(db,codexProcessInventory(raw).rollouts.keys());return accountCodexProcesses(raw,path=>loadedCodexSession(metadata.get(path)),workers,table.parents,codexDaemonProcesses(table.started),[...idleExecServers(table),...computerHistoryWriters(table),...loginStatusQueries(table)]);}finally{db.close();}
 }
+/** No store access here. The service can run the entire scan off its busy event loop. */
+export async function scanSessions(projects:ContextProject[],workers:ReadonlySet<number>,
+  execute:typeof command=command,native=codexSessions,desktop:(execute:typeof command,workers:ReadonlySet<number>)=>Promise<LiveSession[]>=desktopSessions,context=codexSessionContext,claudeContext=claudeSessionContext){
+  // Context enrichment returns a new array, so the process accounting report is carried across it.
+  const enriched=desktop(execute,workers).then(async sessions=>Object.assign(await context(sessions,projects),(({unaccounted,besideRuntime})=>({unaccounted,besideRuntime}))(sessions as LiveSession[]&Partial<Pick<DesktopSessions,'unaccounted'|'besideRuntime'>>)));
+  const results=await Promise.allSettled([native(),execute('claude',['agents','--json'],{timeout:60000,readOnly:true}).then(raw => claudeSessions(raw, 'active')).then(sessions=>claudeContext(sessions,projects)),enriched]);
+  const coverageComplete=completeSessionCoverage(results);
+  const names=['Codex live runtime','Claude live sessions','Codex desktop/CLI session identities'];
+  const sources=results.map((r,i)=>({name:names[i],ok:r.status==='fulfilled',detail:r.status==='fulfilled'?(i===2?'Loaded identities, current-turn ownership and retained conversation evidence are visible across repositories; missing turn activity remains unknown.':'Live inventory connected.'):sessionInventoryFailureDetail(r.reason)}));
+  const gap=coverageComplete?undefined:desktopCoverageGap(results);if(gap)sources[2].detail=gap;
+  if(coverageComplete&&results[0].status==='rejected')sources[0].detail='The runtime socket is absent. Live Codex process identities and explicit current-turn events supply coverage.';
+  const sessions=new Map<string,LiveSession>();
+  // Runtime status beats a descriptor; an idle runtime cannot erase a positively active turn in another client.
+  for(const r of [results[2],results[0],results[1]])if(r.status==='fulfilled')for(const s of r.value){const id=`${s.provider}:${s.id}`,prior=sessions.get(id);sessions.set(id,{...prior,...s,...(prior&&['active','waiting'].includes(prior.status)&&s.status==='idle'?{status:prior.status,source:prior.source,context:prior.context||s.context}:{})});}
+  const directories=[...new Set([...sessions.values()].map(s=>s.cwd).concat(projects.map(s=>s.repo)))];
+  const commons=new Map<string,string>();await Promise.all(directories.map(async cwd=>{try{commons.set(cwd,(await execute('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,timeout:5000})).trim());}catch{/* A non-repository chat has no repository identity. */}}));
+  return {sessions,commons,sources,coverageComplete};
+}
+
+export type InventoryScan = (projects:ContextProject[], workers:ReadonlySet<number>)=>ReturnType<typeof scanSessions>;
 export class SessionBridge {
  current:SessionInventory={observedAt:'',expiresAt:'',sessions:[],sources:[],complete:false};polling?:Promise<SessionInventory>;
  /** When the first read with complete coverage since this bridge was made began; empty until then (server/scheduling/inventory-startup-wait.ts). */
  firstCompleteAt='';
+ private scan:InventoryScan=(projects,workers)=>scanSessions(projects,workers,this.execute,this.native,this.desktop,this.context,this.claudeContext);
+ static forOffice(stores:()=>Store[],scan:InventoryScan){
+  const bridge=new SessionBridge(stores);
+  bridge.scan=scan;
+  return bridge;
+ }
  constructor(private stores:()=>Store[],private execute:typeof command=command,private native=codexSessions,private desktop:(execute:typeof command,workers:ReadonlySet<number>)=>Promise<LiveSession[]>=desktopSessions,private context=codexSessionContext,private claudeContext=claudeSessionContext){}
  async refresh(){
   if(this.polling)return this.polling;
@@ -94,20 +121,10 @@ export class SessionBridge {
   const observed=Date.now();
   const projects=this.stores().map(s=>s.project);
   const workers=new Set(this.stores().flatMap(s=>(s.state.workLog||[]).filter(w=>w.status==='running'&&w.processId).map(w=>w.processId!)));
-  // Context enrichment returns a new array, so the process accounting report is carried across it.
-  const desktop=this.desktop(this.execute,workers).then(async sessions=>Object.assign(await this.context(sessions,projects),(({unaccounted,besideRuntime})=>({unaccounted,besideRuntime}))(sessions as LiveSession[]&Partial<Pick<DesktopSessions,'unaccounted'|'besideRuntime'>>)));
-  const results=await Promise.allSettled([this.native(),this.execute('claude',['agents','--json'],{timeout:60000,readOnly:true}).then(raw => claudeSessions(raw, 'active')).then(sessions=>this.claudeContext(sessions,projects)),desktop]);
-  const coverageComplete=completeSessionCoverage(results);
-  const names=['Codex live runtime','Claude live sessions','Codex desktop/CLI session identities'];
-  const sources=results.map((r,i)=>({name:names[i],ok:r.status==='fulfilled',detail:r.status==='fulfilled'?(i===2?'Loaded identities, current-turn ownership and retained conversation evidence are visible across repositories; missing turn activity remains unknown.':'Live inventory connected.'):sessionInventoryFailureDetail(r.reason)}));
-  const gap=coverageComplete?undefined:desktopCoverageGap(results);if(gap)sources[2].detail=gap;
-  if(coverageComplete&&results[0].status==='rejected')sources[0].detail='The runtime socket is absent. Live Codex process identities and explicit current-turn events supply coverage.';
-  const sessions=new Map<string,LiveSession>();
-  // Runtime status beats a descriptor; an idle runtime cannot erase a positively active turn in another client.
-  for(const r of [results[2],results[0],results[1]])if(r.status==='fulfilled')for(const s of r.value){const id=`${s.provider}:${s.id}`,prior=sessions.get(id);sessions.set(id,{...prior,...s,...(prior&&['active','waiting'].includes(prior.status)&&s.status==='idle'?{status:prior.status,source:prior.source,context:prior.context||s.context}:{})});}
+  const {sessions,commons,sources,coverageComplete}=await this.scan(projects,workers);
+  // Apply current Office claims here, including workers that started during the scan.
   for(const store of this.stores())for(const w of store.state.workLog||[])if(w.status==='running'&&w.role!=='knowledge')/* Harper is read-only and never owns source. */sessions.set(`${w.provider}:${w.sessionId}`,{id:w.sessionId||w.id,provider:'office',cwd:store.project.repo,title:w.task,branch:'',ticket:w.ticket,requestId:w.requestId,status:'active',source:'Office live worker claim'});
-  const stores=this.stores();const directories=[...new Set([...sessions.values()].map(s=>s.cwd).concat(stores.map(s=>s.project.repo)))];
-  const commons=new Map<string,string>();await Promise.all(directories.map(async cwd=>{try{commons.set(cwd,(await this.execute('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,timeout:5000})).trim());}catch{/* A non-repository chat has no repository identity. */}}));
+  const stores=this.stores();
   for(const s of sessions.values()){const common=commons.get(s.cwd);s.project=stores.find(store=>resolve(s.cwd)===resolve(store.project.repo)||!!common&&common===commons.get(store.project.repo))?.project.id;}
   this.current={observedAt:new Date(observed).toISOString(),expiresAt:new Date(observed+45000).toISOString(),complete:coverageComplete,sources,sessions:[...sessions.values()]};
   if(coverageComplete&&!this.firstCompleteAt)this.firstCompleteAt=this.current.observedAt;

@@ -47,6 +47,10 @@ export type CountedCause = BlockedCause | 'awaiting-repair';
 /** Harness-classified reason a stage stopped. Labels the stop only; it grants no retry or authority. */
 export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'uncertain-effect' | 'transient' | 'paused' | 'hold' | 'authority' | 'release-marker' | 'unclassified';
 export interface StopReason {
+    /** An unfinished planning handoff needs ownership checks even without authenticated findings. */
+    planningHold?: true;
+    /** Only harness-observed planning refusal counts. Historical stops lack the findings. */
+    planningReroute?: { advisory: number; blocking: number; unknown: number; prework: boolean };
     implementRefusalStep?: number;
     kind: StopKind;
     at: string;

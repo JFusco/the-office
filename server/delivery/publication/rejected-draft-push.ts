@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { registrationPath } from '../candidate/unregister-worktree';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type EffectIntent, type TicketJob } from '../../../src/shared';
 import { Effects } from '../../store/effects';
@@ -31,7 +32,7 @@ function readRejection(store: Store, job: TicketJob, effect: EffectIntent, remot
     const launch = JSON.parse(intent.bytes.toString('utf8'));
     const spawned = JSON.parse(spawn.bytes.toString('utf8'));
     // A settled cleanup may have already removed the worktree before it removed the ref.
-    const cwd = existsSync(worktree) ? realpathSync(worktree) : resolve(realpathSync(dirname(worktree)), basename(worktree));
+    const cwd = existsSync(worktree) ? realpathSync(worktree) : registrationPath(worktree);
     const dispatch = { ...effect, status: 'dispatching', receipt: null, error: '', elapsedMs: null };
     if (saved.version !== 1 || saved.effectId !== effect.id || saved.disposition !== 'command-failed' ||
         typeof saved.error !== 'string' || !saved.error.trim() || effect.error && saved.error !== effect.error ||

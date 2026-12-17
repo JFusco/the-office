@@ -18,7 +18,11 @@ The draft card receipt writer and validator share the saved board-update fields.
 
 CEC-154's one-time corrected QA plan has retired. The saved proof binds the corrected attempt and leaves the original result incomplete. The delivery queue refuses a restored unused binding at dispatch. [CEC-154 retry history](../journal/2026-12-03-cec-154-qa-retry-retirement.md)
 
+Worker context keeps human decisions and open evidence when settled conversation falls outside the recent window. A recorded investigation request does not prove the tool finished. Recovery reads the saved outcome within the same case and release. [Worker context](../journal/2026-12-15-worker-context.md)
+
 ## Evidence
 
 - [Session awareness](../../docs/session-awareness.md) and [worker lifecycle diagnostics](../../docs/worker-lifecycle-diagnostics.md)
 - [Session ownership](https://github.com/JFusco/the-office/pull/21), [point-in-time capture](https://github.com/JFusco/the-office/pull/185), and [incremental capture](https://github.com/JFusco/the-office/pull/196)
+
+A grouped investigation records each completed read and carries the missing results forward. A tool receipt proves only its own outcome. A discussion acknowledgment carries no proof of resolution. [Delegation and budgets](../journal/2026-12-15-delegation-budgets.md)

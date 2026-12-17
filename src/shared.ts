@@ -317,6 +317,7 @@ export interface TicketJob {
         summary: string;
     };
     ciFollowupKey?: string;
+    ciPublisherRecovery?: import('./contracts/publisher-recovery').PublisherRecovery;
     ciRecoveryAttemptAt?: string;
     ciDiagnosticInput?: import('./contracts/workflow-log-input').WorkflowLogInput;
     ciDiagnosticAssignment?: import('./contracts/workflow-log-input').WorkflowLogAssignment;
@@ -338,6 +339,7 @@ export interface TicketJob {
     };
     boardUpdates?: BoardUpdate[];
     baseBoardPreflight?: import('./contracts/base-board-preflight').BaseBoardPreflight;
+    baseRefreshResume?: { localHead: string; publishedHead: string; requestId: string };
     /**
      * A model returned a genuine human decision, or the harness parked a pull request edit it may not make; the
      * card sits in Block until Joe moves it back to Ready. A harness-worded park also keeps the resume instruction
@@ -395,7 +397,7 @@ export interface TicketJob {
     existingPR?: boolean;
     /** Removal of the Office-created worktree and branches after closeout or Backlog retirement. */
     /** `created`: the removal covered a candidate a maintenance run created (`server/delivery/candidate/maintenance-candidate.ts`). */
-    candidateCleanup?: { status: 'pending' | 'done' | 'skipped'; detail: string; at: string; created?: boolean };
+    candidateCleanup?: { status: 'pending' | 'done' | 'skipped'; detail: string; at: string; created?: boolean; keptLocal?: boolean; keptRemote?: boolean; retired?: boolean };
     dependsOnPR?: number;
     updatedAt?: string;
     automaticStatus?: string;
@@ -420,6 +422,10 @@ export interface TicketJob {
     steps: {
         workerId?: string;
         nativeResultSha256?: string;
+        /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
+        planningSha256?: string;
+        /** Original stop retained when Overlord admits one independent assessment. */
+        rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
         implementRefusal?: {
             claim: string; workers: string[]; resultSha256: string; inputSha256: string;
@@ -1424,6 +1430,8 @@ export interface ITState {
     services: ServiceHealth[];
 }
 export interface HealthReport {
+    investigations?: { id: string; subject: string; first: string; at: string; stage: string; state: string;
+        owner: string; finding: string; next: string; nextAt: string | null; rows: number }[];
     checkedAt: string;
     context: string;
     services: ServiceHealth[];

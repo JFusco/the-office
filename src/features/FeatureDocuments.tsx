@@ -21,13 +21,15 @@ export function FeatureDocuments({ feature, snapshot, roundPending, disabled, se
     const brief = feature.briefs.at(-1);
     const plan = feature.plans.at(-1);
     const { review } = feature;
+    const privateDraft = feature.progression === 'private-draft';
     const documents = { Brief: brief, Plan: plan, Review: feature.reviewDocuments?.at(-1) };
     return <>
         {views.map(view => {
+            if (privateDraft && view === 'Review') return null;
             const doc = documents[view];
             const approval = doc && feature.approvals.find(item => item.featureRevision === feature.revision &&
                 (view === 'Brief' ? item.briefDigest : item.planDigest) === doc.digest);
-            const state = approval
+            const state = privateDraft && view === 'Plan' ? (doc?.revision === feature.revision ? 'Private draft' : 'Previous private draft') : approval
                 ? 'Accepted · ' + (approval.authority?.kind === 'policy' || approval.approver === 'policy' ? 'Project policy' : 'Joe')
                 : view === 'Plan' && review?.status === 'complete' && review.acceptedDigest === doc?.digest ? 'Reviewed' : 'Draft';
             return <DrawerTopic key={view} title={view}>
@@ -49,18 +51,18 @@ export function FeatureDocuments({ feature, snapshot, roundPending, disabled, se
                             </Suspense>
                         </article>
                     </section> : view !== 'Review' && <p className={mutedCopy}>{view} will appear after the team finishes this phase.</p>}
-                    {view === 'Brief' && brief && feature.status === 'waiting' && feature.phase === 'discovery' && !roundPending &&
+                    {!privateDraft && view === 'Brief' && brief && feature.status === 'waiting' && feature.phase === 'discovery' && !roundPending &&
                         <Button variant="primary" disabled={disabled || feature.paused}
                             onClick={() => void send('create-plan', { briefDigest: brief.digest })}>Confirm brief &amp; create plan</Button>}
                     {feedback}
                 </div>
             </DrawerTopic>;
         })}
-        <DrawerTopic title="Delivery">
+        {!privateDraft && <DrawerTopic title="Delivery">
             <div className="space-y-section-gap text-13 leading-body">
                 <FeatureDelivery feature={feature} snapshot={snapshot} disabled={disabled} send={send}/>
                 {feedback}
             </div>
-        </DrawerTopic>
+        </DrawerTopic>}
     </>;
 }

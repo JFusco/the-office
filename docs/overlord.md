@@ -20,6 +20,7 @@ Each saved row contains `actions` for its open subjects. Use the project and dig
 | Recovery in progress | Follow the existing owner and its receipts. Keep a linked checkpoint visible with the original run. |
 | Uncertain provider action | Read the original target. After two confirmed GitHub hours misses, the Overlord investigates and Joe can approve a specific correction. |
 | Improvement proposal or unexplained stop | Check existing coverage or ask Ellis to investigate. A Harper reference indicates a learning opportunity alongside the operational decision. |
+| Rejected planning request | Verify the exact ticket owner. Wait for any active session. Incomplete findings cannot establish who was at fault. |
 | Current, unowned harness failure | Consider diagnosis after checking all guards for every subject. |
 
 The first positive check covers a request schema that a worker adapter rejected before dispatch. The rejection must match the current stage, provider, schema evidence and incident episode within the worker failure window. Other causes stay with the appropriate owner until the Office can verify their current state. A completed claim cannot establish the result of a provider read.
@@ -53,6 +54,7 @@ provider target, remedy or successful result.
 
 | Case | Evidence required |
 | --- | --- |
+| Rejected implementation plan | Fresh, clear ticket ownership and a matching hands-off stop. A held referral uses complete pre-work finding counts. A restart requires the sealed original advisory-only result and any retained counts must match it. |
 | Failed internal IT report | Same read-only assignment, answered reply and matching receipts without an outstanding write |
 | Native checkpoint | The original linked owner and accepted run with matching independent completion evidence |
 | Pre-worker source comparison failure | One shared read per admitted batch, matching workflow identity, complete saved packet and proof for every covered pair |
@@ -64,6 +66,22 @@ for changed evidence. An interrupted claim spends an attempt. The original exter
 is never repeated. A final verified disposition supplies one material learning opportunity
 to Harper. A case marked held records the missing decision or evidence. Inspect its reason
 before acting. An unsupported stop retains its existing owner and controls.
+
+For a rejected plan, inspect the subject action in `status`. The Overlord rechecks the
+ticket on each observation. A competing intake review, IT investigation, shared branch
+or checkout prevents the handoff. A recorded worker mistake can still go to Harper.
+If the original stop lacks counts, the service can inspect the sealed result while
+the candidate remains intact. A missing result or unresolved blocker keeps the hold.
+Only an advisory-only rejection with a verified original assignment, current open
+issue, clear ownership and untouched candidate can return to independent Lead review.
+Every open pull request must be linked to other work before an automatic return.
+Known competition is checked again after 30 minutes. It spends no handoff and
+transient read failures retain their separate bounded budget.
+The recovery receipt records one local handoff per job. It grants no writer approval,
+board change or lesson credit. See [reviewed planning](office-process.md#reviewed-planning-requests-during-github-implementation).
+Another session's work can settle through the Office's existing
+[completed issue check](office-process.md#an-issue-closed-as-completed-retires-its-job)
+after ownership clears. No planning diagnosis writes to GitHub or grants a retry.
 
 Use `pause` to suspend wake admissions. Restore the previous passive plist or remove the
 private key to disable active recovery. Retain the journal, failed records and comparison
@@ -196,3 +214,19 @@ proposal, and Joe reviews the original attempts and board history by hand.
 Disabling active recovery stops new admissions. Existing provider
 writes still need read-back. There is no authority here to run a ticket, change
 an estimate, write a Jira worklog, send a message or update any other field.
+
+## Investigating unfamiliar stops
+
+Set `investigate` to `true` in the private repair policy to enable working sessions. Older policies leave them off. Keep the existing worker qualification and mode. Both the pinned drive and the running service must include this capability. A successful drive reports `investigation` as started, idle, busy, disabled or held. Check the selected project's **Service health** → **Blocked work investigations** for the original item, latest finding, owner and next review. A queued check or a model's conclusion is never proof of delivery.
+
+The authenticated drive wakes the service without specifying a project, target or command. The service consults blocked scheduler rows and open incident subjects, even when no existing automatic recovery applies. A project pause, drain, deployment fence, disabled repair resumes or Overlord pause stops admission. The worker may research when ownership is unclear. A team referral needs clear ownership and Harper's ordinary admission checks.
+
+A qualified model can request scoped repository reads or execute scripts against tracked source archives in a private macOS sandbox. The sandbox has no network or service environment. The investigator can prepare edits and regression tests there. Those edits require the project's ordinary delivery and review process. Neither mode adds publication authority to this session.
+
+Within a wake, the investigator sees the remaining turns and reads, the per-turn
+time limits and the stop rule. It can ask for independent sources together,
+for example `history,changes`. Completion is recorded per read. An interruption
+reports saved results and leaves any missing outcomes for reconciliation. The
+next wake retains the existing backoff and checks ownership again.
+
+The private project journal records claims, evidence changes and next steps. A team brief that cannot be delivered stays pending. The drive retries admission while the evidence is current. When new evidence arrives, the investigator reassesses the unsent brief. Only a bound, eligible Harper follow-up can reach Morgan. Other findings remain with Overlord in Service health. The private Overlord investigations directory holds per-episode scratch work, tool outputs and worker receipts. Keep these files private. Each wake admits at most one investigation, with up to six model turns. An unfinished experiment can continue later. The drive rechecks unchanged waits without paying for another turn until new evidence or a requested deadline. A stopped worker leaves its evidence and a timed recheck. To roll back, remove the opt-in, let the running operation drain and retain the journal and pending Effects.

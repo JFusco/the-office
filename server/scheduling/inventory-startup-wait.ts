@@ -1,6 +1,7 @@
 import { priorMove } from '../delivery/stopped-card/board-write';
 import { historicalRepairRefusal } from '../delivery/pipeline/technical-review/assignment';
 import { readReviewAttempt } from '../delivery/pipeline/technical-review/receipt-store';
+import { savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -48,21 +49,28 @@ function stoppedReviewRepair(store: Store, request: Pick<HarnessRequest, 'action
     }
 }
 
+function stoppedBaseRefresh(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head'>): boolean {
+    if (request.action !== 'reconcile-base-update' || !request.head) return false;
+    const jobs = store.state.coordination?.jobs?.filter(job => job.key === request.key && job.status !== 'cancelled') ?? [];
+    return jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker.id === request.head;
+}
+
 /**
  * A queued request that reads the shared session inventory waits until that inventory has been complete once since the
- * Office started. A saved review repair also needs clear current ownership before claim, including when the bridge
+ * Office started. A saved review repair or completed stale base update also needs clear ownership before claim, including when the bridge
  * is unavailable.
  */
 export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'> &
     Partial<Pick<HarnessRequest, 'id'>>, bridge?: Pick<SessionBridge, 'firstCompleteAt'> & Partial<Pick<SessionBridge, 'forProject'>>): WorkEligibility | null {
     if (request.status !== 'queued') return null;
-    const reviewRepair = stoppedReviewRepair(store, request);
-    if (reviewRepair ? !bridge?.firstCompleteAt : bridge?.firstCompleteAt === '' && readsInventory(store, request))
+    const reviewRepair = stoppedReviewRepair(store, request), baseRefresh = stoppedBaseRefresh(store, request);
+    if (reviewRepair || baseRefresh ? !bridge?.firstCompleteAt : bridge?.firstCompleteAt === '' && readsInventory(store, request))
         return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
-    if (reviewRepair) {
+    if (reviewRepair || baseRefresh) {
         const observed = bridge?.forProject?.(store, request.key, request.id);
         if (!observed?.complete || !observed.fresh || observed.ownership.status !== 'clear')
-            return { state: 'waiting', reason: 'Waiting for clear candidate ownership before reconciling the saved review',
+            return { state: 'waiting', reason: baseRefresh ? 'Waiting for clear ownership before continuing the saved base update' :
+                'Waiting for clear candidate ownership before reconciling the saved review',
                 owner: 'Office', nextCheckAt: null };
     }
     return null;

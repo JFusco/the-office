@@ -24,6 +24,30 @@ The service reads this file only at start. Turning a project on or off takes eff
 
 Deploy a reviewed, green immutable release only after the current service reports `busy: false`. Read back the loaded revision and activation summary after restart. Configuration examples alone are not evidence of runtime activation.
 
+## Private drafts
+
+A project can explicitly set `featurePlanning[project].progression` to
+`"private-draft"`. Set `assessment.enabled` to `true` to assess assigned tickets.
+The default stays manual. This option permits the existing research and plan
+workers to run, so drafting can use model time.
+
+The saved and current policies must match. A hold, missing source evidence or
+open product decision stops the draft from advancing. The Office checks the
+inputs again before accepting the result. In **Features → Plan**, read the local
+draft. To revise it, return to **Conversation** and save the decision.
+
+An interrupted private reader can run up to three times, with 30 seconds before
+the second execution and two minutes before the third. Further recovery needs
+an explicit decision. An enrolled draft can also ask you to retry a failed
+evidence capture. Planning stays on hold while that evidence is unavailable.
+Matching complete recaptures keep the original PM handoff and a still-current
+brief confirmation.
+
+A private plan has no executable ticket manifest. It stops before independent
+paid review, ticket creation, delivery and release. Changing the project setting
+cannot promote a saved private draft. The existing manual and automatic
+approval paths still apply to work enrolled under those policies.
+
 ## Intake and evidence
 
 Capture reads descriptions, comments, direct children and attachment references through the configured GitHub or Jira adapters. Original Jira description structure is retained. Evidence files live privately under `assessments/<project>/<ticket>/`; byte hashes identify retained artifacts and a separate semantic digest identifies requirement changes. Capture has bounded commands, pagination, attachment bodies, bytes and extraction. Missing access, truncation and unread images remain explicit coverage gaps. A downloaded screenshot is not automatically a visual interpretation.

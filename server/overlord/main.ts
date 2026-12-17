@@ -16,6 +16,8 @@ try {
             if (!isAbsolute(gh) || normalize(gh) !== gh || !Number.isInteger(+port) || +port < 1 || +port > 65535 ||
                 paths.some(path => !isAbsolute(path) || path.includes(':'))) throw Error('Invalid tool search path');
             process.env.PATH = [...new Set(paths)].join(':');
+            const { notify } = await import('./investigation/notify');
+            Object.assign(result, { investigation: await notify(data, +port, result).catch(() => 'held') });
             const { followWake } = await import('./follow-wake');
             Object.assign(result, { follow: await followWake(data, +port, result) });
         } else if (verb === 'status' && typeof result === 'object') {

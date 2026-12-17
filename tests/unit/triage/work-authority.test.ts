@@ -1,3 +1,5 @@
+import * as slackDirectory from '../../../server/conversations/slack/directory-connection';
+import { connected } from '../conversations/slack/directory-fixture';
 import { afterEach, expect, test, vi } from 'vitest';
 import { githubTriageFixture } from '../../fixtures/github-assignment-poll';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -22,6 +24,7 @@ import { saveGoal } from '../../../server/leadership/goals';
 import type { AssignmentReview, MaintenanceRun, MergeNotice } from '../../../src/shared';
 
 afterEach(cleanupFakes);
+afterEach(() => { vi.restoreAllMocks(); });
 
 test.each([undefined, false, true])('runtime-only triage keeps legacy pickup %s dormant and sends independent completion notices', async legacy => {
     const { office } = githubTriageFixture(), { store, engine } = office;
@@ -115,7 +118,7 @@ test('a runtime-only Jira pilot owns its stage, parked resume and its exact Azur
         expect(scheduledAuthority(office.state, 'delivery', resume.id, store.state)).toBe(true);
         ticket.prId = 21;
         const active = noticeState(store);
-        active.policy = { ...active.policy, enabled: true, enabledAt: '2000-01-01T00:00:00Z', recipients: 'assignee' };
+        active.policy = { ...active.policy, workspace: 'Fixture', mappings: eligible.assignee.accountId + ' = Person Fixture', enabled: true, enabledAt: '2000-01-01T00:00:00Z', recipients: 'assignee' };
         const merged = (id: number) => ({ id, title: 'Fixture merge', draft: false, status: 'completed',
             source: 'fixture', target: 'main', commit: 'a'.repeat(40), mergeCommit: 'b'.repeat(40),
             url: `https://example.invalid/repos/fixture/pullrequest/${id}`, closedAt: '2026-10-31T00:00:00Z', policies: [] });
@@ -127,13 +130,14 @@ test('a runtime-only Jira pilot owns its stage, parked resume and its exact Azur
         const ts = (Date.now() / 1000).toFixed(6), sends: string[] = [];
         const receipt = { channelId: 'DFIXTURE', messageTs: ts,
             permalink: `https://fixture.slack.com/archives/DFIXTURE/p${ts.replace('.', '')}`, detail: 'Fixture merge' };
-        engine.agents.run = async () => ({ found: true, evidence: ['fixture'], targetId: 'UFIXTURE', targetName: 'Owner', workspaceId: 'TFIXTURE' }) as never;
+        const reads = vi.spyOn(slackDirectory, 'withSlackDirectory').mockImplementation(connected);
         engine.agents.sendSlack = async delivery => { sends.push(delivery.requestId); return receipt; };
         engine.agents.verifySlack = async delivery => ({ ...receipt, preview: '', found: true,
-            targetId: 'UFIXTURE', workspaceId: 'TFIXTURE', text: delivery.text });
+            targetId: 'U123', workspaceId: 'T123', text: delivery.text });
         await office.pump({ kind: 'notice', id: notice.id });
         await office.poll();
         await office.pump({ kind: 'notice', id: notice.id });
+        expect(reads).toHaveBeenCalledTimes(1);
         expect(sends).toEqual([notice.id]);
         expect(notice.status).toBe('sent');
     } finally {

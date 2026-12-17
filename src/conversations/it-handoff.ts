@@ -42,28 +42,38 @@ export function itHandoffSource(state: ConversationState, child: TeamMessage) {
     if (original.status === 'answered' && !original.error || legacyItAnswer(state, original) === answer) return { original, answer };
 }
 
-export function itHandoffStanding(state: ConversationState, answer: TeamMessage): { status: TeamMessage['status'] | 'requested'; error?: string } | undefined {
+export type ItDisposition = 'acknowledged' | 'unverified' | 'answered';
+
+/** Worker completion alone says nothing about the operational question. */
+export function itDisposition(reply: TeamMessage, target: string): ItDisposition {
+    if (!reply.receipts.length) return 'acknowledged';
+    return reply.status === 'answered' && !reply.error && !!reply.body.trim() && !reply.question?.trim() && certainReceipts(reply) &&
+        reply.receipts.some(receipt => receipt.action === 'conversation-readback' && receipt.target === target && !!receipt.detail.trim())
+        ? 'answered' : 'unverified';
+}
+
+export function itHandoffStanding(state: ConversationState, answer: TeamMessage): { status: TeamMessage['status'] | ItDisposition | 'requested'; error?: string } | undefined {
     if (answer.from !== 'pm' || answer.to !== 'pm' || !answer.recipients.includes('it')) return;
     const children = state.messages.filter(message => message.id === itHandoffId(answer.requestId));
-    if (children.length === 1 && itHandoffSource(state, children[0])?.answer.id === answer.id)
-        return { status: children[0].status, ...(children[0].error ? { error: children[0].error } : {}) };
-    const delivered = state.messages.some(message => message.requestId === answer.requestId && message.from === 'it' &&
-        message.to === 'pm' && message.status === 'answered');
-    return { status: delivered ? 'answered' : 'requested' };
+    const child = children[0], source = children.length === 1 && itHandoffSource(state, child);
+    if (!source || source.answer.id !== answer.id) return { status: children.length ? 'unverified' : 'requested' };
+    if (child.status !== 'answered') return { status: child.status, ...(child.error ? { error: child.error } : {}) };
+    const reply = itHandoffResponse(state, child, source.original);
+    return { status: reply ? itDisposition(reply, source.original.id) : 'unverified' };
+}
+
+/** Read the reply only after the caller has resolved the bound handoff source. */
+export function itHandoffResponse(state: ConversationState, child: TeamMessage, original: TeamMessage) {
+    if (child.status !== 'answered' || child.error || !child.itHandoff) return;
+    const answers = state.messages.filter(message => isItHandoffReply(child, message));
+    const reply = answers[0], binding = child.itHandoff, received = reply?.itHandoff;
+    if (answers.length === 1 && received?.projectId === binding.projectId && received.originalId === binding.originalId &&
+        received.answerId === binding.answerId && reply.id === itHandoffReplyId(child.id) && isEllisReplyInThread(original.id, reply) &&
+        reply.ticket === original.ticket && reply.actionId === original.actionId) return reply;
 }
 
 /** A certain reply from the bound child settles only the original conversation's historical lane failure. */
 export function itHandoffRecovered(state: ConversationState, original: TeamMessage): boolean {
-    if (!legacyItAnswer(state, original)) return false;
-    const matches = state.messages.filter(message => message.id === itHandoffId(original.id));
-    if (matches.length !== 1) return false;
-    const [child] = matches;
-    if (child.status !== 'answered' || child.error || !itHandoffSource(state, child)) return false;
-    const answers = state.messages.filter(message => isItHandoffReply(child, message));
-    const binding = child.itHandoff!, received = answers[0]?.itHandoff;
-    if (received?.projectId !== binding.projectId || received.originalId !== binding.originalId || received.answerId !== binding.answerId) return false;
-    return answers.length === 1 && answers[0].id === itHandoffReplyId(child.id) && answers[0].requestId === original.id && answers[0].from === 'it' && answers[0].to === 'pm' &&
-        answers[0].ticket === original.ticket && answers[0].actionId === original.actionId && answers[0].status === 'answered' &&
-        !answers[0].error && !!answers[0].body.trim() && certainReceipts(answers[0]) &&
-        answers[0].receipts.some(receipt => receipt.action === 'conversation-readback' && receipt.target === original.id);
+    const answer = legacyItAnswer(state, original);
+    return !!answer && itHandoffStanding(state, answer)?.status === 'answered';
 }
