@@ -34,3 +34,5 @@ Incident evidence is redacted before anything keeps it. Where an edit to it begi
 ## Outside queue supervision
 
 Use the existing independent Overlord drive to examine cross-project stops and outboxes. The original investigation journal ties decisions to local receipts and later owner evidence. Keep the Office responsible for recovery admission and all provider writes. See the [first increment](../journal/2026-12-17-outside-supervision.md).
+
+After conflict updates, the accepted worker and current Lead can identify a new advisory that the earlier review could not see. Overlord can request guarded reassessment of a published metadata stop. The Office owns the actual publication and independent review. At verified closeout, Harper receives the evidence of the correction even when an operator intervened between observations. See [autonomous PR recovery](../journal/2026-12-18-autonomous-pr-recovery.md).
