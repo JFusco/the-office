@@ -1,3 +1,4 @@
+import { coverageInputs } from './filing-eligibility';
 import { assessments } from './assessments';
 import { eligibleMethod, methodSuspensions } from './sharing/eligible';
 import { visibleLesson } from './reviewed-groups';
@@ -22,7 +23,13 @@ export function knowledgeSnapshot(project: string, knowledge: KnowledgeState | u
         heldIds.has(ref.scope + ':' + ref.id);
     const heldReference = (ref: KnowledgeReference) => ref.kind !== 'lesson' || !!ref.lesson && held(ref.lesson);
     const checks = assessments(knowledge, recipient, held);
-    const projectView = (lesson: Lesson) => visibleLesson({...lessonForProject(project, lesson), assessment: checks.forLesson(lesson)});
+    const projectView = (lesson: Lesson) => {
+        const visible = visibleLesson({...lessonForProject(project, lesson), assessment: checks.forLesson(lesson)});
+        const review = visible.repositoryInstruction?.coverage;
+        if (review?.verdict === 'gap' && review.inputs !== coverageInputs(knowledge, lesson, recipient))
+            visible.repositoryInstruction = { ...visible.repositoryInstruction!, coverage: { ...review, verdict: 'unknown', conclusion: 'The guidance changed. Check coverage again.' } };
+        return visible;
+    };
     return {
         ...visible,
         checkSummaries: checks.rows,

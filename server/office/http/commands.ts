@@ -44,6 +44,10 @@ import { cmsSourceCoverageProject } from '../../../src/contracts/cms-source-cove
 
 import { queueCorrectedMetadata } from '../../delivery/publication/corrected-metadata';
 
+import { attemptedFiling } from '../../knowledge/attempted-filing';
+import { approvedGap } from '../../knowledge/filing-eligibility';
+import { recheckLessonCoverage } from '../../knowledge/scheduled-lesson-coverage';
+
 /** POST /api/commands: operator and harness commands for one project. */
 export async function commandRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
     const { offices, serviceHealth, itSpecialist, vite, project, store, engine, conversations, coordinator } = context;
@@ -158,13 +162,26 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 catch (error) { return json({ error: error instanceof Error ? error.message : 'Refresh the suggestion.' }, 409); }
                 return json({ reopened: true });
             case 'decline-lesson-issue': declineLessonIssue(store, lessonId); break;
+            case 'check-lesson-coverage':
             case 'file-lesson-issue': {
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
                 const proposed = store.state.knowledge?.lessons.find(lesson => lesson.id === lessonId);
                 if (!proposed || proposed.status !== 'active' || proposed.repositoryInstruction?.status !== 'proposed')
                     return json({ error: 'Only a proposed AGENTS.md suggestion can be filed' }, 400);
                 if (!Number.isSafeInteger(parsed.lessonRevision) || parsed.lessonRevision < 1 || proposed.revision !== parsed.lessonRevision)
                     return json({ error: 'The suggestion changed. Refresh and review the current revision before filing.' }, 409);
-                return json({ accepted: true, id: enqueueRequest(store, action, '', lessonId, 'operations', undefined, undefined, parsed.lessonRevision).id }, 202);
+                try {
+                    if (action === 'check-lesson-coverage') {
+                        recheckLessonCoverage(store, lessonId, parsed.lessonRevision, parsed.lessonCoverageId);
+                        return json({ accepted: true }, 202);
+                    }
+                    if (parsed.readBackOnly === true) {
+                        if (!attemptedFiling(store, lessonId)) throw Error('No attempted filing to check.');
+                        return json({ accepted: true, id: enqueueRequest(store, action, '', lessonId, 'operations', undefined, undefined, parsed.lessonRevision, undefined, true).id }, 202);
+                    }
+                    const review = approvedGap(store, proposed, parsed.lessonCoverageId);
+                    return json({ accepted: true, id: enqueueRequest(store, action, '', lessonId, 'operations', undefined, undefined, parsed.lessonRevision, review.id).id }, 202);
+                } catch (error) { return json({ error: String(error) }, 409); }
             }
             case 'accept-office-lesson':
             case 'decline-office-lesson':

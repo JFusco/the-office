@@ -1,3 +1,4 @@
+import { scheduledLessonCoverage } from '../knowledge/scheduled-lesson-coverage';
 import { scheduledAuthority } from '../triage/work-authority';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
@@ -140,7 +141,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
     if (lane === 'it') items.push(...scheduledInvestigations(store, (prompt, schema, options) => engine.itAgents.run('it', prompt, schema, options), now));
     if (lane === 'knowledge') {
         const run: import('../knowledge/run-retrospective').KnowledgeRunner = (prompt, schema, opts) => engine.knowledgeAgents.run('knowledge', prompt, schema, opts);
-        return withActiveClaims(store, lane, [...items, ...scheduledRetrospectives(store, run, now,knowledge.context,knowledge.propose), ...scheduledRollup(store, run, now, knowledge)]);
+        return withActiveClaims(store, lane, [...items, ...scheduledRetrospectives(store, run, now,knowledge.context,knowledge.propose), ...scheduledRollup(store, run, now, knowledge), ...scheduledLessonCoverage(store, run, engine.execute)]);
     }
     for (const request of c.requests || [])
         if ((deterministicActions.has(request.action) ? 'operations' : request.lane) === lane)

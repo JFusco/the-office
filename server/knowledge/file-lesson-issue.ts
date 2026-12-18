@@ -11,6 +11,9 @@ import { lessonText } from './lesson-selection';
 import { tryReadyLessonIssue, type Wait } from './lesson-issue-ready';
 import { checkInstructionInventory, instructionConflict, lessonIssueTitle, matchesSavedLessonTitle, validateInstructionInventory, type LessonIssuePayload } from './instruction-coverage';
 import { instructionKey } from './recommendation-match';
+import { attemptedFiling } from './attempted-filing';
+import { approvedGap, invalidateGap } from './filing-eligibility';
+import { coverageHead } from './coverage-source';
 import { digest } from './digest';
 
 export const lessonIssueMarker = (lesson: Pick<Lesson, 'id'>) => `Office lesson ${lesson.id}`;
@@ -25,7 +28,7 @@ export function lessonIssueBody(store: Store, lesson: Lesson): string {
  * Files Joe's approved AGENTS.md suggestion as one GitHub issue: a durable effect with read-back,
  * then moves its card to the pickup lane. An uncertain create is reconciled by searching for the marker; it is never resent.
  */
-export async function fileLessonIssue(store: Store, execute: typeof command, lessonId: string, approvedRevision: number | undefined, wait?: Wait, approval?: { repository?: string }): Promise<string> {
+export async function fileLessonIssue(store: Store, execute: typeof command, lessonId: string, approvedRevision: number | undefined, wait?: Wait, approval?: { repository?: string; coverageId?: string; readBackOnly?: boolean }): Promise<string> {
     const found = store.state.knowledge?.lessons.find(item => item.id === lessonId);
     if (!found) throw new Error('Lesson not found in this project');
     const lesson: Lesson = found;
@@ -34,6 +37,9 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
     const id = writerSuccessor(store, `lesson-issue:${lesson.id}`);
     const prior = store.getEffect<LessonIssuePayload>(id);
     const recovering = !!prior?.dispatchedAt || prior?.status === 'verified';
+    if (approval?.readBackOnly && (!recovering || !attemptedFiling(store, lesson.id) ||
+        approval.repository !== store.project.repository || lesson.revision !== approvedRevision))
+        throw Error('The earlier filing is no longer available for read-back');
     const repository = recovering ? prior!.target : store.project.repository;
     if (store.project.provider !== 'github' || !repository) throw new Error('AGENTS.md issues are filed for GitHub projects only');
     if (!recovering && lesson.employeeProposal && lesson.employeeProposal.repository !== repository)
@@ -59,6 +65,15 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
             current.status !== 'active' || current.employeeProposal && current.employeeProposal.repository !== repository || store.project.provider !== 'github' || store.project.repository !== repository || bodyFor(current) !== body)
             throw new Error('The suggestion changed before filing');
     };
+    const coverageId = approval ? approval.coverageId : lesson.repositoryInstruction.coverage?.id;
+    const invalidate = () => invalidateGap(store, lesson.id, revision, coverageId);
+    async function checkTarget() {
+        if (fresh().head !== await coverageHead(store, execute)) {
+            invalidate();
+            throw Error('Repository changed. Check lesson coverage again.');
+        }
+        fresh();
+    }
     function fresh() {
         guard();
         if (prior && (prior.payload.bodyDigest !== bodyDigest || prior.payload.revision !== revision ||
@@ -66,6 +81,7 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
             throw Error('The earlier prepared suggestion needs review before filing');
         const conflict = instructionConflict(store, lesson);
         if (conflict) throw Error(conflict);
+        return approvedGap(store, store.state.knowledge!.lessons.find(item => item.id === lessonId)!, coverageId);
     }
     const prefix = `https://github.com/${repository}/issues/`;
     const numberOf = (url: string) => url?.startsWith(prefix) && /^[1-9]\d*$/.test(url.slice(prefix.length)) ? Number(url.slice(prefix.length)) : 0;
@@ -103,7 +119,10 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
         if (matches.length > 1) throw new Error('Several issues carry this lesson marker; reconcile them');
         const issue = matches[0];
         if (!issue) {
-            if (!prior?.dispatchedAt) checkInstructionInventory(repository, lesson, issues);
+            if (!prior?.dispatchedAt) {
+                try { checkInstructionInventory(repository, lesson, issues); }
+                catch (error) { invalidate(); throw error; }
+            }
             return null;
         }
         const saved = store.getEffect(id)?.receipt as { url?: string } | null;
@@ -124,13 +143,19 @@ export async function fileLessonIssue(store: Store, execute: typeof command, les
             throw new Error('The earlier lesson issue request is not yet confirmed');
         receipt = store.getEffect(id)!.receipt as { url: string };
     } else {
+        await checkTarget();
+        let refusal: string | undefined;
         receipt = await find() ?? await executeGitHubWrite(store, {
             id, work: { projectId: store.project.id, kind: 'retrospective', id: lesson.id }, attemptId: lesson.id,
             operation: 'github-issue-create', target: repository, authorization: 'joe-approved-lesson-issue',
             payload, expectedState: { status: 'proposed' },
             admit: fresh,
-            preflight: async () => { fresh(); },
-            claim: () => { try { fresh(); } catch (error) { return String(error); } },
+            preflight: async () => {
+                // A refusal at claim records proof of no send and permits a newly reviewed successor.
+                try { await checkTarget(); }
+                catch (error) { refusal = String(error); }
+            },
+            claim: () => { if (refusal) return refusal; try { fresh(); } catch (error) { return String(error); } },
             dispatch: async payload => {
                 const out = await execute('gh', ['issue', 'create', '--repo', repository, '--title', payload.title, ...(legacy ? ['--assignee', HISTORICAL_ASSIGNEE] : []), '--body-file', '-'], { cwd: store.project.repo, timeout: 60000, input: body });
                 return { url: out.trim().split('\n').reverse().find(line => numberOf(line.trim()))?.trim() || '' };

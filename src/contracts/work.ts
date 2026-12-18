@@ -326,6 +326,8 @@ export interface HarnessRequest {
     /** Repository suggestion and destination Joe approved. Historical requests may lack either binding. */
     lessonRevision?: number;
     lessonRepository?: string;
+    lessonCoverageId?: string;
+    lessonReadBackOnly?: boolean;
     timeClassification?: { workIds: string[]; expectedSha256: string; reason: 'recovery-work-is-administrative' };
     timeScope?: { policy: 'model-work-v1'; expectedSha256: string };
     discoveryResume?: { noteId: string; scopeDigest: string; jobDigest: string; workDigest: string };

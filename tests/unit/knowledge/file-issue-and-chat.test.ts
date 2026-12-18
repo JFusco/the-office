@@ -1,3 +1,4 @@
+import { confirmed } from './coverage-fixture';
 import { afterEach, expect, test, vi } from 'vitest';
 import { fileLessonIssue, lessonIssueMarker } from '../../../server/knowledge/file-lesson-issue';
 import { declineLessonIssue, retireLesson } from '../../../server/knowledge/lesson-commands';
@@ -27,6 +28,7 @@ const lesson = (overrides: Partial<Lesson> = {}): Lesson => ({ id: 'L-agents', s
 function fakeGh(options: { failCreate?: boolean; hideFromSearch?: boolean; repository?: string; extraRows?: object[] } = {}) {
     const issues: { url: string; body: string; assignees: { login: string }[] }[] = [], calls: string[][] = [];
     const execute = (async (program: string, args: string[], opts: { input?: string } = {}) => {
+        if (args[1]?.includes('/commits/')) return 'a'.repeat(40);
         calls.push([program, ...args]);
         const repository = options.repository ?? 'JFusco/brain';
         const repoIssues = 'repos/' + repository + '/issues';
@@ -64,11 +66,13 @@ test('only the reviewed revision can pass command admission and queued filing', 
     const url = new URL('http://localhost/api/commands?project=brain');
     const submit = async (lessonRevision?: unknown) => {
         const response = await commandRoute(new Request(url, { method: 'POST',
-            body: JSON.stringify({ action: 'file-lesson-issue', lessonId: source.id, lessonRevision }) }),
+            body: JSON.stringify({ action: 'file-lesson-issue', lessonId: source.id, lessonRevision, lessonCoverageId: 'check' }) }),
             url, { store, project: store.project.id } as Parameters<typeof commandRoute>[2]);
         return response!;
     };
     for (const revision of [undefined, 0, '1', null]) expect((await submit(revision)).status).toBe(409);
+    expect((await submit(source.revision)).status).toBe(409);
+    confirmed(store);
     const first = await submit(1);
     expect(first.status).toBe(202);
     const { id } = await first.json();
@@ -80,6 +84,8 @@ test('only the reviewed revision can pass command admission and queued filing', 
     source.statement = 'Regenerate the current catalog and verify its index';
     expect((await submit(1)).status).toBe(409);
     expect(requests).toHaveLength(1);
+    expect((await submit(source.revision)).status).toBe(409);
+    confirmed(store);
     const approved = await (await submit(2)).json();
     expect(approved.id).not.toBe(id);
     const current = requests.find(item => item.id === approved.id)!;
@@ -90,6 +96,8 @@ test('only the reviewed revision can pass command admission and queued filing', 
     await expect(fileLessonIssue(store, gh.execute, source.id, undefined)).rejects.toThrow(/revision/);
     expect(execute).not.toHaveBeenCalled();
     store.project = { ...store.project, repository: 'example/replacement' };
+    expect((await submit(source.revision)).status).toBe(409);
+    confirmed(store);
     const replacement = await (await submit(2)).json();
     expect(replacement.id).not.toBe(current.id);
     const fresh = requests.find(request => request.id === replacement.id)!;
@@ -103,6 +111,40 @@ test('only the reviewed revision can pass command admission and queued filing', 
     expect(gh.issues).toHaveLength(1);
     expect(gh.issues[0].url).toBe('https://github.com/example/replacement/issues/100');
     expect(gh.issues[0].body).toContain(source.statement);
+});
+
+test.each([
+    ...['file-lesson-issue', 'check-lesson-coverage'].flatMap(action =>
+        ['', '?project=brain&project=brain', '?project=foreign'].map(query => ({
+            action, query, fields: {}, hasGap: true, status: 400, error: /An exact project is required/,
+        }))),
+    ...[123, { id: 'check' }, null, 'wrong'].map(lessonCoverageId => ({
+        action: 'file-lesson-issue', query: '?project=brain', fields: { lessonCoverageId },
+        hasGap: true, status: 409, error: /fresh evidence/,
+    })),
+    { action: 'file-lesson-issue', query: '?project=brain', fields: { readBackOnly: 'true' },
+        hasGap: false, status: 409, error: /fresh evidence/ },
+    ...['wrong', undefined].map(lessonCoverageId => ({
+        action: 'check-lesson-coverage', query: '?project=brain', fields: { lessonCoverageId },
+        hasGap: true, status: 409, error: /unavailable or already being checked/,
+    })),
+])('$action refuses invalid project or coverage submission ($query, $fields)', async ({ action, query, fields, hasGap, status, error }) => {
+    const { store } = setup(), gh = fakeGh(), source = lesson();
+    store.state.knowledge!.lessons = [source];
+    if (hasGap) confirmed(store);
+    const instruction = structuredClone(source.repositoryInstruction);
+    const execute = vi.spyOn(processTools, 'command').mockImplementation(gh.execute);
+    const url = new URL('http://localhost/api/commands' + query);
+    const response = await commandRoute(new Request(url, { method: 'POST', body: JSON.stringify({
+        action, lessonId: source.id, lessonRevision: source.revision, lessonCoverageId: 'check', ...fields,
+    }) }), url, { store, project: store.project.id } as Parameters<typeof commandRoute>[2]);
+    expect(response!.status).toBe(status);
+    expect(await response!.json()).toMatchObject({ error: expect.stringMatching(error) });
+    expect(source.repositoryInstruction).toEqual(instruction);
+    expect(store.state.coordination!.requests ?? []).toHaveLength(0);
+    expect(store.db.prepare('SELECT id FROM effects').all()).toHaveLength(0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(gh.calls).toHaveLength(0);
 });
 
 test('decline keeps the original and each linked private source without authorizing a send', async () => {
@@ -128,6 +170,7 @@ test('an approved AGENTS.md suggestion becomes exactly one GitHub issue with the
     const { store } = setup();
     store.state.knowledge!.lessons.push(lesson());
     const gh = fakeGh();
+    confirmed(store);
     const url = await fileLessonIssue(store, gh.execute, 'L-agents', 1);
     expect(url).toBe('https://github.com/JFusco/brain/issues/100');
     expect(gh.issues[0].body).toContain(lessonIssueMarker({ id: 'L-agents' }));
@@ -141,6 +184,7 @@ test('an approved AGENTS.md suggestion becomes exactly one GitHub issue with the
 test('equivalent concurrent approvals share a single dispatch even with independent lesson markers', async () => {
     const { store } = setup(), github = fakeGh();
     store.state.knowledge!.lessons = [lesson(), lesson({ id: 'second' })];
+    confirmed(store);
     const results = await Promise.allSettled(['L-agents', 'second'].map(id => fileLessonIssue(store, github.execute, id, 1)));
     expect(results.filter(row => row.status === 'fulfilled')).toHaveLength(1);
     expect(github.issues).toHaveLength(1);
@@ -150,6 +194,7 @@ test('a failed response still fences a paraphrase 23 seconds later even if searc
     const { store, advance } = setup(), gh = fakeGh({ failCreate: true, hideFromSearch: true });
     store.state.knowledge!.lessons = [lesson({ statement: 'Preserve both Markdown inputs and rebuild the wiki graph with scripts/docs/generate.cjs' }),
         lesson({ id: 'second', statement: 'Run scripts/docs/generate.cjs to rebuild the wiki graph from merged Markdown' })];
+    confirmed(store);
     await expect(fileLessonIssue(store, gh.execute, 'L-agents', 1)).rejects.toThrow();
     advance(23000);
     await expect(fileLessonIssue(store, gh.execute, 'second', 1)).rejects.toThrow(/read-back/);
@@ -160,6 +205,7 @@ test('a failed response still fences a paraphrase 23 seconds later even if searc
 test('approval cannot follow an edit while provider inventory is in flight', async () => {
     const { store } = setup(), gh = fakeGh(), source = lesson();
     store.state.knowledge!.lessons = [source];
+    confirmed(store);
     const pending = fileLessonIssue(store, gh.execute, source.id, 1);
     source.revision++;
     await expect(pending).rejects.toThrow(/changed/);
@@ -170,8 +216,10 @@ test('an uncertain create is reconciled by searching for the marker and never re
     const { store } = setup();
     store.state.knowledge!.lessons.push(lesson());
     const failing = fakeGh({ failCreate: true });
+    confirmed(store);
     await expect(fileLessonIssue(store, failing.execute, 'L-agents', 1)).rejects.toThrow();
     expect(store.getEffect('lesson-issue:L-agents')?.status).toBe('uncertain');
+    delete store.state.knowledge!.lessons[0].repositoryInstruction!.coverage;
     const url = await fileLessonIssue(store, failing.execute, 'L-agents', undefined);
     expect(url).toBe('https://github.com/JFusco/brain/issues/100');
     expect(failing.calls.filter(call => call[2] === 'create')).toHaveLength(1);
@@ -256,6 +304,7 @@ test('the original wording fences both kinds of create after an edit, while read
     const options = { failCreate: true, hideFromSearch: true }, gh = fakeGh(options);
     const original = lesson({ statement: f.item.change }), duplicate = { ...structuredClone(original), id: 'duplicate' };
     store.state.knowledge!.lessons = [original];
+    confirmed(store);
     await expect(fileLessonIssue(store, gh.execute, original.id, 1)).rejects.toThrow('transport closed');
     Object.assign(original, { statement: 'Document the delivery archive retention policy', revision: 2 });
     store.state.knowledge!.lessons.push(duplicate);
@@ -275,6 +324,7 @@ test('reordered pathless wording cannot file after the first create response is 
     const a = lesson({ statement: 'Before committing regenerate the catalog with pnpm wiki' });
     const b = lesson({ id: 'other', statement: 'Regenerate the catalog with pnpm wiki before committing' });
     store.state.knowledge!.lessons = [a, b];
+    confirmed(store);
     await expect(fileLessonIssue(store, gh.execute, a.id, 1)).rejects.toThrow('transport closed');
     await expect(fileLessonIssue(store, gh.execute, b.id, 1)).rejects.toThrow(/read-back/);
     expect(gh.calls.filter(call => call[2] === 'create')).toHaveLength(1);
@@ -302,6 +352,7 @@ test('a marked issue cannot settle an uncertain lesson create from an incomplete
     const options = { failCreate: true, extraRows: [] as object[] }, gh = fakeGh(options);
     const source = lesson();
     store.state.knowledge!.lessons = [source];
+    confirmed(store);
     await expect(fileLessonIssue(store, gh.execute, source.id, 1)).rejects.toThrow('transport closed');
     options.extraRows = [other];
     await expect(fileLessonIssue(store, gh.execute, source.id, undefined)).rejects.toThrow('Incomplete lesson issue inventory');
@@ -315,6 +366,7 @@ test('retiring a lesson leaves its original read-back and pending board move rec
     const { store } = setup(), options = { failCreate: true, hideFromSearch: true }, gh = fakeGh(options);
     const source = lesson();
     store.state.knowledge!.lessons = [source];
+    confirmed(store);
     await expect(fileLessonIssue(store, gh.execute, source.id, 1)).rejects.toThrow('transport closed');
     retireLesson(store, source.id);
     options.hideFromSearch = false;
@@ -400,6 +452,7 @@ test('only manual Harper filing publishes the accepted proposal, without private
     expect(f.store.state.coordination?.requests ?? []).toHaveLength(0);
     expect(f.store.db.prepare('SELECT id FROM effects').all()).toHaveLength(0);
     expect(gh.calls).toHaveLength(0);
+    confirmed(f.store);
     const file=()=>fileLessonIssue(f.store,gh.execute,lesson.id,lesson.revision);
     const url=await file();
     expect(await file()).toBe(url);
@@ -409,4 +462,48 @@ test('only manual Harper filing publishes the accepted proposal, without private
     expect(gh.issues[0].body).not.toContain('Private meeting example');
     expect(gh.issues[0].body).not.toContain('@private-user');
     expect(gh.issues[0].body).not.toContain('retrospective');
+});
+
+test('the recovery command can only finish a real earlier send, even without a current review', async () => {
+    const { store } = setup(), source = lesson(), gh = fakeGh({ failCreate: true });
+    store.state.knowledge!.lessons = [source];
+    const url = new URL('http://localhost/api/commands?project=brain');
+    const recover = async () => (await commandRoute(new Request(url, { method: 'POST',
+        body: JSON.stringify({ action: 'file-lesson-issue', lessonId: source.id, lessonRevision: 1, readBackOnly: true }) }),
+        url, { store, project: store.project.id } as Parameters<typeof commandRoute>[2]))!;
+    confirmed(store);
+    expect((await recover()).status).toBe(409);
+    await expect(fileLessonIssue(store, gh.execute, source.id, 1, undefined,
+        { repository: store.project.repository, readBackOnly: true })).rejects.toThrow(/read-back/);
+    expect(gh.calls).toHaveLength(0);
+    await expect(fileLessonIssue(store, gh.execute, source.id, 1)).rejects.toThrow('transport closed');
+    delete source.repositoryInstruction!.coverage;
+    const { knowledgeOfficeState } = await import('../../../server/knowledge/office-state-view');
+    const view = knowledgeOfficeState(store.project.id, store.state, 'github:jfusco/brain', store);
+    expect(view.knowledge!.lessons[0].repositoryInstruction?.readBackOnly).toBe(true);
+    expect(source.repositoryInstruction?.readBackOnly).toBeUndefined();
+    expect((await recover()).status).toBe(202);
+    const request = store.state.coordination!.requests!.at(-1)!;
+    expect(request.lessonReadBackOnly).toBe(true);
+    vi.spyOn(processTools, 'command').mockImplementation(gh.execute);
+    const engine = new Engine(store);
+    await executeRequest(store, engine, new Coordinator(store, engine), request);
+    expect(request.status).toBe('completed');
+    expect(gh.calls.filter(call => call[2] === 'create')).toHaveLength(1);
+});
+
+test('a changed preflight head retires this approval unsent and a new review can proceed once', async () => {
+    const { store } = setup(), source = lesson(), gh = fakeGh();
+    store.state.knowledge!.lessons = [source];
+    confirmed(store);
+    let reads = 0;
+    const execute: typeof command = async (name, args, opts) =>
+        args[1]?.includes('/commits/') && ++reads === 2 ? 'b'.repeat(40) : gh.execute(name, args, opts);
+    await expect(fileLessonIssue(store, execute, source.id, 1)).rejects.toThrow(/Repository changed/);
+    expect(store.getEffect('lesson-issue:' + source.id)).toMatchObject({ status: 'rejected', dispatchedAt: '', writerRefusedAt: expect.any(String) });
+    expect(source.repositoryInstruction!.coverage!.verdict).toBe('unknown');
+    expect(gh.issues).toHaveLength(0);
+    confirmed(store);
+    await fileLessonIssue(store, execute, source.id, 1);
+    expect(gh.issues).toHaveLength(1);
 });

@@ -196,7 +196,22 @@ can also be decided at any time in the Lessons panel, and the digest clears once
 There are two kinds:
 
 - an office-wide lesson to accept or decline;
-- a lesson that belongs in its repository, to file as an issue or decline.
+- a project suggestion with Harper's coverage review.
+
+For a GitHub suggestion, Harper checks the current target, relevant guidance and related
+work once per revision within the daily learning budget. A hypothesis alone cannot justify
+filing. The card keeps the existing lesson and evidence and adds a short summary. **File
+issue** appears only when Harper identifies an unmet need tied to a recorded observation
+and a source line the Office verifies at the reviewed commit. Already covered, incomplete
+and historical suggestions stay visible without that action. **Check coverage again**
+requests a fresh read-only review. A stalled check can be retried after 20 minutes.
+Pausing Harper pauses these reviews.
+
+Approval binds the exact check to this project, repository, branch and lesson revision.
+The review expires after 24 hours. Changes in active guidance, evidence, target commit or
+conflicting work prevent a new send. A previously dispatched creation retains its
+original read-back path even if the review expires. **Check earlier filing** looks for
+the original issue and continues an already authorized filing without resending creation.
 
 Filing is Joe's request to deliver it. The issue is created assigned to JFusco and counts as filed
 only once GitHub reads it back assigned to him; an existing issue carrying the lesson's marker but

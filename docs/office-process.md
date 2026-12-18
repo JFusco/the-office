@@ -352,6 +352,13 @@ rejected unsent once its grounds are gone. A PR a person closed, a merged PR and
 left as they are. So is a PR with a bot redo that no replacement head has settled; its closure is
 the redo's own stop below.
 
+Before offering repository filing, Harper reviews the active suggestion against current
+guidance, source, tests and existing work on the knowledge lane. The Lessons panel and
+outbox show what happened, existing coverage and any remaining gap. Only a current,
+evidenced gap allows Joe to request filing. The harness checks the exact review,
+proposal revision, destination and live target again before creating an issue.
+See [lesson coverage](knowledge-loop.md) for retries and historical decisions.
+
 On a hands-off GitHub project the harness also reads the repository's open Dependabot alerts
 (`server/delivery/intake/dependabot/track-alerts.ts`). An alert open for more than a day with
 no open Dependabot pull request naming its package gets one issue, created through Effects and

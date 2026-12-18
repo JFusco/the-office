@@ -8,8 +8,8 @@ export function lessonIssueFeedback(requests: readonly HarnessRequest[], lessonI
   if (request && (request.status === 'blocked' || request.status === 'interrupted') &&
       revision !== undefined && request.lessonRevision !== undefined && request.lessonRevision < revision) return {};
   switch (request?.status) {
-    case 'queued': return { pending: 'Queued to file issue…' };
-    case 'working': return { pending: 'Filing issue…' };
+    case 'queued': return { pending: request.lessonReadBackOnly ? 'Waiting to check filing…' : 'Queued to file issue…' };
+    case 'working': return { pending: request.lessonReadBackOnly ? 'Checking filing…' : 'Filing issue…' };
     case 'completed': return { pending: 'Waiting for the issue link…' };
     case 'blocked':
     case 'interrupted': return { error: request.detail || 'The Office could not file this issue.' };

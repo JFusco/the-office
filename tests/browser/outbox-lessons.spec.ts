@@ -1,6 +1,7 @@
+import { evidenceOfGap } from './fixtures/lesson-coverage';
 import { test, expect, type Page, type APIRequestContext } from './fixture-test';
 
-const lesson = { id: 'outbox-lesson', scope: 'project', kind: 'tooling', tier: 'guidance', revision: 1, status: 'active', statement: 'Use the repository package manager.', when: 'Before preparing a consumer', check: 'The generated version matches the manifest', detail: 'An independent fixture version drifted.', paths: ['package.json'], stages: ['repair'], evidence: [{ kind: 'pr', ref: 'pr:168', url: 'https://github.com/fixture/project/pull/168', detail: 'Original repair evidence' }], sourceRetrospectiveId: 'retro', repositoryInstruction: { status: 'proposed' }, createdAt: '2026-11-12', updatedAt: '2026-11-12' };
+const lesson = { id: 'outbox-lesson', scope: 'project', kind: 'tooling', tier: 'guidance', revision: 1, status: 'active', statement: 'Use the repository package manager.', when: 'Before preparing a consumer', check: 'The generated version matches the manifest', detail: 'An independent fixture version drifted.', paths: ['package.json'], stages: ['repair'], evidence: [{ kind: 'pr', ref: 'pr:168', url: 'https://github.com/fixture/project/pull/168', detail: 'Original repair evidence' }], sourceRetrospectiveId: 'retro', repositoryInstruction: { status: 'proposed', coverage: evidenceOfGap(1, 'pr:168') }, createdAt: '2026-11-12', updatedAt: '2026-11-12' };
 async function seed(request: APIRequestContext) {
     const snapshot = await (await request.get('/api/office?project=brain')).json();
     snapshot.knowledge = { enabled: true, lessons: [structuredClone(lesson)], pending: [], consumed: [], retrospectives: [] };
@@ -31,7 +32,7 @@ test('approval shows its progress in the button across reopening and success onl
     const snapshot = await seed(request);
     let release!: () => void; const holding = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/commands?project=brain', async route => {
-        expect(route.request().postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: lesson.id, lessonRevision: lesson.revision });
+        expect(route.request().postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: lesson.id, lessonRevision: lesson.revision, lessonCoverageId: 'check' });
         await holding;
         snapshot.coordination.requests = [{ id: 'one-request', action: 'file-lesson-issue', head: lesson.id, key: '', status: 'queued', lane: 'operations', detail: 'Waiting for scheduler ownership.', requestedAt: new Date().toISOString() }];
         await request.post('/__fixture/snapshot?project=brain', { data: snapshot });
@@ -89,4 +90,17 @@ test('accepting an office-wide proposal from the outbox shows the shared progres
     await expect(decision).toContainText('Accepted for all projects.'); await expect(decision.getByRole('button')).toHaveCount(0);
     const writes = await (await request.get('/__fixture/writes')).json();
     expect(writes).toHaveLength(1); expect(writes[0]).toMatchObject({ path: '/api/commands?project=brain', body: { action: 'accept-office-lesson', lessonId: proposal.id } });
+});
+
+test('existing guidance keeps the outbox suggestion visible without offering filing', async ({ page, request }) => {
+    const snapshot = await seed(request);
+    const review = snapshot.knowledge.lessons[0].repositoryInstruction.coverage;
+    review.verdict = 'covered';
+    review.conclusion = 'The package manager check now covers both cases.';
+    await request.post('/__fixture/snapshot?project=brain', { data: snapshot });
+    const panel = await open(page);
+    await expect(panel.getByText('Already covered')).toBeVisible();
+    await expect(panel.getByText(review.conclusion)).toBeVisible();
+    await expect(panel.getByRole('button', { name: /file issue/i })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: decline })).toBeVisible();
 });
