@@ -63,9 +63,19 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
     const now = store.clock.now();
     for (const last of entries) {
         if (last.state === 'working' && store.activeClaims().some(c => c.id === last.claim)) continue;
-        const active = current.some(item => item.id === last.id);
-        if (active && last.state !== 'working') continue;
+        const active = current.find(item => item.id === last.id);
+        if (active && last.state !== 'working' && last.state !== 'progressing') continue;
         const { job, verified, follow } = sourceFacts(store, last.work, last);
+        // Another case may get the next model turn. Report this stop during observation.
+        if (active && last.state === 'progressing') {
+            if (job?.status === 'blocked' || job?.status === 'interrupted') {
+                const at = now.toISOString();
+                store.transaction(() => record(store, { ...last, state: 'interrupted', at, nextAt: at,
+                    rows: active.rows, owner: active.owner, deliveryLane: active.deliveryLane,
+                    next: 'Delivery blocked again. Check the new stop and the original outcome.' }));
+            }
+            continue;
+        }
         const state = active ? 'interrupted' : verified ? 'verified' :
             job && ['working','queued','watching'].includes(job.status) ? 'progressing' : 'unconfirmed';
         if (last.state === state) continue;
