@@ -3300,7 +3300,8 @@ reconfigures the service on its own; the deployment controller below sequences t
   control store (`office-control.sqlite`) always fails it. A missing configured path can also be a
   configuration mistake, so the inventory records the path it observed. A retry clears stale
   staging after checking it contains no declared database. The backup is for recovery by a person.
-  No deployment or rollback restores from it.
+  No deployment or rollback restores from it. A [macOS controller can reduce allocated
+  space](backup-retention.md#storage-on-macos) before sealing the inventory. The backup format is unchanged.
 - **Admission snapshot** (`admission-snapshot.ts`). Reads each project's journal cursor on a
   read-only connection; the database file is not written. A project whose store file does not exist
   is recorded absent, with no cursor; that is not a gap. Two snapshots compare as unchanged only

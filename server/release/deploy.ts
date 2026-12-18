@@ -78,7 +78,7 @@ export async function advance(ctx: DeployContext, operation: string): Promise<De
             const directory = resolve(releasePaths(ctx.dataRoot).backups, operation), inventory = resolve(directory, INVENTORY_FILE);
             try {
                 // A backup this operation already completed is kept; it is never taken twice or overwritten.
-                const saved = existsSync(inventory) ? JSON.parse(readFileSync(inventory, 'utf8')) : (await backupStores({ dataRoot: ctx.dataRoot, operation, databases: ctx.databases, archives: ctx.archives, mayBeMissing: ctx.projects.map(project => project.name), now: ctx.now })).inventory;
+                const saved = existsSync(inventory) ? JSON.parse(readFileSync(inventory, 'utf8')) : (await backupStores({ execute: ctx.execute, dataRoot: ctx.dataRoot, operation, databases: ctx.databases, archives: ctx.archives, mayBeMissing: ctx.projects.map(project => project.name), now: ctx.now })).inventory;
                 return { state: 'done', receipt: { directory, databases: saved.databases.length, inventorySha256: fileDigest(inventory) } };
             } catch (error) { return { state: 'failed', reason: `the stores were not backed up: ${String(error).slice(0, 500)}` }; }
         },
