@@ -8,6 +8,7 @@ import { metadataReturnEffectIds } from '../../../../server/delivery/parking/met
 import { resumeParked } from '../../../../server/delivery/parking/resume';
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { conflictMetadataAdvisories } from '../../../../server/delivery/publication/conflict-metadata-advisories';
+import { acceptedConflictUpdate } from '../../../../server/delivery/publication/accepted-conflict-update';
 import { REPOSITORY } from '../support/fake-github';
 import type { Finding, StageResult } from '../../../../src/shared';
 
@@ -16,14 +17,14 @@ const baseline = '2026-11-01T00:00:00Z';
 const note: Finding = { id: 'applicability-inference', status: 'open', advisory: true, summary: 'Retained caveat', expected: '', actual: '', attempts: 0 };
 const wholeSecond = (time: string) => new Date(Math.floor(Date.parse(time) / 1000) * 1000).toISOString();
 
-function setup() {
+function setup(updateFindings: Finding[] = [structuredClone(note)]) {
     const f = metadataParkFixture(), { job, store, result, pr } = f;
     const now = store.clock.now().getTime();
     store.clock = { ...store.clock, now: () => new Date(now) };
     const evidence = { id: 'checks', kind: 'checks' as const, path: '/fixture/checks', summary: 'Current checks', commit: job.head,
         environment: 'Office harness', url: '', observedAt: store.clock.now().toISOString() };
     const passed = { ...result, outcome: 'passed' as const, blocker: '', findings: [], evidence: [] };
-    const update = { ...passed, findings: [structuredClone(note)], evidence: [evidence] };
+    const update = { ...passed, findings: updateFindings, evidence: [evidence] };
     const publication = (head: string): StageResult => ({ ...passed, commit: head, evidence: [{ ...evidence, commit: head }],
         receipts: [{ id: 'draft-pr', action: 'github-pr-publish', target: job.prUrl, verified: true, uncertain: false,
             detail: `PR #${job.pr} head ${head} read back` }] });
@@ -423,4 +424,37 @@ test('the delivery pass keeps an ordinary published park without an exact rechec
     expect(f.job.parked?.published).toBe(true);
     expect(f.writes.moves).toHaveLength(2);
     expect(f.writes.posts).toHaveLength(1);
+});
+
+test('a new advisory from the accepted conflict update reaches body-only assessment', async () => {
+    const f = setup();
+    f.job.steps[0].result.findings = [];
+    await f.park();
+    await f.recheck();
+    expect(f.job.parked).toBeUndefined();
+    expect(f.job.prMetadataRepair?.binding.staleDescription?.head).toBe(earlier);
+    expect(f.job.prMetadataRepair?.binding.findingIds).toEqual(['pr-metadata']);
+    expect(f.job.stage).toBe('prepare-pr');
+});
+
+test('a conflict update cannot relabel an older finding or admit a duplicate Lead note', () => {
+    const f = setup(), steps = f.job.steps;
+    const eligible = () => conflictMetadataAdvisories(f.store, f.job, [note]).has(note.id);
+    steps[0].result.findings = [];
+    expect(eligible()).toBe(true);
+    steps[1].result.findings = [structuredClone(note)];
+    expect(eligible()).toBe(false);
+    steps[1].result.findings = [];
+    steps[0].result.findings = [{ ...note, advisory: false }];
+    expect(eligible()).toBe(false);
+    steps[0].result.findings = [];
+    steps.at(-1)!.result.findings.push(structuredClone(note));
+    expect(eligible()).toBe(false);
+});
+
+test('an accepted conflict update cannot admit a Lead-only note', () => {
+    const f = setup([]);
+    f.job.steps[0].result.findings = [];
+    expect(acceptedConflictUpdate(f.store, f.job, 2, f.job.decisions![0].at)).toBe(true);
+    expect(conflictMetadataAdvisories(f.store, f.job, [note])).toEqual(new Set());
 });

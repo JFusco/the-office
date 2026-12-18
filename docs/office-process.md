@@ -1841,9 +1841,9 @@ original shape.
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
 open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted
-conflict integration can carry an advisory from the earlier independent review. The Office requires
-the same explicit open advisory in that review, the accepted update and the current blocked Lead
-result. The original developer claim and PM decision, exact-head checks and verified publication bind
+conflict integration can carry an advisory from the earlier independent review or introduce a
+new one. A new advisory must have no earlier occurrence under the same ID. In either case the
+accepted update and the current blocked Lead result must each explicitly mark it open and advisory. The original developer claim and PM decision, exact-head checks and verified publication bind
 the update. Protected QA findings, pending repairs and explicit blockers remain protected. The
 harness also proves the live description is its own, written for an earlier head of this pull request
 and unedited since.
