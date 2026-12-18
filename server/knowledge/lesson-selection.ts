@@ -65,7 +65,9 @@ const reference = (lesson: Lesson) => ({ scope: lesson.scope, id: lesson.id, rev
 export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { stage?: string; paths?: string[]; topic?: string }): LessonSelection {
     // The read-only source reviewer gets its own checked method without enabling general assignment lookup.
     const sourceReview = input.stage === 'source-review' && store.project.provider === 'github';
-    const bucket = sourceReview ? 'maintenance' : lessonPurpose(input.stage, store.project.provider), knowledge = store.state.knowledge;
+    // Native nightly work receives only local, maintenance-specific guidance, without enabling lookup.
+    const native = input.stage === 'brain-maintenance' && store.project.provider === 'github';
+    const bucket = sourceReview || native ? 'maintenance' : lessonPurpose(input.stage, store.project.provider), knowledge = store.state.knowledge;
     const result: LessonSelection = { text: '', eligible: [], selected: [], omitted: [] };
     if (!bucket || !knowledge) return result;
     const project = checkedProjectKey(store.project);
@@ -73,6 +75,7 @@ export function selectLessons(store: Pick<Store, 'project' | 'state'>, input: { 
     const rank = lessonRank(input,specific);
     const matching = [...knowledge.lessons, ...(knowledge.officeLessons || [])].filter(lesson => lesson.status === 'active'
         && lesson.tier !== 'hypothesis' && installedLesson(lesson)
+        && (!native || (lesson.scope === 'project' && lesson.stages.includes('maintenance')))
         && (!sourceReview || lesson.checkedStage === input.stage) && appliesAtStage(knowledge, lesson, input.stage, project)
         && (lesson.stages.includes('any') || specific(lesson)))
         .sort(rank.compare);

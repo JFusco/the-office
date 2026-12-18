@@ -2438,6 +2438,12 @@ Morgan or Joe:
   The run's receipts are judged by the rule it was accepted under: every receipt verified, except that a
   completed Brain run may carry a write the worker reported as refused before it took effect. A write
   of unknown outcome always leaves the checkpoint for read-back.
+- Harper and the Brain maintenance worker distinguish publication, native completion,
+  capture decisions and cleanup. A lookup failure leaves missing facts unknown. A later
+  verified closeout cannot fill gaps in the original execution history. Check the original
+  run and publication IDs, merges and completion receipt before proposing any next step.
+  Escalate unfinished published work to the Office without repeating it. The worker
+  receives applicable project maintenance guidance through the existing lesson selection.
 - Brain maintenance keeps client-specific decisions and outcomes in private evidence, including anonymized reports. This overrides the older historical-report instruction in the retained handover. The author publishes only independently useful guidance with its conditions, evidence and limits. The independent reviewer checks the note, metadata, examples and links for engagement details.
 - A blocked Brain nightly checkpoint whose own run did finish is closed by the harness, not by the
   worker's notes: Brain's gate file must show that date published by the run's own session, the
