@@ -1,3 +1,4 @@
+import { CheckoutMismatch } from '../candidate/checkout-mismatch';
 import { writeFileSync } from 'node:fs';
 import { containedFile } from '../../jira-azure/workflow';
 import { command } from '../../workers/process';
@@ -72,7 +73,7 @@ export async function verifyRepairCandidate(project: { repo: string; repository:
     const head = (await execute('git', ['rev-parse', 'HEAD'], options)).trim();
     const branch = (await execute('git', ['branch', '--show-current'], options)).trim();
     const dirty = (await execute('git', ['status', '--porcelain'], options)).trim();
-    if (head !== candidate.head || branch !== candidate.branch || dirty) throw new Error('Repair candidate changed or is dirty; preserve original work for reconciliation');
+    if (head !== candidate.head || branch !== candidate.branch || dirty) throw new CheckoutMismatch(dirty ? 'edits' : branch !== candidate.branch ? 'branch' : 'commit');
 }
 
 /** Read-only reviewers return analysis; the harness owns its durable diagnostic artifact. */
