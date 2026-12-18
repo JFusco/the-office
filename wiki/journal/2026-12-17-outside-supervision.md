@@ -1,6 +1,8 @@
 ---
 topics: [releases-and-incidents]
 plans: [2026-12-17-outside-supervision-for-the-office-c8790ae360.md]
+issue: 'https://github.com/jfusco/the-office/issues/2038'
+issues: ['https://github.com/jfusco/the-office/issues/2038']
 ---
 
 # Outside queue supervision
