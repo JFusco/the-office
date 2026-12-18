@@ -3,24 +3,41 @@ import { entriesSettled, fixtureMode } from './support';
 
 test('private Brain suggestions stay local across filters and allow changing or clearing feedback', async ({ page }) => {
     test.skip(!fixtureMode || process.env.OFFICE_FIXTURE_DIST !== '.qa/harper', 'Requires the isolated Harper build');
-    await page.goto('/');
-    await page.getByLabel('Office project').selectOption('brain');
-    await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
+    const open = async () => {
+        await page.goto('/');
+        await page.getByLabel('Office project').selectOption('brain');
+        await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
+    };
+    await open();
     const list = page.getByRole('region', { name: 'Brain suggestions' });
     const filter = list.getByRole('combobox', { name: 'Project' });
     await expect(list.getByRole('article')).toHaveCount(5);
     await expect(list.getByRole('status')).toContainText('1 already covered · 1 held');
-    await list.locator('summary').first().click();
-    await expect(list.getByText(/Dialog focus · Sample revision a130000/)).toBeVisible();
+    await list.getByText('Evidence and coverage').first().click();
+    await expect(list.getByText(/Validation f130000 · Merge a130000/)).toBeVisible();
     await entriesSettled(page);
     const writes: string[] = [];
-    page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });
+    page.on('request', request => { if (request.method() !== 'GET') writes.push(request.postDataJSON().action); });
     await filter.selectOption('Project Memory');
-    await list.locator('summary').click();
-    await expect(list.getByText(/has not been run/)).toBeVisible();
+    await expect(list.getByRole('article')).toHaveCount(1);
+    await list.getByText('Evidence and coverage').click();
+    await expect(list.getByText(/No independent result/)).toBeVisible();
+    const evidence = list.locator('article dl');
+    const stacked = () => evidence.evaluateAll(panels => panels[1].getBoundingClientRect().top >= panels[0].getBoundingClientRect().bottom);
+    expect(await stacked()).toBe(false);
     const useful = list.getByRole('button', { name: 'Useful' });
     const skip = list.getByRole('button', { name: 'Skip' });
+    const toggle = list.getByRole('checkbox');
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
     await useful.click();
+    await expect(useful).toHaveAttribute('aria-pressed', 'true');
+    await open();
+    await filter.selectOption('Project Memory');
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
     await filter.selectOption('Brain');
     await expect(useful).toHaveAttribute('aria-pressed', 'false');
     await expect(list.getByText(/Held until/)).toBeVisible();
@@ -30,6 +47,9 @@ test('private Brain suggestions stay local across filters and allow changing or 
     await page.setViewportSize({ width: 390, height: 844 });
     await filter.selectOption('Project Memory');
     await expect(useful).toHaveAttribute('aria-pressed', 'true');
+    await list.getByText('Evidence and coverage').click();
+    await expect(list.getByText('Brain coverage')).toBeVisible();
+    expect(await stacked()).toBe(true);
     await skip.click();
     await expect(list.getByRole('status')).toContainText('0 useful · 1 skipped');
     await skip.click();
@@ -37,5 +57,7 @@ test('private Brain suggestions stay local across filters and allow changing or 
     await filter.selectOption('All projects');
     await entriesSettled(page);
     expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    expect(writes).toEqual([]);
+    expect(writes).toEqual([
+        'configure-brain-suggestions', 'rate-brain-suggestion', 'configure-brain-suggestions', 'rate-brain-suggestion', 'rate-brain-suggestion',
+    ]);
 });

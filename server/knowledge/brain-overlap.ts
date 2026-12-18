@@ -21,7 +21,7 @@ export async function brainOverlap(context: KnowledgeContext, project: string, q
     if (!query.trim()) return;
     const found = await retrieve(context, project, query, { technicalOnly: true });
     if (found.technicalStatus !== 'available' || !found.snapshot) return;
-    if (context.preview) {
+    if (context.preview?.store.enabled()) {
         if (found.partial || found.truncated || found.technical.some(hit => hit.limitations.length)) return;
         if (!found.technical.length) return { snapshot: found.snapshot, notes: [] };
     }
