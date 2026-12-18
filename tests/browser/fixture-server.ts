@@ -38,8 +38,15 @@ const triageUsers = (provider?: string) => provider === 'azure'
   ? [{value:'fixture-joe',label:'Fixture Joe'},{value:'fixture-coworker',label:'Fixture Coworker'}]
   : [{value:'FixtureUser',label:'Fixture User'},{value:'OtherUser',label:'Other User'}];
 
+let suggestions: Promise<unknown> | undefined;
 createServer(async(req,res)=>{
   const url=new URL(req.url||'/',`http://127.0.0.1:${port}`),project=url.searchParams.get('project')||'cec';
+  if(dist===resolve('.qa/harper') && url.pathname==='/__fixture/harper' && req.method==='GET'){
+    try {
+      suggestions ??= import('./fixtures/harper/retrospectives').then(module => module.previewRows());
+      return json(res, await suggestions);
+    } catch { suggestions = undefined; return json(res, { error: 'Sample reviews unavailable' }, 500); }
+  }
   if(url.pathname==='/__fixture/reset'){state=createFixtureState();brain.close();brain=brainFixture();writes.length=0;return json(res,{reset:true});}
   if(url.pathname==='/__fixture/snapshot'&&req.method==='POST'){const patch=await body(req) as any;Object.assign(state.snapshots[project],patch);if(url.searchParams.get('push')!=='0')for(const selected of streams.keys())push(selected);return json(res,{ok:true});}
   if(url.pathname==='/__fixture/employee'){brain.decisions();return json(res,{ok:true});}

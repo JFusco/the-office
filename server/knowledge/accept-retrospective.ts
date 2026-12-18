@@ -24,7 +24,7 @@ type Shared = Accepted['lessons'][number] & { evidence: LessonEvidence[] };
  * Lenient, idempotent acceptance in one transaction. Duplicates and unsupported proposals are skipped,
  * never fatal: the retrospective completes and its trigger is consumed even with zero new lessons.
  */
-export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospective, 'id' | 'jobId' | 'key' | 'trigger'> & Partial<Pick<PendingRetrospective, 'subject' | 'createdAt' | 'source' | 'eventIds' | 'review'>>, packet: Pick<RetrospectivePacket, 'catalog' | 'elsewhere'>, result: Accepted, attemptId: string, share?: (lessons: Shared[]) => void): string[] {
+export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospective, 'id' | 'jobId' | 'key' | 'trigger'> & Partial<Pick<PendingRetrospective, 'subject' | 'createdAt' | 'source' | 'eventIds' | 'review'>>, packet: Pick<RetrospectivePacket, 'catalog' | 'elsewhere'>, result: Accepted, attemptId: string, share?: (lessons: Shared[]) => void, savePreview?: () => void): string[] {
     const catalog = Object.fromEntries(Object.entries(packet.catalog).map(([id, proof]) => [id, { ...proof }]));
     const elsewhere = new Set((packet.elsewhere || []).map(lesson => lesson.id));
     return store.transaction(() => {
@@ -75,6 +75,7 @@ export function acceptRetrospective(store: Store, pending: Pick<PendingRetrospec
         if (shared.length) share?.(shared);
         knowledge.retrospectives.push({ ...accepted, source: pending.source, id: pending.id, jobId: pending.jobId, key: pending.key, trigger: pending.trigger, subject: pending.subject || 'job', eventAt: pending.createdAt, attemptId, summary: result.summary.trim(), lessonIds: changed, at: now });
         knowledge.retrospectives = knowledge.retrospectives.slice(-RETROSPECTIVE_HISTORY);
+        savePreview?.();
         knowledge.consumed.push(pending.id);
         knowledge.pending = knowledge.pending.filter(entry => entry.id !== pending.id);
         store.emit('retrospective-completed', `${pending.key}: Harper's ${pending.trigger} retrospective · ${changed.length} ${changed.length === 1 ? 'lesson' : 'lessons'} added or changed${shared.length ? `, ${shared.length} proposed office-wide` : ''}.`, 'knowledge', pending.key);
