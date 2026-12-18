@@ -236,3 +236,100 @@ test.each(['repository', 'checks', 'worker effect', 'issue effect'] as const)(
         expect(f.runWorker).not.toHaveBeenCalled();
     },
 );
+
+const historical = '7'.repeat(40);
+function conflict() {
+    const x = fixture(), { delivery, store } = x.f, { repository, target } = store.project;
+    const repo = { full_name: repository }, graphRepo = { nameWithOwner: repository };
+    Object.assign(x.pr.head, { repo });
+    Object.assign(x.pr.base, { repo, sha: historical });
+    Object.assign(x.pr, { number: 42, html_url: x.job.prUrl, merged_at: null, mergeable: false, mergeable_state: 'dirty' });
+    const comparison = { status: 'ahead', behind_by: 0, ahead_by: 2, base_commit: { sha: historical }, merge_base_commit: { sha: historical } };
+    const pull = { number: 42, url: x.job.prUrl, state: 'OPEN', isDraft: false, headRefOid: HEAD, headRefName: x.job.branch,
+        baseRefOid: historical, baseRefName: target, mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY',
+        headRepository: graphRepo, baseRepository: graphRepo, baseRef: { target: { oid: BASE } } };
+    const branch = { target: { oid: BASE } };
+    const execute = delivery.execute;
+    let reads = 0;
+    vi.mocked(delivery.api).mockImplementation(async path => {
+        if (path === 'commits/' + target) return { sha: BASE };
+        expect(path).toBe('compare/' + historical + '...' + BASE);
+        return comparison;
+    });
+    const signals = { change: () => {} };
+    delivery.execute = async (program, args, options) => {
+        if (program !== 'gh') return execute(program, args, options);
+        expect(args).toEqual(['api','graphql','--input','-']);
+        expect(options?.readOnly).toBe(true);
+        expect(JSON.parse(String(options?.input)).variables.ref).toBe('refs/heads/' + target);
+        if (++reads === 2) signals.change();
+        return JSON.stringify({ data: { repository: { ref: branch, pullRequest: pull } } });
+    };
+    return { ...x, comparison, pull, branch, signals, reads: () => reads };
+}
+
+test('uses two independent live references and preserves the merge only for local refresh', async () => {
+    const x = conflict();
+    await expect(x.resume()).resolves.toBe(true);
+    expect(x.reads()).toBe(2);
+    expect(x.job.baseRefreshResume?.localHead).toBe(LOCAL);
+    expect(x.f.state.local.head).toBe(HEAD);
+});
+
+test.each(['fork','unrelated','moved branch','moved PR target','head','draft','clean','current candidate'])(
+    'holds a historical conflict without touching the checkout on %s', async change => {
+        const x = conflict();
+        if (change === 'fork') Object.assign(x.pr.head, { repo: { full_name: 'fork/example' } });
+        if (change === 'unrelated') x.comparison.merge_base_commit.sha = HEAD;
+        if (change === 'current candidate') x.upToDate();
+        x.signals.change = () => {
+            if (change === 'moved branch') x.branch.target.oid = HEAD;
+            if (change === 'moved PR target') x.pull.baseRef.target.oid = HEAD;
+            if (change === 'head') x.pull.headRefOid = LOCAL;
+            if (change === 'draft') x.pull.isDraft = true;
+            if (change === 'clean') x.pull.mergeable = 'MERGEABLE';
+        };
+        await expect(x.resume()).rejects.toThrow();
+        expect(x.f.state.local.head).toBe(LOCAL);
+        expect(x.job.baseRefreshResume).toBeUndefined();
+    });
+
+test.each([false, true])('checks both conflict observations for a sealed quota writer, final REST drift %s', async drift => {
+    const f = await quotaFixture();
+    const { job, store, delivery } = f;
+    const repo = store.project.repository, target = store.project.target;
+    const url = 'https://github.com/' + repo + '/pull/' + job.pr;
+    job.prUrl = url;
+    const pr = { ...f.pr, html_url: url, mergeable: false, mergeable_state: 'dirty',
+        base: { ref: target, sha: historical, repo: { full_name: repo } } };
+    f.verifyPR.mockClear().mockResolvedValueOnce(pr).mockResolvedValueOnce(
+        drift ? { ...pr, base: { ...pr.base, sha: BASE } } : pr);
+    const branch = { target: { oid: BASE } };
+    const pullRequest = { number: job.pr, url, state: 'OPEN', isDraft: false, headRefOid: job.head,
+        headRefName: job.branch, baseRefName: target, baseRefOid: historical, baseRef: branch, mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY', headRepository: { nameWithOwner: repo }, baseRepository: { nameWithOwner: repo } };
+    let reads = 0;
+    delivery.execute = async (program, args, options) => {
+        if (program === 'gh' && args[1] === 'graphql') {
+            expect(options?.readOnly).toBe(true);
+            reads++;
+            return JSON.stringify({ data: { repository: { ref: branch, pullRequest } } });
+        }
+        if (program === 'gh' && args[1]?.endsWith('/compare/' + historical + '...' + BASE)) {
+            expect(options?.readOnly).toBe(true);
+            return JSON.stringify({ status: 'ahead', behind_by: 0, ahead_by: 1,
+                base_commit: { sha: historical }, merge_base_commit: { sha: historical } });
+        }
+        return f.execute(program, args, options);
+    };
+    if (drift) {
+        await expect(f.resume()).rejects.toThrow('published head or current target changed');
+        expect(f.execute.mock.calls.some(([program,, options]) => program === 'git' && !options?.readOnly)).toBe(false);
+        expect(job.baseRefreshResume).toBeUndefined();
+    } else {
+        await expect(f.resume()).resolves.toBe(true);
+        expect(reads).toBe(2);
+        expect(job.baseRefreshResume?.localHead).toBe(f.result.commit);
+    }
+    expect(f.runWorker).not.toHaveBeenCalled();
+});
