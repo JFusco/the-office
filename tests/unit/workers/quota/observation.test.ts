@@ -75,3 +75,20 @@ test('only a single configured developer Codex route per supported stage qualifi
     for (const value of [[setting,setting],[{...setting,role:'lead'}],[{...setting,stage:'review'}],[{...setting,effort:'unsafe'}]])
         expect(() => assertQuotaSettings(value)).toThrow();
 });
+
+test('only the same-session Anthropic login route is inert in a single-turn refusal', () => {
+    const f = fixture();
+    Object.assign(f.terminal, { num_turns: 1, safety_stops: 0, permission_denials: [], subagent_stats: { spawned: 0 } });
+    const prompt = { type: 'user', sessionId: f.worker, message: { content: 'Update the base' } };
+    const denied = { ...f.denial, failedResponseHadNoToolCall: true, message: { ...f.denial.message, content: [{ type: 'text' }] } };
+    const route = { type: 'api-request-route', sessionId: f.worker, provider: 'anthropic', credential: 'login' };
+    f.save(f.owner, prompt, route, route, route, route, denied);
+    expect(f.observe()?.replaySafe).toBe(true);
+    for (const patch of [{ sessionId: undefined }, { sessionId: crypto.randomUUID() }, { provider: 'other' },
+        { credential: 'other' }, { type: 'unknown' }, { tool_use: {} }, { isSidechain: true }]) {
+        f.save(f.owner, prompt, route, { ...route, ...patch }, denied);
+        expect(f.observe()?.replaySafe).not.toBe(true);
+    }
+    f.save(f.owner, prompt, route, { ...denied, failedResponseHadNoToolCall: false });
+    expect(f.observe()?.replaySafe).toBe(false);
+});
