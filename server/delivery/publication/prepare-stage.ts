@@ -5,6 +5,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
 import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context';
 import { assessPRMetadata } from './metadata-assessment';
+import { verifyCorrection } from './corrected-metadata';
 import { publishMetadata } from './publish-metadata';
 import { staleRefreshRefusal } from './stale-description-proof';
 
@@ -31,19 +32,33 @@ export async function harnessPrepare(delivery: GitHubDelivery, job: TicketJob, r
     }
     if (p.head?.sha !== job.head)
         throw new Error('PR head changed during preparation');
+    let newlyVerifiedCorrection: TicketJob['prMetadataRepair'];
     if (metadata) {
         const r = job.prMetadataRepair!;
         if (r.origin === 'original-recovery' && (!r.assessment || r.phase === 'assessment'))
             throw new Error('Original metadata recovery requires its completed validated assessment; no new model');
         if (r.phase === 'blocked') throw new Error(r.assessment && r.assessment.outcome !== 'blocked' && staleRefreshRefusal(r.binding, r.assessment.selected) || r.assessment?.summary || 'Metadata assessment is blocked');
-        if (r.phase === 'assessment') await assessPRMetadata(delivery, job, root);
-        await publishMetadata(delivery, job);
+        if (r.correction) {
+            if (p.draft !== false) throw Error('Corrected PR must already be ready');
+            newlyVerifiedCorrection = await verifyCorrection(delivery, job);
+        } else {
+            if (r.phase === 'assessment') await assessPRMetadata(delivery, job, root);
+            await publishMetadata(delivery, job);
+        }
     }
     const action = !p.draft ? 'already-ready' : readyChecks ? await promoteReady(store, execute, delivery.jobs, job) : 'left-draft';
     const summary = action === 'promoted' ? `PR #${job.pr} marked ready for review.` : action === 'already-ready' ? `PR #${job.pr} already ready; no write.` : `PR #${job.pr} left as draft until current-head review and checks are recorded.`;
-    return harnessStageResult(job, root, {
+    const result = harnessStageResult(job, root, {
         stage: 'prepare-pr', commit: job.head, summary,
         receipts: action === 'promoted' ? [receipt('pr-ready', 'github-pr-ready', p.html_url, 'Ready state read back')] : [],
-        evidence: { pr: job.pr, action, base: p.base.ref, dependents: 0, ...(metadata ? { metadataAttempt: job.prMetadataRepair!.id, metadataPhase: job.prMetadataRepair!.phase } : {}) },
+        evidence: { pr: job.pr, action, base: p.base.ref, dependents: 0, ...(metadata ? { metadataAttempt: job.prMetadataRepair!.id, metadataPhase: newlyVerifiedCorrection ? 'review' : job.prMetadataRepair!.phase } : {}) },
     });
+    if (newlyVerifiedCorrection) {
+        newlyVerifiedCorrection.phase = 'review';
+        newlyVerifiedCorrection.publishedAfterStep = job.steps.length;
+        delete job.reviewContext;
+        delete job.reviewInputSha256;
+        delete job.lastPRFingerprint;
+    }
+    return result;
 }

@@ -25,6 +25,8 @@ export interface PRMetadataRepair {
         outcome: 'repair' | 'unchanged' | 'blocked'; summary: string; evidence: string[];
         selected: { title: string; body: string } | null; proposalSha256: string;
     };
+    /** Explicit read-only selection. The rejected native assessment remains intact. */
+    correction?: { jobId: string; repairId: string; contentSha256: string; scopeSha256: string };
     publishedAfterStep?: number;
     reviewedAfterStep?: number;
     review?: { workerId: string; resultPath: string; resultSha256: string; claimId: string };

@@ -26,7 +26,7 @@ export async function publishMetadata(delivery: GitHubDelivery, job: TicketJob):
     const claim = structuredClone(metadataClaim(delivery, job));
     assertMetadataBinding(delivery, job);
     const { store, execute } = delivery, r = job.prMetadataRepair!, b = r.binding;
-    if (!['publish', 'review', 'done'].includes(r.phase)) throw new Error('Validated saved metadata assessment is required before publication');
+    if (r.correction || !['publish', 'review', 'done'].includes(r.phase)) throw new Error('Validated saved metadata assessment is required before publication');
     const attested = b.attestation ? assertAttestedSelection(store, job, r) : undefined;
     const recordId = r.id, assessment = structuredClone(savedMetadataAssessment(delivery, job)), selected = structuredClone(assessment.selected!);
     const cwd = await metadataWorkspace(delivery, job);
