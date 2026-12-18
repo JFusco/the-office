@@ -2,6 +2,7 @@
 topics: [releases-and-incidents]
 plans: [2026-12-18-keep-overlord-investigations-moving-through-a-session-refresh-8cf60f8dbe.md]
 issues: ['https://github.com/jfusco/the-office/issues/2147']
+issue: 'https://github.com/jfusco/the-office/issues/2147'
 ---
 
 # Overlord lost an investigation when session visibility expired
