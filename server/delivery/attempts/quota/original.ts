@@ -45,9 +45,18 @@ export function quotaObserver(store: Store, job: TicketJob, work: WorkTime) {
 /** Only a proven refusal with no tool use, partial output or conflicting repair may be adopted or restarted. */
 export function quotaOriginal(store: Store, job: TicketJob, work: WorkTime) {
     const original = quotaObserver(store,job,work);
-    if (work.provider !== 'claude' || work.quotaRefusal?.replaySafe !== true || !['failed','interrupted'].includes(work.status) ||
+    if (work.quotaRefusal?.replaySafe !== true || job.stoppedCard)
+        throw new Error('Original writer has unresolved work, authority, or completion evidence');
+    requireEmptyWriter(store, job, work);
+    const receipts = originalQuotaReceipts(store,job,work,original.claim);
+    return {...original,receipts};
+}
+
+/** A necessary condition for either route. This check alone never authorizes a replay. */
+export function requireEmptyWriter(store: Store, job: TicketJob, work: WorkTime) {
+    if (work.provider !== 'claude' || !['failed','interrupted'].includes(work.status) ||
         work.executionStatus || work.failure?.dispatched !== true || job.parked ||
-        job.stoppedCard || job.prMetadataRepair || job.repairCycle ||
+        job.prMetadataRepair || job.repairCycle ||
         job.mergeAttempt || job.prerequisites?.length || !job.worktree || !job.branch || !job.admittedAssignees?.length ||
         !/^[a-f0-9]{40}$/.test(job.head || job.candidateBase || '') || job.steps.some(s => s.result.receipts.some(r => !r.verified || r.uncertain)) ||
         job.writerRestartDeclined?.workId === work.id || Object.values(job.releaseMarkerReturns ?? {}).some(r => r.status === 'pending'))
@@ -57,8 +66,6 @@ export function quotaOriginal(store: Store, job: TicketJob, work: WorkTime) {
     const files = readdirSync(dir);
     if (!files.includes('provider-completion.json') || files.some(file => outputs.includes(file)))
         throw new Error('Original provider evidence is incomplete or a saved result needs acceptance');
-    const receipts = originalQuotaReceipts(store,job,work,original.claim);
-    return {...original,receipts};
 }
 
 export function sameQuotaOriginal(store: Store, job: TicketJob, work: WorkTime, before: ReturnType<typeof quotaOriginal>) {

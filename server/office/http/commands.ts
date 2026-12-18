@@ -1,6 +1,7 @@
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
+import { quotaRestartDecision } from '../../delivery/attempts/quota/operator-restart';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { admitPublisherRecovery } from '../../delivery/closeout/successor-publication/recover';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
@@ -68,6 +69,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
                 return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
                     releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: context.loadedRevision.hash })));
+            case 'restart-expired-quota-writer':
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator)
+                    throw new Error('An exact GitHub project is required for a quota restart');
+                return json(await quotaRestartDecision(new GitHubDelivery(store, engine, coordinator.execute), key, parsed.quotaRestart,
+                    () => offices.fenced()));
             case 'audit-stopped-workflow':
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');

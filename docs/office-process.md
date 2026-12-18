@@ -2059,7 +2059,7 @@ parks keep their own decision comments and card-based resume. Watching checks, p
 and pending automatic read or writer retries produce no general stopped-card move.
 A quota writer run (one with a saved quota refusal or run as a quota fallback) that is
 not a Claude run, such as a Codex quota-fallback writer, or whose saved refusal is not
-replay-safe, is never replayed. It has no writer retry pending, inside or after its
+replay-safe, never restarts automatically. It has no writer retry pending, inside or after its
 six-hour restart window, so a writer retry no longer holds back its move.
 When classifying a new refusal, the Office recognizes a login route record only for the same
 Anthropic session and only with its four known fields. A published base update may identify an
@@ -2069,6 +2069,23 @@ proof still holds recovery. Saved refusals and restart deadlines stay unchanged.
 A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption path and
 gets no move while that restart is pending. No stopped-card move is admitted while an
 effective repair wait holds the delivery.
+
+An operator can authorize one restart of a published, conflicted base update after the
+six-hour window if the original Claude refusal failed the old replay check. The saved
+account, completed claim, provider receipt and native transcript must now prove a login
+route and a refusal before any work. The subscription hold must have ended and the ordinary
+attempt count must have room. The original Block move and comment must be settled. No
+competing owner, pending recovery, unresolved Effect or changed checkout qualifies.
+
+Send `restart-expired-quota-writer` with the issue `key` to `POST /api/commands?project=<project>`
+and supply `quotaRestart` with `decision: "preview"`, the original `job` UUID and `worker` UUID.
+Review the returned stop, claim, transcript digest, head, PR, base and current target. A
+historical base needs proof of ancestry and independent confirmation of the live target.
+Only after explicit approval for this stop, send the same request with `decision: "restart"`
+and the returned `proof` inside `quotaRestart`. The service rechecks the evidence and
+records the decision and original stop in the same transaction that queues the stage.
+An identical confirmation returns the saved receipt. The refusal stays unchanged. The
+normal scheduler must verify the original card's return before the writer can run.
 
 A stop can stop qualifying between its admission and the claimed handler, for example when
 a repair wait is admitted in that window. If the handler finds that before it reads the
