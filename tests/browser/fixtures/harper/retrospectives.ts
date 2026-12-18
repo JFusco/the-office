@@ -4,35 +4,41 @@ import { captureLearning } from '../../../../server/knowledge/learning-events';
 import { maintainLearning } from '../../../../server/knowledge/learning-maintenance';
 import { completedId } from '../../../../server/knowledge/retrospective-triggers';
 import type { KnowledgeContext } from '../../../../server/knowledge/context';
-import type { Suggestion, SuggestionSource } from '../../../../server/knowledge/brain-suggestion';
+import { learningDigest } from '../../../../server/knowledge/digest';
+import { previewStore, suggestionPage } from '../../../../server/knowledge/preview-store';
 import { examples, type Example } from './suggestions';
 
 const slug = (name: string) => name.toLowerCase().replaceAll(' ', '-');
 const revision = (prefix: string) => prefix.padEnd(40, '0');
 const origin = (sample: Pick<Example, 'project' | 'claim' | 'review' | 'revision'>) => ({
-    project: slug(sample.project), repository: 'fixture/' + slug(sample.project),
+    project: slug(sample.project), repository: 'JFusco/' + slug(sample.project),
     jobId: sample.claim, review: sample.review, revision: revision(sample.revision),
 });
 
 // Neither the preview nor the ordinary review can contact a provider. Each sample owns a temporary Office store.
-export function sampleReview(sample: Example) {
+export function sampleReview(sample: Example, existing?: ReturnType<typeof knowledgeStore>) {
     const { project, repository, revision: commit } = origin(sample);
-    const fixture = knowledgeStore({ id: project, name: sample.project, repository,
+    const fixture = existing ?? knowledgeStore({ id: project, name: sample.project, repository,
         provider: 'github', repo: 'fixture-repo', target: 'main' }, sample.date + 'T17:00:00Z');
     const { store } = fixture;
-    const done = job({ id: sample.claim, requestedAt: store.clock.now().toISOString(), detail: sample.review,
-        status: 'completed', stage: 'closeout', pr: 12, mergeCommit: commit, steps: [
-            { stage: 'validate', result: result('validate', { commit, summary: sample.check }) },
+    fixture.advance(Date.parse(sample.date + 'T17:00:00Z') - store.clock.now().getTime());
+    const records = previewStore(store);
+    if (!existing) records.apply({ action: 'configure-brain-suggestions', enabled: true });
+    const candidate = (commit.startsWith('f') ? 'e' : 'f') + commit.slice(1);
+    const summary = sample.when + ' ' + sample.check;
+    const done = job({ head: candidate, id: sample.claim, requestedAt: store.clock.now().toISOString(), detail: sample.review,
+        status: 'completed', stage: 'closeout', pr: 12 + store.state.coordination!.jobs!.length, mergeCommit: commit, steps: [
+            { stage: 'validate', result: result('validate', { commit: candidate, summary }) },
             { stage: 'closeout', result: result('closeout', { commit }) },
         ] });
     store.state.coordination!.jobs!.push(done);
-    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'validate', '0', done.steps[0].result, sample.check);
+    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'validate', '0', done.steps[0].result, summary);
     maintainLearning(store);
     const evidenceId = store.state.knowledge!.pending[0]?.opportunities?.[0]?.evidence[0]?.ref ?? '';
-    const { practice, why, check } = sample;
-    const source: SuggestionSource = { ...origin(sample), kind: sample.source, evidenceId, claim: { practice, why, check },
-        proof: sample.proof && { ...sample.proof, ...origin(sample.proof), evidenceId } };
-    store.db.exec('CREATE TABLE preview (id TEXT PRIMARY KEY, item TEXT NOT NULL)');
+    const { practice, when, why, check } = sample;
+    const source = { ...origin(sample), kind: sample.source, evidenceId, candidate,
+        proof: sample.proof && { ...sample.proof, ...origin(sample.proof), evidenceId,
+            claimDigest: learningDigest({ practice, when, why, check }) } };
     const note = { id: 'guide', title: 'Sample practice', path: 'knowledge/guide.md', contentSha256: 'a'.repeat(64) };
     const context: KnowledgeContext = {
         stores: new Map([[store.project.id, store]]),
@@ -47,27 +53,29 @@ export function sampleReview(sample: Example) {
                 return { text: sample.practice, contentSha256: note.contentSha256 };
             },
         },
-        preview: { source, save: row => {
-            store.db.prepare('INSERT INTO preview VALUES (?, ?)').run(row.key, JSON.stringify(row));
-        } },
+        preview: { source, store: records },
     };
-    const proposal = { practice, why, check, evidenceId };
+    const proposal = { practice, when, why, check, evidenceId };
     const runner: KnowledgeRunner = async (prompt, schema) => schema.parse({ summary: 'Reviewed the sample delivery.', lessons: [],
         ...(prompt.includes('brainSuggestion') ? { brainSuggestion: proposal } : {}) });
     const run = (model = runner) => runRetrospective(store, model, store.state.knowledge!.pending[0]?.id ?? completedId(done), context);
-    const rows = () => store.db.prepare('SELECT item FROM preview').all().map(row => JSON.parse(String(row.item)) as Suggestion);
-    return { ...fixture, context, done, proposal, run, rows };
+    return { ...fixture, context, done, proposal, run, records, rows: records.rows };
 }
 
-export async function previewRows() {
-    const rows: Suggestion[] = [];
-    for (const sample of examples) {
-        const review = sampleReview(sample);
-        try {
+// Use one disposable Office database per project, including when a project has multiple deliveries.
+export async function previewOffice() {
+    const projects = new Map<string, ReturnType<typeof sampleReview>>();
+    const close = () => projects.forEach(review => review.close());
+    try {
+        for (const sample of [...examples].reverse()) {
+            const review = sampleReview(sample, projects.get(slug(sample.project)));
+            projects.set(review.store.project.id, review);
             await review.run();
-            if (!review.store.state.knowledge!.retrospectives.length) throw Error('Sample review failed');
-            rows.push(...review.rows());
-        } finally { review.close(); }
-    }
-    return rows.sort((a, b) => b.date.localeCompare(a.date));
+            if (!review.store.state.knowledge!.retrospectives.some(item => item.jobId === review.done.id)) throw Error('Sample review failed');
+        }
+        const stores = [...projects.values()].map(review => review.records);
+        for (const store of stores) store.apply({ action: 'configure-brain-suggestions', enabled: false });
+        return { close, page: (url: URL) => suggestionPage(stores, url.searchParams.get('project') ?? '', Number(url.searchParams.get('offset'))),
+            apply: (id: string, input: unknown) => projects.get(id)?.records.apply(input) };
+    } catch (error) { close(); throw error; }
 }

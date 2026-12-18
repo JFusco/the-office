@@ -15,7 +15,7 @@ import { useProjectSetting } from '../office/settings/useProjectSetting';
 import { lessonsView, ROLLUP_ROWS, TRIGGER_LABEL } from './lessons-view';
 
 const Preview = import.meta.env.MODE === 'harper-preview'
-  ? lazy(() => import('../../tests/browser/fixtures/harper/BrainSuggestions')) : null;
+  ? lazy(() => import('./BrainSuggestions')) : null;
 
 const when = (at: string) => at ? officeTime(at) : '';
 const row = 'border-b border-row-rule py-2 text-11 leading-relaxed';
