@@ -8,6 +8,7 @@ import { accountHeld, workerPolicy } from '../follow-worker';
 import { privateFolder } from '../investigation/workspace';
 import { digest } from '../repair-case';
 import { repairSession } from '../repair-session';
+import { claimDeclined, saveDeclined } from './declined';
 import { decision } from './contract';
 
 const instruction = [
@@ -54,15 +55,24 @@ export async function supervise(data: string, port: number, wake: Wake, request 
     const prompt = sessionPrompt(packet);
     if (!prompt) return 'held';
     const dir = privateFolder(root, 'supervision'), id = digest([wake.commit, offers]);
-    if (existsSync(join(dir, id + '.attempts.json')) || !current()) return 'held';
-    const result = await worker({ dir, id, head: wake.commit, task: { stage: 'investigate' }, policy: workerPolicy,
+    if (!current()) return 'held';
+    const binding = { id, instance: wake.instance, commit: wake.commit, policy: config.hash };
+    const reserved = existsSync(join(dir, id + '.attempts.json'));
+    const result = reserved ? undefined : await worker({ dir, id, head: wake.commit, task: { stage: 'investigate' }, policy: workerPolicy,
         qualification: { ...config.policy, held: provider => accountHeld(data, provider) }, current,
         schema: z.toJSONSchema(decision, { target: 'draft-7' }), prompt });
-    const selected = decision.parse(result.result);
-    if (!current() || !offers.some(o => o.revision === selected.revision && (o.action === selected.action || selected.action === 'wait'))) return 'held';
+    const selected = result ? decision.parse(result.result) : claimDeclined(dir, binding);
+    if (!selected || !current() || !offers.some(o => o.revision === selected.revision && (o.action === selected.action || selected.action === 'wait'))) return 'held';
     const reply = await request(url, { ...options(), method: 'POST',
         body: JSON.stringify({ instance: wake.instance, commit: wake.commit, supervision: selected }) });
-    if (!reply.ok || reply.redirected) return 'held';
+    if (reply.redirected) return 'unconfirmed';
+    if (reply.status === 409) {
+        const refusal = await reply.json();
+        if (refusal?.declined !== 'offer-unavailable' || refusal.revision !== selected.revision) return 'held';
+        if (result && current()) saveDeclined(dir, binding, result.result);
+        return 'declined';
+    }
+    if (!reply.ok) return 'unconfirmed';
     const receipt = await reply.json();
     return receipt.action === selected.action && receipt.receipt ? selected.action : 'unconfirmed';
 }
