@@ -76,7 +76,11 @@ test.each([
         if(fault==='original step') job.steps.at(-1)!.result.summary='changed';
         if(fault==='latest PR owner') {
             let reads=0;
-            delivery.sessionBridge!.refresh=async()=>{if(++reads===2) visibility.prOwnership.status='owned';};
+            const refresh=delivery.sessionBridge!.refresh;
+            delivery.sessionBridge!.refresh=async()=>{
+                if(++reads===2) visibility.prOwnership.status='owned';
+                return refresh();
+            };
         }
         await expect(verifyResumedBaseUpdate(delivery,job)).rejects.toThrow(reason);
         expect(job.baseRefreshResume).toEqual(resume);

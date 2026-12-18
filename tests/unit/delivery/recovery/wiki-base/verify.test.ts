@@ -183,6 +183,7 @@ test.each(['claim','pause','human input','original file','empty original','origi
     const {f,job,accept,checks,writer}=await resumed();
     f.state.local.head=NEW;
     const saved=structuredClone(job.baseRefreshResume);
+    const refresh=f.delivery.sessionBridge!.refresh;
     f.delivery.sessionBridge!.refresh=async()=>{
         if(fault==='claim') f.store.finishClaim(writer.id,'completed');
         if(fault==='pause') f.store.state.paused=true;
@@ -196,6 +197,7 @@ test.each(['claim','pause','human input','original file','empty original','origi
         if(fault==='original file') writeFileSync(checks,'replaced');
         if(fault==='empty original') writeFileSync(checks,'');
         if(fault==='original step') job.steps.at(-2)!.result.summary='changed';
+        return refresh();
     };
     await expect(accept()).rejects.toThrow(fault==='claim' ? 'Exact running delivery scheduler claim' :
         fault==='pause' ? /paused/i : fault==='human input' ? 'Human delivery inputs changed' : /original wiki checks/);
