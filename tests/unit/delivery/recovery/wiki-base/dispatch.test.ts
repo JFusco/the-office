@@ -54,4 +54,10 @@ test.each([
     expect(observed,job.detail).toBe(true);
     expect(job.detail).toContain(reason);
     expect(writer).toHaveBeenCalledTimes(fault==='unchanged'?1:0);
+    if(fault==='PR owner'){
+        scheduleStoppedCards(store);
+        expect(job.status).toBe('queued');
+        expect(job.stoppedCard?.phase).toBe('released');
+        expect(job.stop).toBeUndefined();
+    } else expect(job.status).toBe('blocked');
 });

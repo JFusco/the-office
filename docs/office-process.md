@@ -3732,6 +3732,20 @@ checks the branch, clean checkout and new check logs again after refreshing owne
 publication and independent readiness review. Neither that finding nor the earlier review
 approves the new head. Other blocking findings still prevent recovery.
 
+For an admitted wiki update, the scheduler waits until both the issue and PR have fresh,
+complete ownership checks and neither has another owner. If ownership changes after claim
+but before dispatch, keep the returned card and queued job. Once a writer starts, ordinary
+failure handling applies.
+
+For an earlier ownership stop that already returned to Block before dispatch, the operator
+can submit `continue-wiki-base` to the same project endpoint with the issue `key` and
+`wikiOwnershipReturn`. Supply the original `request` ID, current stopped-card `episode`,
+`stop` timestamp and `binding` (SHA-256 of the stored JSON for `baseRefreshResume`).
+The Office verifies both card histories, the retired claims, preserved merge, current
+target, unchanged checks and clear owners. It records a single return on the completed
+request. The scheduler owns the card return and checks its receipt before dispatch.
+A repeated decision returns its original receipt. No extra automatic update is granted.
+
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
 
 Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.

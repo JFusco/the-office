@@ -1,3 +1,4 @@
+import { retainWikiWait } from '../recovery/wiki-base/ownership';
 import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
 import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
@@ -471,6 +472,7 @@ export class GitHubDelivery {
             }
             if (preserveDisposition) throw error;
             if (preflight.displaced(error)) { preserveDisposition = true; return; }
+            if (!workerDispatched && retainWikiWait(this.store, job, error)) return;
             if (error instanceof QuotaWait && recordWait) {
                 const disposition = recordWait(error);
                 if (!(disposition instanceof Error)) {

@@ -1,5 +1,6 @@
 import { METADATA_FINDING } from '../publication/metadata-admission';
 import { harnessDelivers } from '../harness/scope';
+import { verifyOwnershipCard } from './wiki-base/ownership-card';
 import { wikiBinding } from './wiki-base/decision';
 import { originalWikiChecks } from './wiki-base/checks';
 import { assertWikiOwners, settledWikiEffects, verifyWikiRefs } from './wiki-base/verify';
@@ -164,7 +165,7 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
     return true;
 }
 
-function salvageRef(job: TicketJob, workerId: string) {
+export function salvageRef(job: TicketJob, workerId: string) {
     return 'refs/office/salvage/' + job.id + '/' + workerId;
 }
 
@@ -192,12 +193,26 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
     const requests = delivery.store.state.coordination?.requests?.filter(r => r.id === resume.requestId) ?? [];
     const [admission] = requests;
     if (!isDeepStrictEqual(resume.wikiBase,admission?.wikiBase)) throw Error('The resumed wiki decision changed');
-    if (resume.wikiBase) await verifyWikiRefs(delivery,job,resume.wikiBase.selection,phase,job.id);
+    const resumed = structuredClone(admission?.wikiOwnershipReturn);
+    const checkReturn = () => {
+        if (!isDeepStrictEqual(resumed,admission?.wikiOwnershipReturn)) throw Error('The ownership return changed');
+        if (!resumed) return;
+        if (!resume.wikiBase || resumed.binding !== digest(resume) ||
+            job.stoppedCard?.stop !== JSON.stringify(['update-base',job.head,resumed.stop]))
+            throw Error('The ownership return no longer matches the preserved work');
+        verifyOwnershipCard(delivery.store,job,resume.wikiBase.selection.episode,resumed.episode,true);
+    };
+    checkReturn();
+    if (resume.wikiBase) {
+        const selected = resume.wikiBase.selection;
+        await verifyWikiRefs(delivery,job,resumed ? {...selected,episode:resumed.episode} : selected,phase,job.id);
+    }
     if (resume.publishedHead !== job.head || requests.length !== 1 ||
         admission.action !== 'reconcile-base-update' || admission.status !== 'completed' || admission.key !== job.key ||
         !job.steps.some(s => s.stage === 'update-base' && s.result.commit === resume.localHead))
         throw new Error('The resumed base update lost its original local result, published head or recovery request');
     await delivery.sessionBridge?.refresh();
+    if (resume.wikiBase) assertWikiOwners(delivery,job,job.id);
     const owner = delivery.sessionBridge?.forProject(delivery.store, job.key, job.id);
     if (!owner?.fresh || !owner.complete || owner.project !== delivery.store.project.id ||
         owner.key !== job.key || owner.ownership.status !== 'clear')
@@ -208,6 +223,7 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
     });
     if (preserved.trim() !== resume.localHead) throw new Error('The preserved local merge changed');
     if (resume.wikiBase) {
+        checkReturn();
         assertWikiOwners(delivery,job,job.id);
         if (!isDeepStrictEqual(job.baseRefreshResume,resume) || !isDeepStrictEqual(admission.wikiBase,resume.wikiBase) ||
             !delivery.store.state.coordination?.requests?.includes(admission) || admission.status !== 'completed' ||

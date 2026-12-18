@@ -1,3 +1,4 @@
+import { wikiOwnersClear, WikiOwnershipWait } from './ownership';
 import { isDeepStrictEqual } from 'node:util';
 import type { HarnessRequest, StageResult, TicketJob } from '../../../../src/shared';
 import { originalWikiChecks, verifyWriterChecks } from './checks';
@@ -60,11 +61,7 @@ export async function verifyWikiRefs(delivery: GitHubDelivery, job: TicketJob, s
 }
 
 export function assertWikiOwners({store,sessionBridge}: GitHubDelivery, job: TicketJob, ownId?: string) {
-    for (const key of [job.key,'GH-' + job.pr]) {
-        const owner = sessionBridge?.forProject(store,key,ownId);
-        if (!owner?.fresh || !owner.complete || owner.project !== store.project.id || owner.key !== key || owner.ownership.status !== 'clear')
-            throw Error('The issue and PR both require fresh, clear ownership');
-    }
+    if (!wikiOwnersClear(store,job,sessionBridge,ownId)) throw new WikiOwnershipWait();
 }
 
 function wikiDecision(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
