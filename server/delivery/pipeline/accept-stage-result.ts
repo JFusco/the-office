@@ -451,7 +451,8 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             });
             return;
         }
-        if (job.baseRefreshResume) await verifyWikiResult(this, job, result, currentTarget || '');
+        if (job.baseRefreshResume && await verifyWikiResult(this, job, result, currentTarget || ''))
+            await revalidateWriterAdoption(this, context);
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
         if (job.stage === 'update-base' && job.repairReason === 'conflicts')
             acceptConflictRepair(job, result, handsOff(this.store), result.commit);

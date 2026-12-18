@@ -50,9 +50,11 @@ test('one operator decision preserves the completed merge and returns the card b
 test.each([
     ['published','original open PR'],['remote','published head or target moved'],['target','published head or target moved'],
     ['issue owner','admitted owner or stopped card changed'],['PR owner','issue and PR both require'],
-    ['effect','subject writes must be settled'],
+    ['effect','subject writes must be settled'],['latest PR owner','issue and PR both require'],
+    ['original file','original wiki checks changed'],['empty original','original wiki checks must be nonempty'],
+    ['original step','original wiki checks changed'],
 ])('refuses resumed dispatch on %s drift even with pending mergeability',async (fault,reason)=>{
-        const {f,job,admit,run,pull,visibility,uncertainPush}=fixture(),{store,delivery}=f;
+        const {f,job,admit,run,pull,visibility,uncertainPush,checks}=fixture(),{store,delivery}=f;
         await admit();
         const req=store.state.coordination!.requests![0];
         await run(req);
@@ -69,6 +71,13 @@ test.each([
         if(fault==='issue owner') f.state.issue.assignees=[];
         if(fault==='PR owner') visibility.prOwnership.status='owned';
         if(fault==='effect') uncertainPush();
+        if(fault==='original file') writeFileSync(checks,'replaced');
+        if(fault==='empty original') writeFileSync(checks,'');
+        if(fault==='original step') job.steps.at(-1)!.result.summary='changed';
+        if(fault==='latest PR owner') {
+            let reads=0;
+            delivery.sessionBridge!.refresh=async()=>{if(++reads===2) visibility.prOwnership.status='owned';};
+        }
         await expect(verifyResumedBaseUpdate(delivery,job)).rejects.toThrow(reason);
         expect(job.baseRefreshResume).toEqual(resume);
         expect(req.status).toBe('completed');

@@ -1,4 +1,6 @@
 import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createWikiChecks } from '../../../../../server/delivery/recovery/wiki-base/checks';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BASE, HEAD, cleanupFakes } from '../../support/fake-github';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
@@ -24,15 +26,22 @@ async function resumed(){
     scheduleStoppedCards(f.store);
     await run(f.store.state.coordination!.requests!.find(r=>r.action==='reconcile-stopped-card')!);
     await verifyResumedBaseUpdate(f.delivery,job);
-    const path=checks+'.fresh';
+    const uncited=checks+'.uncited';
+    writeFileSync(uncited,'Old checks');
+    const writer=f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'developer',job.stage)!;
+    job.status='working';
+    const dir=withAssignment(writer,'delivery',()=>createWikiChecks(f.store,job));
+    const path=resolve(dir,'checks.txt');
     writeFileSync(path,'Checks on '+NEW);
-    const fresh: StageResult={...result,commit:NEW,findings:[],evidence:[{...result.evidence[0],commit:NEW,path}]};
+    const fresh: StageResult={...result,commit:NEW,findings:[],evidence:[{...result.evidence[0],commit:NEW,path,
+        observedAt:f.store.clock.now().toISOString()}]};
+    const verify=(target=BASE)=>withAssignment(writer,'delivery',()=>verifyWikiResult(f.delivery,job,fresh,target));
     const apply=()=>acceptStageResult.call(f.delivery,{job,result:fresh,project:f.store.project,root:f.store.dataRoot,issue:f.state.issue,
         role:job.stage==='update-base'?'developer':'lead',continuation:undefined,reviewStart:undefined,inputSha256:deliveryInputSha256(f.store,job.key),
         beforeWorkers:new Set([x.worker.id]),candidateAtStart:JSON.stringify({id:job.id,stage:job.stage,head:job.head,branch:job.branch,worktree:job.worktree}),
         technicalPhase:false});
     const accept=async()=>{
-        const claim=f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},job.stage==='update-base'?'developer':'lead',job.stage)!;
+        const claim=job.stage==='update-base' ? writer : f.store.claimWork({projectId:f.store.project.id,kind:'delivery',id:job.id},'lead',job.stage)!;
         job.status='working';
         try { await withAssignment(claim,'delivery',apply); }
         catch(error) {
@@ -42,7 +51,7 @@ async function resumed(){
             throw error;
         } finally { f.store.finishClaim(claim.id,'completed'); }
     };
-    return {...x,fresh,accept};
+    return {...x,fresh,accept,verify,uncited,writer};
 }
 
 test('fresh checks lead to publication and new independent readiness even when source review is none',async()=>{
@@ -69,8 +78,16 @@ test('fresh checks lead to publication and new independent readiness even when s
     expect(job.steps.slice(0,history.length)).toEqual(history);
 });
 
-test.each(['first','second','tree','unregenerated','target','missing','old checks','relabelled checks','approval'])('rejects %s on a new merge',async fault=>{
-    const {f,job,git,fresh,checks}=await resumed();
+const wrongMerge='checked integration tree, saved merge and approved target';
+const staleChecks='fresh nonempty developer checks';
+test.each([
+    ['first',wrongMerge],['second',wrongMerge],['tree',wrongMerge],['unregenerated',wrongMerge],['target',wrongMerge],
+    ['missing',staleChecks],['old checks',staleChecks],['relabelled checks',staleChecks],['uncited',staleChecks],
+    ['timestamp',staleChecks],['approval','original wiki decision changed'],
+])('rejects %s on a new merge',async (fault,reason)=>{
+    const {f,job,git,fresh,checks,verify,uncited}=await resumed();
+    f.state.local.head=NEW;
+    await expect(verify()).resolves.toBe(true);
     if(fault==='first') git.final=[TREE,HEAD,BASE].join(' ');
     if(fault==='second') git.final=[TREE,LOCAL,HEAD].join(' ');
     if(fault==='unregenerated') git.final=[CLEAN,LOCAL,BASE].join(' ');
@@ -78,8 +95,10 @@ test.each(['first','second','tree','unregenerated','target','missing','old check
     if(fault==='missing') fresh.evidence=[];
     if(fault==='old checks') fresh.evidence[0].commit=LOCAL;
     if(fault==='relabelled checks') fresh.evidence[0].path=checks;
+    if(fault==='uncited') fresh.evidence[0].path=uncited;
+    if(fault==='timestamp') fresh.evidence[0].observedAt=new Date(0).toISOString();
     if(fault==='approval') delete job.baseRefreshResume!.wikiBase;
-    await expect(verifyWikiResult(f.delivery,job,fresh,fault==='target'?HEAD:BASE)).rejects.toThrow();
+    await expect(verify(fault==='target'?HEAD:BASE)).rejects.toThrow(reason);
     expect(job.head).toBe(HEAD);
 });
 
@@ -159,3 +178,26 @@ test.each([
         expect(job).toMatchObject({head:HEAD,stage:'update-base',status:'blocked',baseRefreshResume:resume});
         expect(job.repairCycle).toBeUndefined();
     });
+
+test.each(['claim','pause','human input','original file','empty original','original step'])('refuses %s drift during final ownership read',async fault=>{
+    const {f,job,accept,checks,writer}=await resumed();
+    f.state.local.head=NEW;
+    const saved=structuredClone(job.baseRefreshResume);
+    f.delivery.sessionBridge!.refresh=async()=>{
+        if(fault==='claim') f.store.finishClaim(writer.id,'completed');
+        if(fault==='pause') f.store.state.paused=true;
+        if(fault==='human input') {
+            const ticket=job.key,requestId='human',createdAt=f.store.clock.now().toISOString();
+            const message={ticket,requestId,createdAt,status:'answered',error:'',receipts:[],body:'Changed scope'};
+            f.store.state.messages.push({ ...message,id:requestId,from:'human',to:'pm' } as any,
+                { ...message,id:'answer',from:'pm',to:'pm' } as any);
+            f.store.state.projectNotes.push({id:'scope',ticket,requestId,summary:'Changed',detail:'Changed scope',createdAt});
+        }
+        if(fault==='original file') writeFileSync(checks,'replaced');
+        if(fault==='empty original') writeFileSync(checks,'');
+        if(fault==='original step') job.steps.at(-2)!.result.summary='changed';
+    };
+    await expect(accept()).rejects.toThrow(fault==='claim' ? 'Exact running delivery scheduler claim' :
+        fault==='pause' ? /paused/i : fault==='human input' ? 'Human delivery inputs changed' : /original wiki checks/);
+    expect(job).toMatchObject({head:HEAD,status:'blocked',stage:'update-base',baseRefreshResume:saved});
+});

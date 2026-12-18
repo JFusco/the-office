@@ -1,7 +1,8 @@
 import { METADATA_FINDING } from '../publication/metadata-admission';
 import { harnessDelivers } from '../harness/scope';
 import { wikiBinding } from './wiki-base/decision';
-import { settledWikiEffects, verifyWikiRefs } from './wiki-base/verify';
+import { originalWikiChecks } from './wiki-base/checks';
+import { assertWikiOwners, settledWikiEffects, verifyWikiRefs } from './wiki-base/verify';
 import { QuotaWriterProof } from '../../workers/quota/writer-proof';
 import { digest } from '../../store/readback-evidence';
 import { verifyConflictTarget } from './conflict-target';
@@ -86,7 +87,7 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
     const wiki = structuredClone(request.wikiBase);
     const { proof, scope, head } = await readStaleCandidate(delivery, job, request.head, wiki?.selection);
     const guard = () => {
-        if (!isDeepStrictEqual(wiki,request.wikiBase) || wiki && (wiki.binding !== digest([wikiBinding(delivery,job,wiki.selection,proof,request),wiki.tree]) ||
+        if (!isDeepStrictEqual(wiki,request.wikiBase) || wiki && (wiki.binding !== digest([wikiBinding(delivery,job,wiki.selection,proof,request),wiki.tree,wiki.originalChecks]) ||
             request.head !== wiki.selection.worker || !sha.test(wiki.tree))) throw Error('The original wiki grant changed');
         if (!isDeepStrictEqual(currentAssignment()?.claim, claim) ||
             !store.activeClaims().some(c => isDeepStrictEqual(c, claim)) || request.status !== 'working' ||
@@ -185,6 +186,7 @@ export async function verifyResumedBaseUpdate(delivery: GitHubDelivery, job: Tic
         !job.steps.some(s => s.stage === 'update-base' && s.result.commit === resume.localHead))
         throw new Error('The resumed base update lost its original local result, published head or recovery request');
     await delivery.sessionBridge?.refresh();
+    if (resume.wikiBase) assertWikiOwners(delivery,job,job.id);
     const owner = delivery.sessionBridge?.forProject(delivery.store, job.key, job.id);
     if (!owner?.fresh || !owner.complete || owner.project !== delivery.store.project.id ||
         owner.key !== job.key || owner.ownership.status !== 'clear')
@@ -194,5 +196,9 @@ export async function verifyResumedBaseUpdate(delivery: GitHubDelivery, job: Tic
         cwd: job.worktree, readOnly: true, timeout: 15000,
     });
     if (preserved.trim() !== resume.localHead) throw new Error('The preserved local merge changed');
-    if (resume.wikiBase) settledWikiEffects(delivery.store,job,[admission.id,currentAssignment()?.claim.id || '']);
+    if (resume.wikiBase) {
+        if (originalWikiChecks(delivery.store,job,resume.localHead) !== resume.wikiBase.originalChecks)
+            throw Error('The original wiki checks changed before dispatch');
+        settledWikiEffects(delivery.store,job,[admission.id,currentAssignment()?.claim.id || '']);
+    }
 }

@@ -11,7 +11,8 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { stoppedAt, stoppedCardEligible } from '../../stopped-card/eligible';
 import { settledOriginalBoard } from '../owner-completion/settled-writes';
 import { assertContinuationWorker, type continuationWorkerProof } from '../implementation/continuation-evidence';
-import { checkedFiles, settledWikiEffects } from './verify';
+import { originalWikiChecks } from './checks';
+import { settledWikiEffects } from './verify';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 export const selection = z.strictObject({job:z.uuid(),worker:z.uuid(),published:sha,local:sha,target:sha,episode:z.uuid(),graphBlob:sha});
@@ -42,5 +43,5 @@ export function wikiBinding(delivery: GitHubDelivery, job: TicketJob, selected: 
     if (claim.status !== 'completed')
         throw Error('The original claim and all subject writes must be settled');
     return digest([store.project.id,store.project.repository,store.project.target,selected,claim,proof,job.stop,job.steps,
-        job.pr,job.prUrl,card,checkedFiles(delivery,job,result),effects]);
+        job.pr,job.prUrl,card,originalWikiChecks(store,job,selected.local),effects]);
 }

@@ -1,3 +1,4 @@
+import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
 import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
 import { publisherReviewEvidence } from '../readiness/publisher-review-evidence';
@@ -369,7 +370,7 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'implement' && !technicalPhase)
                 instructions = implementInstruction(project, job, issue.number, root);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
-                instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
+                instructions = conflictRefreshInstruction(project, job, job.baseRefreshResume?.wikiBase ? createWikiChecks(this.store,job) : root, recoveredBoard?.target);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             if (!job.baseRefreshResume) instructions += `\n${writerRestartInstruction(job, !technicalPhase && harnessDelivers(this.store, job))}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;

@@ -1,3 +1,4 @@
+import { originalWikiChecks } from './checks';
 import { digest } from '../../../store/readback-evidence';
 import { isDeepStrictEqual } from 'node:util';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
@@ -26,7 +27,8 @@ export async function admitWikiBase(delivery: GitHubDelivery, key: string, raw: 
     return store.transaction(() => {
         if (fenced() || binding !== wikiBinding(delivery,job,selected,proof)) throw Error('The original wiki update changed');
         const request = enqueue(store,'reconcile-base-update',key,selected.worker);
-        request.wikiBase = {selection:selected,binding:digest([binding,tree]),tree};
+        const originalChecks = originalWikiChecks(store,job,selected.local);
+        request.wikiBase = {selection:selected,binding:digest([binding,tree,originalChecks]),tree,originalChecks};
         store.save();
         return {id:request.id,status:request.status};
     });

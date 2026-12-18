@@ -304,6 +304,7 @@ export interface HarnessRequest {
     wikiBase?: {
         selection: { job: string; worker: string; published: string; local: string; target: string; episode: string; graphBlob: string };
         tree: string;
+        originalChecks: string;
         binding: string;
     };
     /** A supervised request is valid only for this completed writer and recovery path. */

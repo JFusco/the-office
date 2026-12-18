@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { resolve } from 'node:path';
 import type { HarnessRequest, StageResult, TicketJob } from '../../../../src/shared';
-import { rootArtifact, sha } from '../../../store/readback-evidence';
+import { originalWikiChecks, verifyWriterChecks } from './checks';
 import type { Store } from '../../../store/store';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { subjectEffects } from '../../harness/subject-effects';
@@ -17,14 +16,6 @@ type Selection = NonNullable<HarnessRequest['wikiBase']>['selection'];
 export function hasWikiContinuation(store: Store, job: TicketJob): boolean {
     const resume = job.baseRefreshResume;
     return !!resume && (!!resume.wikiBase || !!store.state.coordination?.requests?.some(r => r.id === resume.requestId && r.wikiBase));
-}
-
-export function checkedFiles(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
-    const root = resolve(delivery.store.dataRoot,'ticket-work',job.id);
-    const files = result.evidence.filter(e => e.kind === 'checks' && e.commit === result.commit && e.path)
-        .map(e => rootArtifact(root,e.path));
-    if (!files.length) throw Error('Saved checks on this exact head are required');
-    return files;
 }
 
 /** Read current subject writes, including those issued by the original or resumed writer. */
@@ -64,6 +55,10 @@ export async function verifyWikiRefs(delivery: GitHubDelivery, job: TicketJob, s
     if (refs.candidate !== published || refs.target !== target || (await delivery.api('commits/' + store.project.target)).sha !== target)
         throw Error('The approved published head or target moved');
     await sessionBridge?.refresh();
+    assertWikiOwners(delivery,job,ownId);
+}
+
+export function assertWikiOwners({store,sessionBridge}: GitHubDelivery, job: TicketJob, ownId?: string) {
     for (const key of [job.key,'GH-' + job.pr]) {
         const owner = sessionBridge?.forProject(store,key,ownId);
         if (!owner?.fresh || !owner.complete || owner.project !== store.project.id || owner.key !== key || owner.ownership.status !== 'clear')
@@ -87,14 +82,12 @@ export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob,
         {cwd:job.worktree,readOnly:true,env:{GIT_NO_REPLACE_OBJECTS:'1'}});
     if (actual.trim() !== [wiki.tree,local,target].join(' ') || currentTarget !== target)
         throw Error('The final merge must match the checked integration tree, saved merge and approved target');
-    // Acceptance saves this result before validating it. Every earlier step remains historical evidence.
-    const history = job.steps.at(-1)?.result === result ? job.steps.slice(0,-1) : job.steps;
-    const earlierPaths = new Set(history.flatMap(s => s.result.evidence.filter(e => e.path).map(e => resolve(e.path))));
-    if (!history.some(s => s.stage === 'update-base' && s.result.commit === local) ||
-        !checkedFiles(delivery,job,result).some(f => f.sha256 !== sha('') && !earlierPaths.has(f.path)))
-        throw Error('The new head requires fresh nonempty developer checks');
     await delivery.engine.maintenance.verifyCandidate({ issue: Number(job.key.slice(3)), worktree: job.worktree,
         branch: job.branch, head: result.commit, summary: 'Read back the approved wiki merge' });
     await verifyWikiRefs(delivery,job,wiki.selection,'result',job.id);
     settledWikiEffects(delivery.store,job,[admitted.id,currentAssignment()?.claim.id || '']);
+    if (originalWikiChecks(delivery.store,job,local,result) !== wiki.originalChecks)
+        throw Error('The original wiki checks changed during the update');
+    verifyWriterChecks(delivery.store,job,result);
+    return true;
 }

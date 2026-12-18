@@ -3669,8 +3669,8 @@ For local preservation only, a conflicting PR may still record an older base. Be
 At the three-update limit, an operator may authorize one continuation of a completed, checked
 conflict merge overtaken by a direct wiki merge. Use `POST /api/commands?project=<project>`
 with action `resume-wiki-base`, the issue `key` and `wikiBase` containing the exact `job`,
-`worker`, stopped-card `episode`, `published` head, `local` merge, `target` commit and `graphBlob` Git object ID. Repeating
-the same selection returns the original request, including any refusal. The automatic limit
+`worker`, stopped-card `episode`, `published` head, `local` merge, `target` commit and `graphBlob` Git object ID.
+Once admitted, repeating the same selection returns the original request, including any later refusal. The automatic limit
 and earlier steps stay intact.
 
 The local merge must have the published head and previous target as parents. The new target
@@ -3687,7 +3687,9 @@ commits once and runs the repository checks on the new head.
 The claimed reconciliation rechecks owners, original work, writes, the Block card and live
 refs. The scheduler returns the card before the next writer can start. The new merge must
 match the checked tree, both selected parents and the current target, with fresh checks on
-that new head. A passed writer’s open PR metadata finding stays in history for harness
+that new head. The writer saves nonempty check logs in a new directory reserved for its
+delivery claim. The Office verifies the original step and its check files before dispatch
+and again before accepting the new result. A passed writer’s open PR metadata finding stays in history for harness
 publication and independent readiness review. Neither that finding nor the earlier review
 approves the new head. Other blocking findings still prevent recovery.
 
