@@ -1,3 +1,4 @@
+import { verifyConflictTarget } from './conflict-target';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { currentAssignment } from '../../workers/assignment-context';
@@ -82,9 +83,10 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
     const pr = await delivery.verifyPR(job, true);
     const target = await delivery.api('commits/' + store.project.target);
     if (pr.state !== 'open' || pr.draft || pr.merged_at || pr.head?.sha !== job.head ||
-        pr.head?.ref !== job.branch || pr.base?.ref !== store.project.target || pr.base?.sha !== target.sha ||
+        pr.head?.ref !== job.branch || pr.base?.ref !== store.project.target || !pr.base?.sha ||
         !sha.test(target.sha || ''))
         throw new Error('The open PR or its target changed during read-back');
+    await verifyConflictTarget(delivery, job, pr, target.sha);
     const read = async (...args: string[]) => (await delivery.execute('git', args, {
         cwd: job.worktree, readOnly: true, timeout: 15000, env: { GIT_OPTIONAL_LOCKS: '0', GIT_ALLOW_PROTOCOL: '' },
     })).trim();
@@ -99,14 +101,16 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
     if (localTarget !== target.sha && (localTarget || await read('rev-parse', '--is-shallow-repository') !== 'false'))
         throw new Error('Incomplete local history cannot establish a stale base');
     if (localTarget === target.sha && await read('merge-base', target.sha, head) === target.sha) {
+        if (pr.base.sha !== target.sha) throw Error('A historical PR base cannot authorize ordinary reconciliation');
         if (checkedHead !== head) throw new Error('The saved candidate was already preserved by an earlier recovery');
         return false;
     }
     await delivery.sessionBridge?.refresh();
     const end = await delivery.verifyPR(job, true);
     if (end.state !== pr.state || end.draft !== pr.draft || end.head?.sha !== pr.head.sha ||
-        end.head?.ref !== pr.head.ref || end.base?.sha !== target.sha || end.base?.ref !== pr.base.ref)
+        end.head?.ref !== pr.head.ref || end.base?.sha !== pr.base.sha || end.base?.ref !== pr.base.ref)
         throw new Error('The published head or current target changed during recovery');
+    await verifyConflictTarget(delivery, job, end, target.sha);
     await verifyLocalBase(delivery, job, checkedHead);
     guard();
     const saved = await salvageWorktree(delivery.execute, {
