@@ -98,7 +98,7 @@ test('executeRequest retains the recovered base step and reaches ordinary stale-
     const f = await stopped('base');
     const execute = quotaBaseSalvage(f);
     vi.spyOn(GitHubDelivery.prototype, 'verifyPR').mockImplementation(async () => structuredClone(f.pr));
-    const coordinator = { execute, sessionBridge: f.delivery.sessionBridge } as Coordinator;
+    const coordinator = { execute, sessionBridge: f.delivery.sessionBridge } as unknown as Coordinator;
     f.request.status = 'queued';
     await withAssignment(f.claim, 'delivery', () => executeRequest(f.store, f.engine, coordinator, f.request));
     expect(f.request.status, f.request.detail).toBe('completed');
