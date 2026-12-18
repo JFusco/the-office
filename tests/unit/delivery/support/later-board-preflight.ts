@@ -42,7 +42,7 @@ function historicalRuns(job: TicketJob) {
     return workers;
 }
 
-export async function laterBoardPreflight() {
+export async function laterBoardPreflight(history?: (subject: string) => unknown[]) {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(dispatch));
     const f = fakeGitHub(5, { onDisk: true });
@@ -53,6 +53,7 @@ export async function laterBoardPreflight() {
             phase: 'verify', attempts: 3, owner: 'developer', findingAttempts: { F1: 3 }, pendingFindingIds: [],
             sourceStage: 'review', sourceHead: writerHeads[2],
         } });
+    if (history) { delete initial.repairCycle; initial.admittedAssignees = ['JFusco']; }
     const prior = historicalRuns(initial);
     store.state.workLog!.push(...prior);
     const [issue] = f.state.cards, pr = { id: 'pr-card', kind: 'PullRequest', number: 156, status: 'review', editedAt: '2026-11-30T13:00:00Z' };
@@ -70,13 +71,25 @@ export async function laterBoardPreflight() {
     let onMutation: ((item: string, option: string, before: boolean) => void) | undefined;
     let timelineIncomplete = false;
     let afterRead = (_query: string, _target: string) => {};
+    let stale: 'verified' | 'unrelated' | 'contradiction' | undefined;
     const commands: Execute = async (program, args, options) => {
         const gql = program === 'gh' && args[1] === 'graphql' ? JSON.parse(options!.input!) : {};
         const query: string = gql.query || '';
+        if (stale && program === 'gh' && args[1].endsWith('/compare/' + BASE + '...' + f.state.targetTip))
+            return JSON.stringify({ status: 'ahead', behind_by: 0, ahead_by: 1, base_commit: { sha: BASE },
+                merge_base_commit: { sha: stale === 'unrelated' ? HEAD : BASE } });
+        if (stale && query.includes('baseRef{target{oid}}')) {
+            const ref = { target: { oid: f.state.targetTip } }, repo = { nameWithOwner: store.project.repository };
+            return JSON.stringify({ data: { repository: { ref, pullRequest: {
+                number: initial.pr, url: initial.prUrl, state: 'OPEN', isDraft: false, headRefOid: HEAD, headRefName: initial.branch,
+                baseRefOid: BASE, baseRefName: 'main', baseRef: ref, headRepository: repo, baseRepository: repo,
+                mergeable: stale === 'contradiction' ? 'MERGEABLE' : 'CONFLICTING', mergeStateStatus: 'DIRTY',
+            } } } });
+        }
         if (query.includes('timelineItems')) {
             const field = query.includes('pullRequest(number:') ? 'pullRequest' : 'issue';
             const res = JSON.stringify({ data: { viewer: { login: 'JFusco' }, repository: { nameWithOwner: store.project.repository,
-                [field]: { number: gql.variables.number, timelineItems: { nodes: changes, pageInfo: { hasNextPage: timelineIncomplete } } },
+                [field]: { number: gql.variables.number, timelineItems: { nodes: history?.(field) ?? changes, pageInfo: { hasNextPage: timelineIncomplete } } },
             } } });
             afterRead(query, '');
             return res;
@@ -86,6 +99,7 @@ export async function laterBoardPreflight() {
         if (query.startsWith('mutation')) onMutation?.(gql.variables.item, gql.variables.option, false);
         if (lose && !failedOnce && query.startsWith('mutation') && gql.variables.item === issue.id) {
             failedOnce = true;
+            if (history) issue.status = 'review';
             issue.editedAt = observed;
             vi.setSystemTime(new Date(stopped));
             throw new Error('HTTP 499 after provider applied board write');
@@ -106,7 +120,7 @@ export async function laterBoardPreflight() {
     await runStage();
     expect(job()).toMatchObject({ status: 'blocked', stop: { kind: 'uncertain-effect', at: stopped },
         detail: expect.stringContaining('HTTP 499') });
-    expect(issue.status).toBe('progress');
+    expect(issue.status).toBe(history ? 'review' : 'progress');
     expect(work).not.toHaveBeenCalled();
     expect(f.state.mutations).toHaveLength(1);
     lose = false;
@@ -126,13 +140,19 @@ export async function laterBoardPreflight() {
         return context;
     };
     const request = () => store.state.coordination!.requests!.at(-1)!;
-    const execute = async (intent: HarnessRequest = request()) => {
+    const execute = async (intent: HarnessRequest = request(), leaveRunning = false) => {
         const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: intent.id }, 'schedule', intent.action)!;
         await withAssignment(claim, 'delivery', () => executeRequest(store, engine, coordinator, intent));
-        store.finishClaim(claim.id, 'completed');
+        if (!leaveRunning) store.finishClaim(claim.id, 'completed');
+        return claim.id;
     };
     const advanceTarget = () => { f.state.targetTip = 'f'.repeat(40); f.state.prs[0].base.sha = f.state.targetTip; };
-    return { f, job, request, get store() { return store; }, get engine() { return engine; }, coordinator, sessionBridge, issue, pr, changes, prior, work, reopen, execute, observe, runStage, advanceTarget,
+    const laggingBase = (mode: NonNullable<typeof stale>) => {
+        stale = mode;
+        f.state.prs[0].mergeable_state = 'dirty';
+        return f.state.targetTip = 'e'.repeat(40);
+    };
+    return { f, job, request, delivery, laggingBase, get store() { return store; }, get engine() { return engine; }, coordinator, sessionBridge, issue, pr, changes, prior, work, reopen, execute, observe, runStage, advanceTarget,
         onMutation: (fn: typeof onMutation) => { onMutation = fn; },
         timelineIncomplete: (value: boolean) => { timelineIncomplete = value; },
         owner: (value: string) => { owner = value; }, afterRead: (fn: typeof afterRead) => { afterRead = fn; }, refresh };

@@ -1680,6 +1680,26 @@ IT's pass and the `reconcile-read-retries` command alike).
   card and settles its Effect before crediting the move. That read-back sends no card mutation and
   grants no counted retry.
 
+  An operator can select one receiptless HTTP 499 issue-card miss on a later conflict by supplying
+  the exact project, ticket, published head and `boardMiss` with `preflight` (the original board
+  preflight ID), `effect` (its exact Status Effect ID) and `target` (the current target SHA) to
+  `reconcile-base-update`. Automatic requests cannot acquire that selection. After ten minutes the
+  claimed reader checks the previous verified In review move, the harness's earlier park of the
+  PR card, the complete intervening history and both unchanged revisions twice. A competing
+  owner, a sent Block, a later edit, a different checkout or a changed target stops recovery.
+  A stale PR base requires proof of its ancestry and independent confirmation that the original
+  PR still conflicts against the selected live branch.
+
+  The harness uses Effects to record that the move never landed, preserves the failed observation
+  with the reader claim and releases the unsent stop in the same transaction. If startup interrupts
+  that claim after the transaction commits, only the exact retired claim can support the handoff.
+  Both the reader and writer check for competing requests. The single conflict writer leaves both
+  cards untouched. The harness rechecks ownership and provider evidence before dispatch and checks
+  the original job, both parents and the target before accepting the result. Independent review and
+  validation remain in force. Merge admission and final dispatch both require the saved settlement.
+  An unrelated rejected dispatch still blocks merge.
+  Finish or hold this recovery before downgrading to a reader without these checks.
+
   Success returns to ordinary stage admission under the same claim. Another transient preflight
   failure exhausts the read allowance. A person resumes that stop by returning its card to the lane
   it was stopped from (the card-return rule above). Writer restart counts, salvage refs and repair
@@ -3680,7 +3700,7 @@ A stopped push publisher can reconcile an original failed release with an exact 
 
 When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
 
-For local preservation only, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate or publication.
+For local preservation or the operator-selected board-miss continuation described under Published base updates, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate except for that operator-selected board-miss continuation. Publication still requires its ordinary authority and checks.
 
 
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.

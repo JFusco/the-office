@@ -1,3 +1,4 @@
+import { requireMissedProof, verifyMissedBoard } from './missed-board-settlement';
 import { assertBoardContinuation } from './board-block-history';
 import { blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
 import { currentAssignment } from '../../workers/assignment-context';
@@ -18,6 +19,7 @@ import type { TicketJob } from '../../../src/shared';
 export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, guard: () => void) {
     const { store } = delivery, saved = job.baseBoardPreflight;
     const admitted = assertBoardContinuation(store, job);
+    requireMissedProof(store, job);
     if (!saved || saved.acceptedHead || job.stage !== 'update-base') return;
     const receipt = structuredClone(saved);
     const inputs = deliveryInputSha256(store, job.key);
@@ -59,6 +61,7 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
     }
     async function verify(final = false) {
         assertCurrent();
+        if (receipt.missed) return verifyMissedBoard(delivery, job, assertCurrent, final);
         const inventory = delivery.sessionBridge;
         if (receipt.blockedContinuation) {
             if (job.stoppedCard?.phase !== 'released') throw new Error('The stopped-card return is incomplete');
@@ -97,5 +100,5 @@ export function resumedBoardPreflight(delivery: GitHubDelivery, job: TicketJob, 
         await requireBoardPreflightOwner(delivery, job, async () => inventory?.forProject(store, job.key));
         assertCurrent();
     }
-    return { operation, target: receipt.target, verify };
+    return { operation, target: receipt.target, verify, preserveCards: !!receipt.missed };
 }

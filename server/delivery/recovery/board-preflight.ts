@@ -1,3 +1,4 @@
+import { settleMissedBoard } from './missed-board-preflight';
 import { assertBoardAdmissionClaim, blockedBoardHistory, blockedBoardId } from './board-block-history';
 import { assertBlockedBoardWork, blockedOwnerRefusal, proveBlockedBoard } from './board-block-proof';
 import { holdReason } from '../../office/project-holds';
@@ -108,6 +109,12 @@ export async function reconcileBoardPreflight(delivery: GitHubDelivery, request:
         assertCurrent();
     };
     assertCurrent(); await ownerGuard();
+    if (request.boardMiss) {
+        if (!ordinary || currentAssignment()?.lane !== 'delivery' || claim.lane !== 'delivery')
+            throw Error('Only the original ordinary board move is eligible for operator settlement');
+        await settleMissedBoard(delivery, job, request, pending[0], ordinary.effect, commits, assertCurrent, ownerGuard);
+        return true;
+    }
     let proof: BaseBoardPreflight | undefined;
     const blocked = admission.block ? await proveBlockedBoard(delivery, job, 'blocked', ownership, assertCurrent) : undefined;
     if (blocked) {

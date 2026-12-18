@@ -254,7 +254,7 @@ export class GitHubDelivery {
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
             if (job.stage === 'update-base' && job.baseRefreshResume) await verifyResumedBaseUpdate(this, job);
-            if (harnessDelivers(this.store, job) && job.stage === 'update-base') {
+            if (harnessDelivers(this.store, job) && job.stage === 'update-base' && !recoveredBoard?.preserveCards) {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
                 const guard = () => { preflight.guard(); authority(); };

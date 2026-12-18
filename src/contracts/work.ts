@@ -306,6 +306,9 @@ export interface HarnessRequest {
     observation?: ReadObservation;
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */
     boardPreflightId?: string;
+    /** A local operator requests a no-write continuation for one exact missed preflight. */
+    boardMiss?: { preflight: string; effect: string; target: string };
+    boardMissSettlement?: { effectDigest: string; proofDigest: string; writer?: string; acceptedDigest?: string };
     /** The original stop this completed read-back admitted, retained independently of the job proof. */
     boardBlockAdmission?: {
         job: string; episode: string; original: string; claim?: string; pr: number; branch: string; worktree: string;

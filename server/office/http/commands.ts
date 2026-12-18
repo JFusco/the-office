@@ -1,4 +1,5 @@
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
+import { enqueueMissedBoard } from '../../scheduling/missed-board-request';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { quotaRestartDecision } from '../../delivery/attempts/quota/operator-restart';
@@ -246,6 +247,10 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'reconcile-activation':
             case 'reconcile-review': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-base-update': {
+                if (parsed.boardMiss !== undefined) {
+                    if (url.searchParams.get('project') !== store.project.id) throw Error('Exact project required');
+                    return json({ accepted: true, id: enqueueMissedBoard(store, key, head, parsed.boardMiss).id }, 202);
+                }
                 const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
                 const original = jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker;
                 return json({ accepted: true, id: enqueueRequest(store, action, key, head || (original && original.id) || '').id }, 202);

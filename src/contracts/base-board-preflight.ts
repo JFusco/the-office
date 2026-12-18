@@ -19,6 +19,8 @@ export interface BaseBoardPreflight {
     cards: { item: string; option: string; revision: string }[];
     requestId: string;
     acceptedHead?: string;
+    /** Original unresolved observation preserved after the dispatch was proved not landed. */
+    missed?: { claim: string; update: import('../shared').BoardUpdate; episode: string; settledAt: string; sourceError: string };
     /** One later ownership stop on the same pre-writer candidate. */
     blockedContinuation?: BlockedBoardContinuation;
 }
