@@ -2,7 +2,7 @@ import { assertCandidateScope } from '../../initiative/candidate';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
 import { automationMergePolicy } from './automation-merge';
-import { assertAutomationEffects } from './automation-effects';
+import { assertAutomationEffects, guardBoardMerge } from './automation-effects';
 import { assertAutomationAuthority } from './automation-authority';
 import { adoptionFor, botOf } from '../repairs/bot-redo/ledger';
 import { requestBotRedo } from '../repairs/bot-redo/request';
@@ -80,6 +80,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
         throw new Error(`${job.key} is held: ${holdReason(this.store.project, job.key)}`);
     if (attempted)
         throw new Error('Prior merge attempt needs read-back; it will not be repeated');
+    const boardGuard = guardBoardMerge(this.store, job);
     const adoption = adoptionFor(this.store, job);
     const binding = adoption && { adoption: adoption.id, bot: botOf(adoption), pr: adoption.pr, issue: adoption.issue };
     const p = await this.verifyPR(job, true);
@@ -155,8 +156,10 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
             if (!greenOnly && await refreshMergeReview(this, job, current, true)) throw new FreshMergeReview(job.detail);
             assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
             assertCandidateScope(this.store,job);
+            boardGuard?.();
             if (greenOnly && binding) assertAutomationAuthority(this.store, this.jobs, job, payload.sha, binding);
         },
+        claim: () => { boardGuard?.(); return undefined; },
         dispatch: async (value) => {
             job.mergeAttempt = { head: value.sha, at: this.store.clock.now().toISOString() };
             this.store.save();

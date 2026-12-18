@@ -40,6 +40,9 @@ export function scheduleStoppedCards(store: Store) {
         }
         const card = job.stoppedCard;
         if (!card || card.phase === 'released' || card.phase === 'commented' && ['blocked', 'interrupted'].includes(job.status) && !priorMove(store, job, card, true)?.dispatchedAt) continue;
+        if (card.phase === 'pending' && requests.some(r => r.action === 'reconcile-base-update' && r.key === job.key &&
+            r.head === job.head && r.boardMiss && r.boardPreflightId === r.boardMiss.preflight &&
+            ['working', 'queued'].includes(r.status) && job.boardUpdates?.some(u => u.uncertainEffect === r.boardMiss!.effect))) continue;
         const existing = requests.find(r => r.action === CARD_ACTION && r.key === job.key && r.head === card.id);
         if (existing?.status === 'working' || existing?.status === 'queued') continue;
         if (existing?.stop) {

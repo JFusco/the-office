@@ -1,6 +1,23 @@
+import { boardMissRequest, missedBoardSettlement } from '../recovery/missed-board-settlement';
 import { workKey, type TicketJob } from '../../../src/shared';
 import { redoEffects, settledRequest } from '../repairs/bot-redo/ledger';
 import type { Store } from '../../store/store';
+
+/** Ordinary jobs with an operator settlement must retain the same evidence through merge dispatch. */
+export function guardBoardMerge(store: Store, job: TicketJob) {
+    const request = boardMissRequest(store, job);
+    if (!request && !job.baseBoardPreflight?.missed) return;
+    const check = () => {
+        const effect = request?.boardMiss && store.getEffect(request.boardMiss.effect);
+        if (!effect || boardMissRequest(store, job) !== request || !job.baseBoardPreflight?.acceptedHead ||
+            !missedBoardSettlement(store, job, effect)?.writer)
+            throw Error('Original board settlement and accepted writer proof required before merge');
+        // Preserve the existing exception for the current head's own unsent merge intent.
+        assertAutomationEffects(store, job, true);
+    };
+    check();
+    return check;
+}
 
 /**
  * Unknown external writes remain blockers, for this job and for every bot redo request on its PR whichever job made
@@ -11,6 +28,7 @@ export function assertAutomationEffects(store: Store, job: TicketJob, currentMer
     const own = (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[]).map(row => JSON.parse(row.body));
     const rows = new Map([...own, ...(job.pr ? redoEffects(store, job.pr) : [])].map(e => [e.id, e]));
     if ([...rows.values()].some(e => e.status !== 'verified' && !(e.status === 'rejected' && !e.dispatchedAt) &&
+        !(job.baseBoardPreflight?.acceptedHead && missedBoardSettlement(store, job, e)?.writer) &&
         !(currentMerge && !job.mergeAttempt && e.id === job.mergeIntentId && e.operation === 'github-merge' &&
             e.payload?.sha === job.head && !e.dispatchedAt && ['prepared', 'dispatching'].includes(e.status)) &&
         !(activeEffectId && e.id === activeEffectId && e.status === 'prepared' && !e.dispatchedAt) && !settledRequest(store, e)) ||
