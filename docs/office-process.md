@@ -3663,6 +3663,9 @@ A stopped push publisher can reconcile an original failed release with an exact 
 
 When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
 
+For local preservation only, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate or publication.
+
+
 At the three-update limit, an operator may authorize one continuation of a completed, checked
 conflict merge overtaken by a direct wiki merge. Use `POST /api/commands?project=<project>`
 with action `resume-wiki-base`, the issue `key` and `wikiBase` containing the exact `job`,
@@ -3687,9 +3690,6 @@ match the checked tree, both selected parents and the current target, with fresh
 that new head. A passed writer’s open PR metadata finding stays in history for harness
 publication and independent readiness review. Neither that finding nor the earlier review
 approves the new head. Other blocking findings still prevent recovery.
-
-For local preservation only, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate or publication.
-
 
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
 
