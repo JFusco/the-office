@@ -11,6 +11,7 @@ import {brainAuditRetryFingerprint} from '../maintenance/brain/brain-audit-reuse
 import {closeoutRecoveryCandidate} from '../delivery/recovery/closeout/closeout-recovery-evidence';
 import { partialLocalCleanupCandidate } from '../delivery/recovery/closeout/local-worktree-removal';
 import { completedConflictDraftCandidate, postConflictPreparationEvidence } from '../delivery/recovery/preparation/post-conflict-preparation';
+import { draftHandoff, clearHandoffOwner } from '../delivery/recovery/preparation/draft-handoff';
 import { publishedDraftConflictCandidate } from '../delivery/recovery/preparation/published-draft-conflict';
 import {postConflictReadbackCandidate,preparationReadbackCandidate} from '../delivery/recovery/preparation/preparation-readback';
 import { validationReadbackCandidate } from '../delivery/recovery/validation/validation-readback';
@@ -133,6 +134,17 @@ export async function runDeliveryRecoveries(context: ITContext): Promise<void> {
                     if(it.recoveries[key]){current.add(key);if(!recoveryHeld(context,key)){const existing=it.recoveries[key],pending=state.coordination.requests?.find(r=>r.id===existing.requestId&&['queued','working'].includes(r.status));existing.status=pending?'retrying':'needs-human';}continue;}
                     await recover(key,job.detail,async()=>enqueueRequest(store,'reconcile-scope-repair',job.key,resume.work.id),'Morgan verifies the exact stopped source repair on the same candidate; this single automatic readback never resets repair or source-acceptance budgets.','Morgan');continue;
                 }
+            }
+            const handoff = draftHandoff(store, job);
+            if (handoff) {
+                if (!it.recoveries[handoff.id]?.attempts && !clearHandoffOwner(store, job.key, offices.sessions?.forProject(store, job.key))) {
+                    followUps.push({ id: handoff.id, owner: 'IT', routine: true,
+                        detail: `${job.key} waits for clear ownership before the draft check. No attempt has been used.` });
+                    continue;
+                }
+                await recover(handoff.id, job.detail, async () => enqueueRequest(store, 'reconcile-preparation', job.key, handoff.episode),
+                    'Morgan verifies the native issue link and published draft before preparation. The missing comment is never resent.', 'Morgan');
+                continue;
             }
             const initialDraft=publishedDraftConflictCandidate(store,job);
             if(initialDraft){await recover(initialDraft.id,job.detail,async()=>enqueueRequest(store,'reconcile-preparation',job.key,initialDraft.work.id),'Morgan verifies the original completed initial draft and current provider conflicts; the scheduler integrates the same PR without replaying publication or accepting sources.','Morgan');continue;}

@@ -15,7 +15,7 @@ import { validCardRead } from './card-read';
 /** Trust only the ledger written during the original live assignment, matched byte for byte
  * to its owned artifact. Neither current source/revision nor a newly supplied file proves history.
  * The v1 publication reads and a board recovery's recorded card read both qualify. */
-function protectedOriginalClaim(store: Store, job: TicketJob, root: string, claim: WorkClaim): boolean {
+export function protectedOriginalClaim(store: Store, job: TicketJob, root: string, claim: WorkClaim): boolean {
     if (!['completed', 'interrupted'].includes(claim.status) || claim.stage !== 'draft' || claim.lane !== 'delivery' ||
         !isDeepStrictEqual(claim.work, { projectId: store.project.id, kind: 'delivery', id: job.id }) ||
         !Number.isFinite(Date.parse(claim.claimedAt)) || !(Date.parse(claim.endedAt) >= Date.parse(claim.claimedAt))) return false;
@@ -45,6 +45,37 @@ function protectedOriginalClaim(store: Store, job: TicketJob, root: string, clai
     });
 }
 
+export const DRAFT_COMMENT_REFUSAL = 'Earlier draft claim has no certain comment receipt; read back its original execution before another write';
+
+const omissionStage = 'draft-comment-omitted';
+const omissionId = (job: TicketJob, head: string) => omissionStage + ':' + job.id + ':' + head;
+const omissionBinding = (store: Store, job: TicketJob) => ({
+    project: store.project.id, repository: store.project.repository, target: store.project.target,
+    job: job.id, key: job.key, pr: job.pr, url: job.prUrl, head: job.head, branch: job.branch,
+});
+
+/** Save the omission with the original recovery, separately from publication reads and Effects. */
+export function recordDraftCommentOmission(store: Store, job: TicketJob, claim: WorkClaim, episode: string) {
+    store.db.prepare('INSERT INTO attempts(id,ticket,stage,status,session,body) VALUES(?,?,?,?,?,?)')
+        .run(omissionId(job, job.head), job.key, omissionStage, 'completed', claim.id,
+            JSON.stringify({ binding: omissionBinding(store, job), episode, request: claim.work.id }));
+}
+
+/** The latest published draft's omission survives card replacement and preparation retries. */
+export function draftCommentOmitted(store: Store, job: TicketJob): boolean {
+    const published = job.steps.filter(step => step.stage === 'draft').at(-1)?.result.commit;
+    if (!published) return false;
+    const saved = store.db.prepare('SELECT ticket,stage,status,body FROM attempts WHERE id=?')
+        .get(omissionId(job, published)) as { ticket: string; stage: string; status: string; body: string } | undefined;
+    if (!saved) return false;
+    // A published CI repair can advance the accepted job head without another draft.
+    // Bind the omission to its publication. Preparation still verifies the current head.
+    if (saved.ticket !== job.key || saved.stage !== omissionStage || saved.status !== 'completed' ||
+        !isDeepStrictEqual(JSON.parse(saved.body).binding, { ...omissionBinding(store, job), head: published }))
+        throw Error('Saved draft comment omission no longer matches the published candidate');
+    return true;
+}
+
 /** All former draft claims need their original live read ledger; no current observation can backfill one. */
 export function assertDraftClaimHistory(store: Store, job: TicketJob, root: string, current?: string) {
     const claims = store.db.prepare('SELECT body FROM work_claims WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: job.id })) as { body: string }[];
@@ -59,7 +90,7 @@ export function assertDraftClaimHistory(store: Store, job: TicketJob, root: stri
         const claim: WorkClaim = JSON.parse(row.body);
         if (claim.id === current || claim.stage !== 'draft') return false;
         return !protectedOriginalClaim(store, job, root, claim);
-    })) throw new Error('Earlier draft claim has no certain comment receipt; read back its original execution before another write');
+    })) throw new Error(DRAFT_COMMENT_REFUSAL);
 }
 
 /** One issue-link comment per original job/issue/PR. Historical uncertain writers are never replayed. */

@@ -1,3 +1,5 @@
+import { draftCommentOmitted } from '../publication/link-draft-issue';
+import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
 import { publisherReviewEvidence } from '../readiness/publisher-review-evidence';
 import { publisherReviewStart } from '../readiness/publisher-target';
 import { verifyResumedBaseUpdate } from '../recovery/stale-base-update';
@@ -150,7 +152,14 @@ export class GitHubDelivery {
     async reconcileNativeDelivery(key: string) { return reconcileNativeDelivery.call(this, key); }
     async api(path: string) { return JSON.parse(await this.execute('gh', ['api', `repos/${this.store.project.repository}${path ? `/${path}` : ''}`], { cwd: this.store.project.repo, timeout: 60000, readOnly: true })); }
     async readinessPolicy(head: string) { return readiness.readinessPolicy.call(this, head); }
-    async verifyPR(job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => Promise<any>, observed?: (value: unknown) => void) { return readiness.verifyPR.call(this, job, requireTarget, read, observed); }
+    async verifyPR(job: TicketJob, requireTarget = false, read?: (kind: 'pull-request' | 'issue-links' | 'issue-links-pages') => Promise<any>, observed?: (value: unknown) => void) {
+        const claim = currentReviewAssignment()?.claim;
+        const omitted = requireTarget && job.stage === 'prepare-pr' && claim?.work.kind === 'reconciliation' &&
+            claim.stage === 'reconcile-preparation' && draftCommentOmitted(this.store, job);
+        const pr = await readiness.verifyPR.call(this, job, requireTarget, read, observed);
+        if (omitted) assertDraftHandoffPR(job, pr, this.store.project.repository);
+        return pr;
+    }
     /** True only on positive evidence that the job's PR is already merged; any read failure is not evidence. */
     async mergedOutside(job: TicketJob): Promise<boolean> { try { return !!(await this.verifyPR(job, true)).merged_at; } catch { return false; } }
     async preparationChecksPending(job: TicketJob, result: StageResult): Promise<boolean>  { return preparationChecksPending.call(this, job, result); }
@@ -332,7 +341,9 @@ export class GitHubDelivery {
             const role: Role = stageRole(job.stage);
             if (job.stage === 'prepare-pr') {
                 if (metadataAppliesToHead(this.store, job)) assertMetadataBinding(this, job);
-                const current = await this.verifyPR(job);
+                const omitted = draftCommentOmitted(this.store, job);
+                const current = await this.verifyPR(job, omitted);
+                if (omitted) assertDraftHandoffPR(job, current, project.repository);
                 if (metadataAppliesToHead(this.store, job) && (current.head.sha !== job.head || current.head.ref !== job.branch))
                     throw new Error('Bound metadata head changed before preparation; no overwrite or worker');
                 job.head = current.head.sha;
