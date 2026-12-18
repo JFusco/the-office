@@ -1,3 +1,4 @@
+import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
 import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
 import { publisherReviewEvidence } from '../readiness/publisher-review-evidence';
@@ -253,7 +254,7 @@ export class GitHubDelivery {
                 if (current.state !== 'open' || current.head.sha !== expectedRemote || current.head.ref !== job.branch)
                     throw new Error('Published repair identity or draft state changed; reconcile before source work');
             }
-            if (job.stage === 'update-base' && job.baseRefreshResume) await verifyResumedBaseUpdate(this, job);
+            const verifyWikiDispatch = job.stage === 'update-base' && job.baseRefreshResume ? await verifyResumedBaseUpdate(this, job) : undefined;
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && !recoveredBoard?.preserveCards) {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
@@ -369,7 +370,7 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'implement' && !technicalPhase)
                 instructions = implementInstruction(project, job, issue.number, root);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
-                instructions = conflictRefreshInstruction(project, job, root, recoveredBoard?.target);
+                instructions = conflictRefreshInstruction(project, job, job.baseRefreshResume?.wikiBase ? createWikiChecks(this.store,job) : root, recoveredBoard?.target);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             if (!job.baseRefreshResume) instructions += `\n${writerRestartInstruction(job, !technicalPhase && harnessDelivers(this.store, job))}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
@@ -414,6 +415,7 @@ export class GitHubDelivery {
                     try { await checkPlanWriter(this, job); preflight.guard(); }
                     catch (error) { throw planningHoldError(error); }
                 }
+                if (verifyWikiDispatch) await verifyWikiDispatch();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
                 workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { knowledgeHints, ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
