@@ -23,6 +23,9 @@ const states = {
     unconfirmed: 'Awaiting proof', waiting: 'Waiting for evidence', progressing: 'Following delivery', verified: 'Completion verified',
 };
 const actions: Record<string, string> = {
+    'reconcile-preparation': 'Requested preparation reconciliation', 'reconcile-validation': 'Requested validation reconciliation',
+    'check-lesson-coverage': 'Requested a fresh coverage review from Harper',
+    'observe-dependencies': 'Requested a dependency check', repair: 'Proposed a repair for verification',
     refresh: 'Requested updated observations', reconcile: 'Requested reconciliation', reassess: 'Requested fresh review', brief: 'Briefed Harper', wait: 'Waiting for evidence',
 };
 

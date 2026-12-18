@@ -13,6 +13,7 @@ import { acceptMetadataReview, requireMetadataReview } from '../../../../server/
 import { digest } from '../../../../server/store/readback-evidence';
 import { descriptionContext, reviewCopy } from '../../../../server/delivery/parking/description-context';
 import { descriptionSuggestion } from '../../../../server/overlord/supervision/description';
+import { caseTools } from '../../../../server/overlord/investigation/case-tools';
 import { available } from '../../../../server/overlord/supervision/inbox';
 import { leads } from '../../../../server/overlord/investigation/sources';
 import { candidates, reserve, runInvestigation } from '../../../../server/overlord/investigation/wake';
@@ -93,6 +94,7 @@ test('the offer requires real current check IDs, safe text and unchanged evidenc
 
 test.each(['missing', 'invalid checks'] as const)('the investigation records a refusal for a %s draft without admitting a reassessment', async fault => {
     const { job, store, draft, writes } = await setup();
+    store.state.coordination!.enabled = true;
     const work = { projectId: store.project.id, kind: 'delivery' as const, id: job.id };
     const read = () => leads(store, [{ work, stage: job.stage, eligibility: { state: 'blocked' } } as never], [], () => 'clear');
     const candidate = candidates(store, read)[0], offer = available(store, candidate.lead, candidate.last);
@@ -104,7 +106,7 @@ test.each(['missing', 'invalid checks'] as const)('the investigation records a r
         return { command: '', read: '', finding: entry.finding, next: 'Review the description.', briefTeam: false, revisitMinutes: 0,
             takeover: { owner: 'overlord', reason: 'Correct the description', operation: 'reassess',
                 description: fault === 'missing' ? null : { ...draft, evidence: ['invalid'] } } };
-    }, offer);
+    }, { choices: caseTools(store, candidate.lead, candidate.last, entry.claim) });
     expect(latest(store)[0]).toMatchObject({ state: 'waiting', finding: entry.finding,
         takeover: { reason: 'Correct the description' }, next: expect.stringContaining(fault === 'missing' ? 'required' : 'current-head checks') });
     expect(latest(store)[0].intervention).toBeUndefined();

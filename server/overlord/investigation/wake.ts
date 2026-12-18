@@ -2,9 +2,14 @@ import { requiresObservation } from './outcome';
 import { canRecheck, pendingDecisions } from './outbox-outcome';
 import { currentOutbox } from '../../conversations/current-outbox';
 import { paused, lastControl } from '../cases/pause';
-import { available as offer, type Choice } from '../supervision/inbox';
+import { caseTools } from './case-tools';
+import { preparePatch } from './source-repair';
+import { relatedPR } from './readback';
+import { takeoverRefusal } from './takeover';
+import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
+import { refreshUntilComplete } from '../../workers/bounded-session-refresh';
 import { supplement } from './inventory';
-import { finishPlan } from './dispatch';
+import { finishPlan, type Tools } from './dispatch';
 import { ownTicket } from '../../office/ticket-key';
 import { interruption, missingCoverage, sameResearch } from './continuity';
 import { join } from 'node:path';
@@ -126,7 +131,7 @@ export function reserve({ store, lead, last, continuing }: Candidate, release: s
 }
 
 export async function runInvestigation(candidate: Candidate, entry: Entry, enabled: () => boolean,
-    run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>, option?: Choice) {
+    run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>, tools?: Tools) {
     const { read, store } = candidate;
     const control = lastControl(store, entry.id);
     let reason: string | undefined, exact = false;
@@ -160,7 +165,7 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
             const now = store.clock.now();
             // Transaction rollback restores the store, but not this caller's journal entry.
             const staged: Entry = { ...entry, state: result ? 'waiting' : 'continue', at: now.toISOString() };
-            const refusal = result?.takeover && finishPlan(store, staged, read().find(l => l.id === entry.id), candidate.last, option, result);
+            const refusal = result?.takeover && finishPlan(store, staged, read().find(l => l.id === entry.id), candidate.last, tools, result);
             if (result) {
                 entry.pendingAdvice = staged.pendingAdvice = !refusal && result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
                 entry.pendingAdviceEvidence = staged.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
@@ -263,6 +268,15 @@ export function nextInvestigation(queue: Candidate[]) {
         b.lead.rows.length - a.lead.rows.length)[0];
 }
 
+/** Require clear ownership of both the original ticket and its published PR. */
+export function caseOwnership(store: Store, key: string, owner: (key: string) => string) {
+    const issue = owner(key);
+    if (issue !== 'clear') return issue;
+    const job = store.state.coordination?.jobs?.find(j => j.key === key && ['blocked', 'interrupted'].includes(j.status));
+    const pr = job && relatedPR(job);
+    return pr ? owner('GH-' + pr) : issue;
+}
+
 /** One Office-wide turn budget per normal drive. The HTTP caller supplies no work identity or tools. */
 export function wake(offices: Offices, data: string, release: string, open: () => boolean) {
     const dir = join(data, 'overlord'), config = followPolicy(dir);
@@ -273,20 +287,33 @@ export function wake(offices: Offices, data: string, release: string, open: () =
     for (const [project, item] of offices.entries) {
         const { store } = item;
         if (store.state.paused || store.state.draining) continue;
-        const read = () => projectLeads(offices, item, key => owner(project, key), !!config.policy.supervise);
+        const read = () => projectLeads(offices, item, key => caseOwnership(store, key, ticket => owner(project, ticket)),
+            !!config.policy.supervise);
         queue.push(...candidates(store, read, available, !!config.policy.supervise));
     }
     if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === investigationStage))) return 'busy';
     const candidate = nextInvestigation(queue);
     if (!candidate || !available()) return 'idle';
-    const choice = config.policy.supervise ? offer(candidate.store, candidate.lead, candidate.last) : undefined;
     const entry = reserve(candidate, release);
     if (!entry) return 'busy';
+    const tools: Tools = { choices: [] };
     void offices.operations.run(() => runInvestigation(candidate, entry, available, async (current, save) => {
-        const result = await investigate(candidate.store, entry, data, config.policy, current, save, undefined, undefined, choice);
-        if (result?.takeover?.operation) await offices.sessions.refresh();
+        const { store, lead, last } = candidate;
+        if (config.policy.supervise) tools.choices = caseTools(store, lead, last, entry.claim);
+        const result = await investigate(store, entry, data, config.policy, current, save, undefined, undefined, tools.choices);
+        if (result && takeoverRefusal(result)) return result;
+        if (result?.takeover?.operation) await refreshUntilComplete(offices.sessions);
+        if (result?.takeover?.operation === 'repair' && current()) {
+            const item = offices.entries.get(store.project.id);
+            const repair = tools.choices.find(tool => tool.action === 'repair');
+            if (repair && item?.store === store) {
+                const delivery = new GitHubDelivery(store, item.engine, item.coordinator?.execute, offices.sessions);
+                tools.patch = await preparePatch(delivery, repair, join(dir, 'investigations', entry.folder, 'work'), current);
+                await refreshUntilComplete(offices.sessions);
+            }
+        }
         return result;
-    }, choice)).catch(() => {
+    }, tools)).catch(() => {
         // The interrupted reservation is retained. A later wake re-reads the source before any new turn.
     });
     return 'started';
