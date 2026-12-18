@@ -12,6 +12,7 @@ import { admitImprovement } from '../knowledge/admit-improvement';
 import { blockedBoardId } from '../delivery/recovery/board-block-history';
 import { boardPreflightCandidate, reconcileBoardPreflight } from '../delivery/recovery/board-preflight';
 import {hasSavedPrerequisiteResult,handoffSavedPrerequisites} from '../delivery/recovery/implementation/saved-prerequisite-handoff';
+import { reconcileDraftHandoff } from '../delivery/recovery/preparation/reconcile-draft-handoff';
 import {publishedDraftConflictCandidate,reconcilePublishedDraftConflict} from '../delivery/recovery/preparation/published-draft-conflict';
 import {completedConflictDraftCandidate,reconcileCompletedConflictDraft} from '../delivery/recovery/preparation/post-conflict-preparation';
 import {reconcileActivation} from '../delivery/recovery/implementation/activation-recovery';
@@ -228,7 +229,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                     };
                     // Native-checkpoint recovery requires a new exact-original intent; legacy empty-head recovery stays unchanged.
                     if(!request.head)throw new Error('An exact original preparation worker intent is required');
-                    if(job?.stage==='draft'&&publishedDraftConflictCandidate(store,job))await reconcilePublishedDraftConflict(delivery,job,request.head,request.id,ownership as any);
+                    if (job?.stage === 'draft' && request.head === job.stoppedCard?.id) await reconcileDraftHandoff(delivery, job, request, ownership);
+                    else if(job?.stage==='draft'&&publishedDraftConflictCandidate(store,job))await reconcilePublishedDraftConflict(delivery,job,request.head,request.id,ownership as any);
                     else if(job?.stage==='draft')await reconcileCompletedConflictDraft(delivery,request.key,request.head,ownership as any,request.id);
                     else await reconcilePreparationReadback(delivery,request.key,request.head,ownership as any,request.id);
                 }else await delivery.reconcilePreparation(request.key);

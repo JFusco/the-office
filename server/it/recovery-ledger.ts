@@ -52,7 +52,10 @@ export async function reconcileRecoveryLedger(context: ITContext): Promise<void>
             const resumeRequest=resumeJob&&state.coordination?.requests?.find(request=>request.id===r.requestId&&request.action==='reconcile-scope-repair'&&request.key===resumeJob.key);
             const resumeApplied=!!resumeJob?.scopeRepairResumes?.some(proof=>{try{return proof.intentId===resumeRequest?.id&&proof.originalWorkId===resumeRequest.head&&artifact(store,proof.proofPath).sha256===proof.proofSha256;}catch{return false;}});
             const unresolvedResume=resumeJob&&!['completed','cancelled'].includes(resumeJob.status)&&!resumeApplied;
-            if (unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
+            const unresolvedDraft = id.startsWith('draft-handoff:') && state.coordination?.jobs?.some(job =>
+                job.id === id.split(':')[1] && job.stoppedCard?.id === id.split(':')[2] &&
+                job.stage === 'draft' && ['blocked', 'interrupted'].includes(job.status));
+            if (unresolvedDraft || unresolvedCheckpoint || unresolvedDelivery || unresolvedImplementation || unresolvedValidation || unresolvedPreparation || unresolvedCore || unresolvedResume || repeatConflictRepairUnresolved(store,id) || completedConflictDraftUnresolved(store,id) || publishedDraftConflictUnresolved(store,id)) {
                 current.add(id);
                 const job = state.coordination?.jobs?.find(job => id.split(':').includes(job.id));
                 const checkpoint = checkpointId === null ? undefined : state.coordination?.checkpoints.find(checkpoint => checkpoint.id === checkpointId);

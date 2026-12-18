@@ -33,6 +33,7 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         const job = matches[0], original = store.state.workLog?.filter(w => w.id === request.head && w.requestId === job.id && w.ticket === job.key) || [];
         let bound = false;
         if (request.action === 'reconcile-stopped-card') bound = !!job.stoppedCard && request.head === job.stoppedCard.id;
+        else if (request.action === 'reconcile-preparation' && job.stage === 'draft' && job.stoppedCard && request.head === job.stoppedCard.id) bound = true;
         else if (request.action === 'reconcile-pr-metadata') {
             const p = request.prMetadataRecovery, r = job.prMetadataRepair?.original;
             bound = !!p && p.jobId === job.id && p.head === job.head && request.head === job.head &&

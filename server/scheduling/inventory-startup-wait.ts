@@ -1,3 +1,4 @@
+import { clearHandoffOwner } from '../delivery/recovery/preparation/draft-handoff';
 import { priorMove } from '../delivery/stopped-card/board-write';
 import { historicalRepairRefusal } from '../delivery/pipeline/technical-review/assignment';
 import { readReviewAttempt } from '../delivery/pipeline/technical-review/receipt-store';
@@ -64,6 +65,10 @@ function stoppedBaseRefresh(store: Store, request: Pick<HarnessRequest, 'action'
 export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'> &
     Partial<Pick<HarnessRequest, 'id'>>, bridge?: Pick<SessionBridge, 'firstCompleteAt'> & Partial<Pick<SessionBridge, 'forProject'>>): WorkEligibility | null {
     if (request.status !== 'queued') return null;
+    if (request.action === 'reconcile-preparation' && request.head && store.state.coordination?.jobs?.some(job =>
+        job.key === request.key && job.stage === 'draft' && job.status === 'blocked' && job.stoppedCard?.id === request.head) &&
+        (!bridge?.firstCompleteAt || !clearHandoffOwner(store, request.key, bridge.forProject?.(store, request.key, request.id))))
+        return { state: 'waiting', reason: 'Waiting for clear ownership before the draft check', owner: 'Office', nextCheckAt: null };
     const reviewRepair = stoppedReviewRepair(store, request), baseRefresh = pendingQuotaBaseRecovery(store, request) || stoppedBaseRefresh(store, request);
     if (reviewRepair || baseRefresh ? !bridge?.firstCompleteAt : bridge?.firstCompleteAt === '' && readsInventory(store, request))
         return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
