@@ -358,8 +358,8 @@ export interface TicketJob {
     parked?: { refusalStep?: number; stage: string; reason: string; at: string; published: boolean; release?: ReleaseWait; releaseCheckedAt?: string; releaseBaselineAt?: string; releaseFound?: string; instruction?: string; marker?: string;
         technicalReview?: { attempt: string; step: number; head: string; pickup: string; pickupEnabled?: boolean; blockVerified?: boolean; supersededAt?: string };
         metadata?: import('./contracts/metadata-park').MetadataParkBinding; unconfirmed?: { write: string; error: string }[]; stopped?: string; commentReadError?: string; readBackChecked?: number; readBackQueued?: string; continuationQueued?: string };
-    /** Unpublished harness-worded parks released for a fresh review, each with when and why (`server/delivery/parking/release-metadata-park.ts`). */
-    releasedParks?: (NonNullable<TicketJob['parked']> & { releasedAt: string; releaseReason: string })[];
+    /** Harness parks released for review or recovery, including published returns through pickup (pickupReturn), with when and why. */
+    releasedParks?: (NonNullable<TicketJob['parked']> & { releasedAt: string; releaseReason: string; pickupReturn?: true })[];
     /** Times the harness returned this job to the pickup lane after its npm release wait was met. */
     releaseUnparks?: number;
     /** The step whose sign-in wait the harness already returned to pickup once (`server/delivery/parking/sign-in-unpark.ts`). */
@@ -370,6 +370,8 @@ export interface TicketJob {
     decisions?: ApproachDecision[];
     skippedStages?: Record<string, string>;
     reviewContext?: {
+        metadataSha256?: string;
+        metadataWorkerId?: string;
         head: string;
         issueUpdatedAt: string;
         prUpdatedAt: string;
