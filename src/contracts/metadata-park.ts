@@ -33,6 +33,7 @@ export interface MetadataParkBinding {
     observed: string[];
     /** Every required card, read back in Block before the decision comment was first sent. */
     verified?: { items: string[]; at: string };
-    /** An explicit operator recheck of this published park and head. */
-    recheck?: { head: string; parkSha256: string; requestedAt: string; actor: 'operator' };
+    /** Who requested reassessment of this published park and head. */
+    recheck?: { head: string; parkSha256: string; requestedAt: string } &
+        ({ actor: 'operator' } | { actor: 'overlord'; receipt: string });
 }

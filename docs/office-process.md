@@ -1847,9 +1847,9 @@ The observation distinguishes a verified Office publication, an operator selecti
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
 open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted
-conflict integration can carry an advisory from the earlier independent review. The Office requires
-the same explicit open advisory in that review, the accepted update and the current blocked Lead
-result. The original developer claim and PM decision, exact-head checks and verified publication bind
+conflict integration can carry an advisory from the earlier independent review or introduce a
+new one. A new advisory must have no earlier occurrence under the same ID. In either case the
+accepted update and the current blocked Lead result must each explicitly mark it open and advisory. The original developer claim and PM decision, exact-head checks and verified publication bind
 the update. Protected QA findings, pending repairs and explicit blockers remain protected. The
 harness also proves the live description is its own, written for an earlier head of this pull request
 and unedited since.
@@ -4722,5 +4722,7 @@ See [professional memory](knowledge-loop.md#professional-memory) for the records
 ### Outside queue supervision
 
 An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
+
+For an eligible published metadata stop, Overlord may request reassessment of the original review. The decision records Overlord as the requester. A claimed Office pass checks the saved review, live scope, description ownership and card history again before returning any cards. Only the ordinary metadata assessment can propose a correction. Publication, read-back and a fresh independent Lead verdict remain mandatory.
 
 If the Office explicitly declines a missing offer before admission, a later checked drive may submit the same decision once when the offer returns. A new ownership check and the original model receipt are required. Uncertain results remain held for read-back.

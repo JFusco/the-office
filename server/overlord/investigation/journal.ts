@@ -12,7 +12,7 @@ export type Entry = Lead & {
     finding: string; next: string; turns: number; attempts: number; folder: string; session?: string;
     handoffId?: string; pendingAdvice?: string; pendingAdviceEvidence?: string;
     referredAdvice?: string[];
-    intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'wait'; receipt: string; revision: string };
+    intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'reassess' | 'wait'; receipt: string; revision: string };
     /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
     turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<Tool,
         { status: 'requested' | 'completed' | 'failed'; result?: string }>> };

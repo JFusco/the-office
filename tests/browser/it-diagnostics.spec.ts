@@ -76,3 +76,24 @@ test('a blocked Ellis desk opens the matching outbox record', async ({ page, req
  await reason.getByRole('button', { name: 'Open outbox item' }).click();
  await expect(page.getByRole('heading', { name: 'Verify vendor review', exact: true, level: 2 })).toBeVisible();
 });
+
+test('Ellis gives one short explanation for repeated reports and expands the original evidence on demand', async ({ page, request }) => {
+ test.skip(!fixtureMode, 'Uses the synthetic Office snapshot');
+ const followUps = Array.from({ length: 12 }, (_, i) => ({
+  id: String(i), owner: 'Morgan', detail: 'Worker ' + i + ' reported workspace routing discovery failed. Full investigation notes.'
+ }));
+ const investigations = followUps.map(({ id }) => ({ id, source: { requestId: 'learning:' + id } }));
+ const it = { projectId: 'cec', checkedAt: new Date().toISOString(), reports: [], followUps, investigations };
+ expect((await request.post('/__fixture/snapshot?project=cec', { data: { it } })).ok()).toBe(true);
+ await page.goto('/');
+ await page.getByRole('button', { name: 'Visit Ellis, IT specialist', exact: true }).click();
+ const reason = page.getByRole('region', { name: 'Why Ellis is blocked' });
+ await expect(reason.getByText('Morgan needs to review 12 follow-ups.')).toBeVisible();
+ await expect(reason.getByText(/trouble finding their workspace/)).toBeVisible();
+ const detail = reason.getByText(/Worker 11 reported/);
+ await expect(detail).toBeHidden();
+ await reason.getByText('Follow-up details (12)').press('Enter');
+ await expect(detail).toBeVisible();
+ await reason.getByText('Follow-up details (12)').click();
+ await expect(detail).toBeHidden();
+});

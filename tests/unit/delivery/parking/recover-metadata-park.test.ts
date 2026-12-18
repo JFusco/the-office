@@ -8,6 +8,7 @@ import { metadataReturnEffectIds } from '../../../../server/delivery/parking/met
 import { resumeParked } from '../../../../server/delivery/parking/resume';
 import { requeuePRReview } from '../../../../server/scheduling/review-transitions';
 import { conflictMetadataAdvisories } from '../../../../server/delivery/publication/conflict-metadata-advisories';
+import { acceptedConflictUpdate } from '../../../../server/delivery/publication/accepted-conflict-update';
 import { REPOSITORY } from '../support/fake-github';
 import type { Finding, StageResult } from '../../../../src/shared';
 
@@ -16,14 +17,14 @@ const baseline = '2026-11-01T00:00:00Z';
 const note: Finding = { id: 'applicability-inference', status: 'open', advisory: true, summary: 'Retained caveat', expected: '', actual: '', attempts: 0 };
 const wholeSecond = (time: string) => new Date(Math.floor(Date.parse(time) / 1000) * 1000).toISOString();
 
-function setup() {
+function setup(updateFindings: Finding[] = [structuredClone(note)]) {
     const f = metadataParkFixture(), { job, store, result, pr } = f;
     const now = store.clock.now().getTime();
     store.clock = { ...store.clock, now: () => new Date(now) };
     const evidence = { id: 'checks', kind: 'checks' as const, path: '/fixture/checks', summary: 'Current checks', commit: job.head,
         environment: 'Office harness', url: '', observedAt: store.clock.now().toISOString() };
     const passed = { ...result, outcome: 'passed' as const, blocker: '', findings: [], evidence: [] };
-    const update = { ...passed, findings: [structuredClone(note)], evidence: [evidence] };
+    const update = { ...passed, findings: updateFindings, evidence: [evidence] };
     const publication = (head: string): StageResult => ({ ...passed, commit: head, evidence: [{ ...evidence, commit: head }],
         receipts: [{ id: 'draft-pr', action: 'github-pr-publish', target: job.prUrl, verified: true, uncertain: false,
             detail: `PR #${job.pr} head ${head} read back` }] });
@@ -142,6 +143,72 @@ async function parkWithoutComment(f: ReturnType<typeof setup>) {
     expect(f.writes.moves).toEqual(['issue-card>block']);
     f.hooks.before = undefined;
 }
+
+async function supervised() {
+    const { leads } = await import('../../../../server/overlord/investigation/sources');
+    const { projectInbox } = await import('../../../../server/overlord/supervision/inbox');
+    const { intervene } = await import('../../../../server/overlord/supervision/decision');
+    const f = setup(), { store, job } = f;
+    await f.park();
+    const read = (owner = 'clear') => {
+        const choices: Parameters<typeof intervene>[0] = [];
+        const work = { projectId: store.project.id, kind: 'delivery', id: job.id };
+        const current = leads(store, [{ work, stage: job.stage, eligibility: { state: 'blocked' } } as never], [], () => owner);
+        const packet = projectInbox(store, current, choices);
+        return { choices, packet };
+    };
+    const { choices, packet } = read();
+    const selected = { action: 'reassess' as const, revision: choices[0]?.revision, finding: 'The review confirms a discrepancy.', next: 'Check the publication.' };
+    return { ...f, read, packet, select: () => intervene(choices, selected, 'e'.repeat(40)) };
+}
+
+test('the outside model requests one published reassessment and the Office verifies both card returns', async () => {
+    const f = await supervised();
+    expect(f.packet.blocked[0].option?.action).toBe('reassess');
+    const steps = f.packet.blocked[0].evidence?.steps;
+    expect(steps?.at(-1)?.open).toHaveLength(2);
+    const advisory = { advisory: true, summary: 'Retained caveat', observed: '', expected: '' };
+    expect(steps?.find(step => step.stage === 'update-base')?.open).toContainEqual(advisory);
+    expect(steps?.find(step => step.stage === 'lead-pr')?.open).toContainEqual(advisory);
+    expect(f.read('uncertain').choices).toHaveLength(0);
+    const result = f.select();
+    expect(f.job.parked?.metadata?.recheck).toMatchObject({ actor: 'overlord', receipt: result.receipt });
+    expect(f.job.status).toBe('queued');
+    expect(() => f.select()).toThrow();
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+    await f.run(() => finishMetadataPark(f.delivery, f.job));
+    expect(f.job.prMetadataRepair?.phase).toBe('assessment');
+    expect(f.job.stage).toBe('prepare-pr');
+    expect(f.writes.moves.slice(-2)).toEqual(['issue-card>review', 'pr-card>review']);
+    expect(f.state.mutations.some(attempt => attempt.method === 'PATCH')).toBe(false);
+});
+
+test('a changed review invalidates an offer and a failed check cannot cycle the same decision', async () => {
+    const f = await supervised();
+    const review = f.job.reviewContext!;
+    review.issueUpdatedAt = '2026-11-04T00:00:00Z';
+    expect(() => f.select()).toThrow();
+    review.issueUpdatedAt = baseline;
+    f.select();
+    f.addHumanComment();
+    await expect(f.run(() => finishMetadataPark(f.delivery, f.job))).rejects.toThrow();
+    expect(f.job.status).toBe('blocked');
+    expect(f.job.parked?.metadata?.recheck).toBeUndefined();
+    expect(f.read().choices.filter(c => c.action === 'reassess')).toHaveLength(0);
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+});
+
+test('an interrupted supervised reassessment preserves the published park and uncertain return without another offer', async () => {
+    const f = await supervised();
+    f.select();
+    f.loseResponse();
+    await expect(f.run(() => finishMetadataPark(f.delivery, f.job))).rejects.toThrow('synthetic lost return response');
+    expect(f.job.parked?.metadata?.recheck).toBeUndefined();
+    expect(f.job.parked?.published).toBe(true);
+    expect(f.returnEffects().map(effect => effect.status)).toEqual(['uncertain']);
+    expect(f.read().choices.filter(c => c.action === 'reassess')).toHaveLength(0);
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block', 'issue-card>review']);
+});
 
 test('a published metadata park requires an exact operator recheck and queues normal preparation after two verified returns', async () => {
     const f = setup();
@@ -423,4 +490,37 @@ test('the delivery pass keeps an ordinary published park without an exact rechec
     expect(f.job.parked?.published).toBe(true);
     expect(f.writes.moves).toHaveLength(2);
     expect(f.writes.posts).toHaveLength(1);
+});
+
+test('a new advisory from the accepted conflict update reaches body-only assessment', async () => {
+    const f = setup();
+    f.job.steps[0].result.findings = [];
+    await f.park();
+    await f.recheck();
+    expect(f.job.parked).toBeUndefined();
+    expect(f.job.prMetadataRepair?.binding.staleDescription?.head).toBe(earlier);
+    expect(f.job.prMetadataRepair?.binding.findingIds).toEqual(['pr-metadata']);
+    expect(f.job.stage).toBe('prepare-pr');
+});
+
+test('a conflict update cannot relabel an older finding or admit a duplicate Lead note', () => {
+    const f = setup(), steps = f.job.steps;
+    const eligible = () => conflictMetadataAdvisories(f.store, f.job, [note]).has(note.id);
+    steps[0].result.findings = [];
+    expect(eligible()).toBe(true);
+    steps[1].result.findings = [structuredClone(note)];
+    expect(eligible()).toBe(false);
+    steps[1].result.findings = [];
+    steps[0].result.findings = [{ ...note, advisory: false }];
+    expect(eligible()).toBe(false);
+    steps[0].result.findings = [];
+    steps.at(-1)!.result.findings.push(structuredClone(note));
+    expect(eligible()).toBe(false);
+});
+
+test('an accepted conflict update cannot admit a Lead-only note', () => {
+    const f = setup([]);
+    f.job.steps[0].result.findings = [];
+    expect(acceptedConflictUpdate(f.store, f.job, 2, f.job.decisions![0].at)).toBe(true);
+    expect(conflictMetadataAdvisories(f.store, f.job, [note])).toEqual(new Set());
 });
