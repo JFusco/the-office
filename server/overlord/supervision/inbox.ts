@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { employeeDecision } from '../../../src/contracts/initiative';
+import { reassessment } from './reassessment';
 import { completedWriter } from './writer';
 import { currentOutbox } from '../../conversations/current-outbox';
 import { optionalTeam } from '../../initiative/records';
@@ -19,7 +20,7 @@ import { projectLeads } from '../investigation/wake';
 import { sourceFacts, type Lead } from '../investigation/sources';
 
 export const short = (s = '') => redactEvidence(s.replaceAll(homedir(), '<home>')).slice(0, 480);
-export type Choice = { store: Store; lead: Lead; last: Entry | undefined; revision: string; action: 'brief' | 'reconcile'; worker?: ReturnType<typeof completedWriter> };
+export type Choice = { store: Store; lead: Lead; last: Entry | undefined; revision: string; action: 'brief' | 'reconcile' | 'reassess'; assessment?: ReturnType<typeof reassessment>; worker?: ReturnType<typeof completedWriter> };
 
 /** Match a decision to the same underlying work, never to a similarly named ticket in another project. */
 export function available(store: Store, lead: Lead, last?: Entry): Choice | undefined {
@@ -34,13 +35,18 @@ export function available(store: Store, lead: Lead, last?: Entry): Choice | unde
         job && (competingPlanWork(store, job) || job.status !== 'blocked' || job.pr && holdReason(store.project, 'GH-' + job.pr))) return;
     const pending = store.state.coordination?.requests?.filter(q => q.key === lead.key) ?? [];
     if (pending.some(q => ['working','queued'].includes(q.status))) return;
+    const assessment = job && reassessment(store, job);
+    if (assessment) {
+        const revision = digest([store.project.id, lead.id, lead.evidence, 'reassess', assessment.revision, last?.at, last?.state]);
+        return { store, lead, last, revision, action: 'reassess', assessment };
+    }
     const writer = job && completedWriter(store, job);
     const original = writer && !pending.some(q => q.head === writer.worker) ? writer : undefined;
     if (!original && (last?.pendingAdvice || !store.state.knowledge?.enabled || !follow ||
         openHandoff(follow, { projectId: store.project.id, messages: store.state.messages, claims, workLog: store.state.workLog || [] }) ||
         !['job','ticket','maintenance'].includes(follow.source.kind) || !['unresolved','needs-input'].includes(follow.disposition))) return;
     const action = original ? 'reconcile' : 'brief';
-    const revision = digest([store.project.id, lead.id, lead.evidence, action, original, last?.at, last?.state]);
+    const revision = digest([store.project.id, lead.id, lead.evidence, action, original, job?.steps?.slice(-4), last?.at, last?.state]);
     return { store, lead, last, revision, action, worker: original };
 }
 
@@ -53,9 +59,19 @@ export function projectInbox(store: Store, leads: Lead[], choices: Choice[], ena
         const { job, guidance } = sourceFacts(store, lead.work, lead);
         return { id: lead.id, key: lead.key, kind: lead.work.kind, owner: lead.owner,
             stages: lead.rows.map(row => row.stage), reason: short(job?.detail || lead.signals[0] || guidance.action),
+            evidence: option && job && {
+                pr: job.pr, head: job.head, steps: (job.steps ?? []).slice(-4).map(({ stage, result }) => ({
+                    stage, outcome: result.outcome, commit: short(result.commit), summary: short(result.summary),
+                    checks: (result.evidence ?? []).filter(e => e.kind === 'checks').slice(0, 3).map(e => short(e.summary)),
+                    open: (result.findings ?? []).filter(f => f.status === 'open').slice(0, 4).map(f => ({
+                        advisory: f.advisory === true, summary: short(f.summary), observed: short(f.actual), expected: short(f.expected),
+                    })),
+                })),
+            },
             previous: option ? short(last?.finding) : undefined, next: option ? short(last?.next) : undefined,
             option: option && { revision: option.revision, action: option.action,
-                reason: option.worker ? job?.stage === 'implement' ? 'Completed implementation awaiting proof and independent review' :
+                reason: option.assessment ? 'Request Office verification of a stale description and fresh independent review' :
+                    option.worker ? job?.stage === 'implement' ? 'Completed implementation awaiting proof and independent review' :
                     'Completed conflict update awaiting proof and current target checks' : 'Unresolved follow-up for Harper' } };
     }).sort((a,b) => a.id.localeCompare(b.id));
     const coordination = store.state.coordination;

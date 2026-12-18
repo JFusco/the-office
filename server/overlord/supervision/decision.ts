@@ -1,3 +1,4 @@
+import { queueReassessment } from './reassessment';
 import type { Decision } from './contract';
 import { referInvestigation } from '../../knowledge/blocker-followups';
 import { enqueueRequest } from '../../scheduling/requests';
@@ -22,7 +23,9 @@ export function intervene(choices: Choice[], value: Decision, release: string) {
         entry.finding = short(value.finding);
         entry.next = short(value.next);
         let receipt: string | undefined;
-        if (value.action === 'reconcile' && job && current.worker) {
+        if (value.action === 'reassess' && job && current.assessment) {
+            receipt = queueReassessment(store, job, current.assessment);
+        } else if (value.action === 'reconcile' && job && current.worker) {
             const action = job.stage === 'implement' ? 'reconcile-implementation' : 'reconcile-base-update';
             const request = enqueueRequest(store, action, job.key, current.worker.worker);
             request.supervisedWriter = current.worker;
