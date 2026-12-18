@@ -1,3 +1,6 @@
+import { outboxText, type ActionBinding } from './outbox-evidence';
+import { disposition } from './outbox-outcome';
+import { observed, requiresObservation, successor } from './outcome';
 import type { Coverage } from './continuity';
 import { homedir } from 'node:os';
 import { workKey, type ProgressionItem, type WorkRef } from '../../../src/contracts/work';
@@ -15,7 +18,7 @@ import { digest } from '../repair-case';
 import { sourceHistory } from './source-history';
 
 type CaseWork = Omit<WorkRef, 'kind'> & { kind: string };
-type SourceBinding = { ticketRunId?: string; checkpointId?: string };
+type SourceBinding = { actionBinding?: ActionBinding; decisionIds?: string[]; providerStop?: { at: string }; ticketRunId?: string; checkpointId?: string; first?: string };
 
 const caseKey = (work: CaseWork) => workKey(work as WorkRef);
 const isJira = (work: CaseWork) => work.kind === 'delivery' && work.id.startsWith('ticket:');
@@ -86,15 +89,19 @@ export function sourceFacts(store: Store, work: CaseWork, binding?: SourceBindin
         evidence: diagnostic.report?.evidence, refs: diagnostic.reportEvidence,
         summary: evidenceText(diagnostic.report?.summary), recommendation: evidenceText(diagnostic.report?.recommendation),
         blocker: evidenceText(diagnostic.report?.blocker || diagnostic.lastError) };
-    const verified = job ? job.status === 'completed' && nativeDeliveryResolved(store, 'native-delivery:' + job.id)
+    const verified = requiresObservation(work)
+        ? observed(state, work.id, binding?.providerStop?.at ?? binding?.first)
+        : work.kind === 'outbox' ? disposition(store, work.id, binding?.actionBinding, binding?.decisionIds)
+        : job ? job.status === 'completed' && job.candidateCleanup?.status !== 'pending' && nativeDeliveryResolved(store, 'native-delivery:' + job.id)
         : isJira(work) ? !!binding?.ticketRunId && !!ticket?.pilot && ticket.stage === 'complete'
         : run ? maintenanceCompleted(run, checkpoint)
         : message && message.from === 'it' && message.id.startsWith('it-report:')
             ? !!readOnlyHistory(store, message, () => unsettledEffects(store))
             : follow?.disposition === 'confirmed';
+    const superseded = !!(run && checkpoint && successor(state, run, store.clock.now()));
     const hold = [key, run?.id, checkpoint?.id, run?.originalIssue].map(id => id && holdReason(store.project, id)).find(Boolean);
     const history = sourceHistory(store, job, run, ticket, message);
-    return { job, run, checkpoint, ticket, candidateCommit, key, verified, guidance, follow, recoveries, diagnosis, nudge, handoff, reply, hold, history };
+    return { job, run, checkpoint, ticket, candidateCommit, key, verified, superseded, guidance, follow, recoveries, diagnosis, nudge, handoff, reply, hold, history };
 }
 
 /** Coalesce only reciprocal links. A checkpoint by itself is still a useful lead. */
@@ -105,7 +112,7 @@ function original(store: Store, work: CaseWork): CaseWork {
     return run ? { ...work, kind: 'maintenance', id: run.id } : work;
 }
 
-export type Lead = ReturnType<typeof leads>[number] & { deliveryLane?: boolean };
+export type Lead = ReturnType<typeof leads>[number] & { deliveryLane?: boolean; actionBinding?: ActionBinding; awaitingProof?: true };
 export function leads(store: Store, progress: ProgressionItem[], incidents: Incident[],
     ownership: (key: string, run?: MaintenanceRun, checkpoint?: DailyCheckpoint, hold?: string) => string | { owner: string; coverage: Coverage }) {
     const groups = new Map<string, { work: CaseWork; rows: ProgressionItem[]; signals: { identity: string; detail: string }[] }>();
@@ -130,7 +137,9 @@ export function leads(store: Store, progress: ProgressionItem[], incidents: Inci
         const current = projected.get(caseKey(ref));
         if (current && !current.some(r => r.eligibility.state === 'blocked' ||
             r.eligibility.state === 'waiting' && !s.expected && r.stage !== 'it-investigation')) continue;
-        const detail = ['revision ' + incident.revision, evidenceText(s.evidence), s.expected, s.unsettledEffect ? 'Unsettled Effect' : ''];
+        // The same provider or outbox text can also arrive through an incident.
+        const evidence = s.kind === 'provider' || s.kind === 'outbox' ? outboxText(s.evidence) : evidenceText(s.evidence);
+        const detail = ['revision ' + incident.revision, evidence, s.expected, s.unsettledEffect ? 'Unsettled Effect' : ''];
         group(ref).signals.push({ identity: [incident.id, s.stage, s.episode, s.head, incident.cause.kind].join(' '),
             detail: detail.filter(Boolean).join(' | ') });
     }

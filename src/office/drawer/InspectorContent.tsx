@@ -7,6 +7,7 @@ import { withoutIdentifiers } from '../without-identifiers';
 import { PanelHeader } from '../../ui/PanelHeader';
 import { TelemetryPanel } from '../../telemetry/TelemetryPanel';
 import { ServiceHealthPanel } from '../../health/ServiceHealthPanel';
+import { OverlordPanel } from '../overlord/OverlordPanel';
 import { PMQueue } from '../../work/PMQueue';
 import { WorkSummary } from '../../work/WorkSummary';
 import { ProjectSettings, SettingsPanel } from '../settings/SettingsPanel';
@@ -103,6 +104,7 @@ export function InspectorContent(props: InspectorProps) {
       ) : null}
       {selection.kind === 'outbox' ? (
         <Outbox
+          onSelect={onSelect}
           harper={()=>onSelect({kind:'agent',id:'knowledge'})}
           onOpen={(id) => onSelect({ kind: 'outbox', id })}
           key={selection.id || 'tray'}
@@ -114,7 +116,8 @@ export function InspectorContent(props: InspectorProps) {
         />
       ) : null}
       {selection.kind === 'ticket' && <SelectedTicket key={selection.id} {...props} selection={selection} pmName={pmName} />}
-      {selection.kind === 'pm-queue' ? <PMQueue reduced={props.reduced} snapshot={snapshot} onOpen={onOpenProject} /> : null}
+      {selection.kind === 'overlord' && <OverlordPanel selection={selection} onSelect={onSelect} onOpenBrain={props.onOpenBrain}/>}
+      {selection.kind === 'pm-queue' ? <PMQueue onSelect={onSelect} reduced={props.reduced} snapshot={snapshot} onOpen={onOpenProject} /> : null}
       {selection.kind === 'agent' && <AgentDesk {...props} />}
       {selection.kind === 'mailbox' && <Mailbox snapshot={snapshot} act={act} busy={busy} preferences={preferences} onSelect={onSelect}/>}
       {selection.kind === 'azure' && github ? <GitHubPanel snapshot={snapshot} act={act} busy={busy} /> : null}

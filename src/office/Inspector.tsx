@@ -126,7 +126,7 @@ export default function Inspector(props: InspectorProps) {
       }}
       className={cx(
         'fixed top-topbar right-0 bottom-dock z-45 flex flex-col border-l border-drawer-line bg-drawer shadow-drawer backdrop-blur-drawer will-change-transform overscroll-contain max-compact:top-topbar-compact max-compact:bottom-dock-compact',
-        expanded
+        selectedPage.kind === 'overlord' ? 'w-drawer wide:w-drawer-wide max-compact:w-full' : expanded
           ? 'w-drawer-expanded'
           : 'w-drawer wide:w-drawer-wide max-tablet:w-drawer-tablet max-compact:w-[min(100vw,var(--spacing-drawer))]',
         selection.kind === 'people' && 'transition-[width] duration-(--duration-drawer-page) ease-scene-enter reduce-motion:transition-none',

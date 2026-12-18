@@ -5,6 +5,7 @@ import { conflictMetadataAdvisories } from './conflict-metadata-advisories';
 import { readDescriptionHistory } from './description-history';
 import { matchesBoundDescription } from './description-continuity';
 import { metadataWorkspace } from './metadata-workspace';
+import { reviewedDescription } from '../parking/reviewed-description';
 import { ownDescription } from './own-description';
 import type { Store } from '../../store/store';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -21,6 +22,8 @@ function notAncestor(error: unknown): boolean {
 }
 
 export function staleMetadataCompanions(store: Store, job: TicketJob, others: Finding[], authoredHead?: string): boolean {
+    const recheck = job.parked?.metadata?.recheck;
+    if (recheck?.actor === 'overlord' && recheck.suggestion) return reviewedDescription(job, others, authoredHead);
     const carried = metadataCarriedAdvisoryIds(store, job), integrated = conflictMetadataAdvisories(store, job, others, authoredHead);
     return others.every(finding => finding.advisory !== false && (carried.has(finding.id) || integrated.has(finding.id)));
 }

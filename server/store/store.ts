@@ -177,6 +177,14 @@ export class Store {
     emit(kind: string, message: string, role?: Role, ticket?: string): OfficeEvent {
         if (!this.transactionDepth)
             return this.transaction(() => this.emit(kind, message, role, ticket));
+        const event = this.note(kind, message, role, ticket);
+        this.state.outbox = currentOutbox(this);
+        return event;
+    }
+    /** A local progress announcement has no outbox transition. Keep it in the same transaction as its claim. */
+    note(kind: string, message: string, role?: Role, ticket?: string): OfficeEvent {
+        if (!this.transactionDepth)
+            return this.transaction(() => this.note(kind, message, role, ticket));
         this.requireActiveTransaction();
         const event: OfficeEvent = { id: 0, at: this.clock.now().toISOString(), kind, message: sanitize(message).slice(0, 1500), role, ticket };
         const inserted = this.statement('INSERT INTO events(body) VALUES(?)').run(JSON.stringify(event));
@@ -185,7 +193,6 @@ export class Store {
         this.state.revision = event.id;
         this.state.serverTime = event.at;
         this.state.events = [event, ...this.state.events].slice(0, 100);
-        this.state.outbox = currentOutbox(this);
         this.pendingEvents.push(event);
         return event;
     }

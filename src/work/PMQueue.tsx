@@ -1,4 +1,7 @@
 import { officeTime } from '../contracts/office-time';
+import { CaseLink, type OpenCase } from '../office/overlord/CaseLink';
+import { useCases } from '../office/overlord/CaseFeed';
+import { queueCase } from '../office/overlord/case-view';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { motion } from 'motion/react';
 import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from 'react';
@@ -46,13 +49,15 @@ type QueueRow = PMQueueItem & {
     signature: ReturnType<typeof transitionKey>;
 };
 
-function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
+function ProjectQueue({rows, snapshot, onOpen, reduced, changes, onSelect}: {
+    onSelect?: OpenCase;
     rows: QueueRow[];
     snapshot: OfficeSnapshot;
     onOpen: (project: string, key: string) => void;
     reduced: boolean;
     changes: ReturnType<typeof useTransitions>;
 }) {
+    const {cases} = useCases();
     const { opened: reading, remember, release, clear } = useDrawerReturnRow<{group: PMQueueItem['group']; identity: string}>();
     const waiting = rows.filter(r => r.group === 'waiting');
     const dependencyOnly = waitingOnlyOnPrerequisites(waiting);
@@ -72,6 +77,7 @@ function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
                 {!items.length && <p className={mutedCopy}>No tickets in this group.</p>}
                 {items.map(row => {
                     const pulse = !reduced && changes.get(row.identity) === row.signature;
+                    const linked = queueCase(cases,row);
                     return <div className="contents" key={row.identity} onBlur={release}><Card as="article">
                         <strong className="text-11 leading-relaxed">{row.projectName} · {row.key}</strong>
                         <Tag className="max-w-full self-start whitespace-normal!" tone={row.progress.state}>
@@ -91,6 +97,7 @@ function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
                             {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
                         </>}
                         <DependencyNotice keys={row.blockedBy || []} snapshot={snapshot} project={row.project} onOpen={onOpen}/>
+                        {linked && onSelect && <CaseLink source="queue" item={linked} onSelect={onSelect}/>}
                         {row.prUrl && <div className="self-start text-10"><TextLink href={row.prUrl} target="_blank" rel="noreferrer">PR #{row.pr} ↗</TextLink></div>}
                         <div><OpenTicketButton identity={row.identity} projectName={row.projectName} focusToRestore={focusToRestore}
                             onFocus={event => remember({group, identity:row.identity}, event.currentTarget)}
@@ -105,16 +112,19 @@ function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
     </>;
 }
 
-export function PMQueue({snapshot, onOpen, reduced = true}: {
+export function PMQueue({snapshot, onOpen, reduced = true, onSelect}: {
+    onSelect?: OpenCase;
     snapshot: OfficeSnapshot;
     onOpen: (project: string, key: string) => void;
     reduced?: boolean;
 }) {
+    const {cases,status} = useCases();
     const rows = pmQueueItems(snapshot).map(row => {
         const progress = ticketProgress(snapshot, row.project, row.key, row);
         const announcedCause = announcedJiraCause(snapshot, row, progress);
         return {...row, progress, announcedCause, identity: row.project + ':' + row.key, signature: queueRowSignature(transitionKey(progress), announcedCause)};
     });
+    const active = status === 'current' ? cases.filter(item => item.state === 'active' && rows.some(row => queueCase([item],row))) : [];
     const changes = useTransitions(snapshot, new Map(rows.map(r => [r.identity,r.signature])), reduced);
     const projects = new Map<string, {name: string; rows: QueueRow[]}>();
     for (const project of snapshot.projects || []) {
@@ -135,12 +145,13 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
         <PanelHeader icon={<Inbox size={26}/>}>PM queue</PanelHeader>
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
             <> · <time dateTime={time}>{officeTime(time)}</time></>}</p>}
+        {onSelect && active.map(item => <CaseLink key={item.project+item.id} source="queue" item={item} onSelect={onSelect}/>)}
         {[...projects].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([id, project]) =>
             <DrawerTopic available={project.rows.length > 0} key={id} title={project.name} detail={project.rows.length}>
-                <ProjectQueue rows={project.rows} snapshot={snapshot} onOpen={onOpen} reduced={reduced} changes={changes}/>
+                <ProjectQueue onSelect={onSelect} rows={project.rows} snapshot={snapshot} onOpen={onOpen} reduced={reduced} changes={changes}/>
             </DrawerTopic>
         )}
         {!rows.length ? <p className={mutedCopy}>The queue is empty.</p> :
-            !rows.some(r => r.group === 'active' || r.group === 'queued') && <p className={mutedCopy}>Nothing can run yet: {waiting.length} waiting{dependencyOnly ? ' on prerequisites' : ''} · {rows.filter(r => r.group === 'stopped').length} stopped for follow-up. Work remains open.</p>}
+            !rows.some(r => r.group === 'active' || r.group === 'queued') && <p className={mutedCopy}>{active.length ? 'Delivery is on hold while Overlord investigates. ' : 'Nothing can run yet: '}{waiting.length} waiting{dependencyOnly ? ' on prerequisites' : ''} · {rows.filter(r => r.group === 'stopped').length} stopped for follow-up. Work remains open.</p>}
     </>;
 }

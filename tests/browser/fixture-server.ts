@@ -128,6 +128,7 @@ createServer(async(req,res)=>{
       return json(res,{error:'Not found'},404);
     }
     if(url.pathname.startsWith('/api/features'))return json(res,featureFixture(state.snapshots[project],url.pathname));
+    if(url.pathname==='/api/overlord/cases' && req.method==='GET')return json(res,{cases:[]});
     if(url.pathname==='/api/health')return json(res,{ok:true,mode:'fixture'});
     if(url.pathname==='/api/assignable-users'){
       const s=state.snapshots[project];

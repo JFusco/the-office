@@ -26,6 +26,8 @@ export interface MetadataParkBinding {
     inputSha256: string;
     /** The pull request the review read, with a digest of its title and body. */
     pr: { number: number; url: string; head: string; branch: string; contentSha256: string };
+    /** Retained only when safe to send to the independent session. Older records have only the digest. */
+    reviewed?: { title: string; body: string };
     route: MetadataParkRoute;
     /** `job.boardUpdates.length` when the park was recorded: only the updates after it are this park's. */
     boardStart: number;
@@ -35,5 +37,5 @@ export interface MetadataParkBinding {
     verified?: { items: string[]; at: string };
     /** Who requested reassessment of this published park and head. */
     recheck?: { head: string; parkSha256: string; requestedAt: string } &
-        ({ actor: 'operator' } | { actor: 'overlord'; receipt: string });
+        ({ actor: 'operator' } | { actor: 'overlord'; receipt: string; suggestion?: { body: string; evidence: string[] } });
 }

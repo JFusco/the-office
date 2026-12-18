@@ -4,7 +4,7 @@ import {
   Camera as CameraIcon, ChartColumn as ChartColumnIcon, Check as CheckIcon, CheckCircle2 as CheckCircle2Icon, ChevronDown as ChevronDownIcon, ChevronRight as ChevronRightIcon,
   CircleHelp as CircleHelpIcon, Clock3 as Clock3Icon, ExternalLink as ExternalLinkIcon, FileText as FileTextIcon, GitPullRequest as GitPullRequestIcon,
   HeartPulse as HeartPulseIcon, Inbox as InboxIcon, LoaderCircle as LoaderCircleIcon, Maximize2 as Maximize2Icon, MessageCircle as MessageCircleIcon,
-  Minus as MinusIcon, Pause as PauseIcon, Play as PlayIcon, Plus as PlusIcon, RefreshCw as RefreshCwIcon, RotateCcw as RotateCcwIcon,
+  Minus as MinusIcon, Pause as PauseIcon, Play as PlayIcon, Radar as RadarIcon, Plus as PlusIcon, RefreshCw as RefreshCwIcon, RotateCcw as RotateCcwIcon,
   Send as SendIcon, Settings2 as Settings2Icon, Users as UsersIcon, X as XIcon, type LucideIcon, type LucideProps,
 } from 'lucide-react';
 // lucide-react 0.468 exposes icons to assistive technology by default. Every icon here is
@@ -22,4 +22,5 @@ export const HeartPulse=decorative(HeartPulseIcon),Inbox=decorative(InboxIcon),L
 export const Minus=decorative(MinusIcon),Pause=decorative(PauseIcon),Play=decorative(PlayIcon),Plus=decorative(PlusIcon),RefreshCw=decorative(RefreshCwIcon),RotateCcw=decorative(RotateCcwIcon);
 export const Send=decorative(SendIcon),Settings2=decorative(Settings2Icon),Users=decorative(UsersIcon),X=decorative(XIcon);
 
+export const Radar=decorative(RadarIcon);
 export const Brain=decorative(BrainIcon);
