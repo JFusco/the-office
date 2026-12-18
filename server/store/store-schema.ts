@@ -29,6 +29,7 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS effects_work_key ON effects(work_key);
     CREATE TABLE IF NOT EXISTS work_claims (id TEXT PRIMARY KEY, work_key TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS active_work_claim ON work_claims(work_key) WHERE status IN ('running','stopping');
+    CREATE INDEX IF NOT EXISTS unfinished_work_claim ON work_claims(work_key) WHERE status <> 'completed';
     CREATE TABLE IF NOT EXISTS goal_review_applications (review_id TEXT NOT NULL, project_id TEXT NOT NULL, goal_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(review_id,project_id,goal_id));
     CREATE INDEX IF NOT EXISTS goal_application_history ON goal_review_applications(project_id,goal_id,at);
     CREATE TABLE IF NOT EXISTS queue_observations (work_key TEXT NOT NULL,stage TEXT NOT NULL,enqueued_at TEXT NOT NULL,ready_at TEXT NOT NULL,PRIMARY KEY(work_key,stage));

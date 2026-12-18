@@ -1,7 +1,7 @@
 import { jobMayRun, runnableTickets, runtimeOnly } from '../triage/work-authority';
 import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
-import { pruneCompletedReads } from '../operations/request-retention';
+import { pruneStoredReads } from '../operations/request-retention';
 import { reconcileContinuations } from '../maintenance/continuations';
 import { reconcileCompletedCheckpoints } from '../maintenance/completed-checkpoints';
 import { checkpointOutcome } from '../maintenance/checkpoint-outcome';
@@ -20,7 +20,7 @@ import { projectPolicy } from '../office/project-policy';
 export async function tick(this: Coordinator, now = new Date()) {
     const c = this.state;
     // Retention is safe while paused and keeps idle projects from slowing every save and snapshot.
-    if (pruneCompletedReads(c.requests ??= []))
+    if (pruneStoredReads(this.store, c.requests ??= []))
         this.store.save();
     if (!c.enabled || this.store.state.paused)
         return;
