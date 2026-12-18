@@ -1,3 +1,4 @@
+import { actionContext } from './outbox-evidence';
 import type { Store } from '../../store/store';
 import { requestedTools } from './read-plan';
 import type { Entry } from './journal';
@@ -6,11 +7,12 @@ import type { sourceFacts } from './sources';
 
 /** Give the investigator whole source records. Oversized fields get one private,
  * recoverable reference each. Source identity and revision precede optional details. */
-export function caseContext(store: Store, entry: Entry, facts: ReturnType<typeof sourceFacts>, log: EvidenceLog) {
+export function caseContext(store: Store, entry: Entry, facts: ReturnType<typeof sourceFacts>, log: EvidenceLog, includeInbox = false) {
     const { job, run, ticket, candidateCommit, guidance, hold, recoveries, diagnosis, nudge, handoff, reply, history } = facts;
     const { receipts, ...answer } = reply || {};
     const fields = log.sanitize({
         repository: store.project.repository, work: entry.work, owner: entry.owner, release: entry.release,
+        outbox: includeInbox ? actionContext(store, entry.work.id, entry.actionBinding) : undefined,
         evidence: entry.evidence, hold, revision: job?.head || candidateCommit, merge: job?.mergeCommit,
         job: job && { key: job.key, stage: job.stage, pr: job.pr, branch: job.branch, stop: job.stop },
         maintenance: run && { stage: run.stage, checkpoint: entry.checkpointId },

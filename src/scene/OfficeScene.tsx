@@ -1,3 +1,5 @@
+import { outboxSummary } from '../office/overlord/case-view';
+import { useCases } from '../office/overlord/CaseFeed';
 import { RoomCamera } from './RoomCamera';
 import type { CameraBookmark } from './camera-bookmark';
 import type { RefObject } from 'react';
@@ -16,7 +18,7 @@ import * as THREE from 'three';
 import { STAGE_LABELS, STAGE_ROLE, STAGES, ROLE_NAMES, type Agent, type OfficeSnapshot, type Role } from '../shared';
 import { sceneColors } from '../tokens/scene-colors';
 import { StatusDot, cx, interactiveScene } from '../ui';
-export type Selection={kind:'features';id?:string}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting';id?:string}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
+export type Selection={kind:'features';id?:string}|{kind:'agent';id:Role}|{kind:'chat';ticket?:string;role?:Role}|{kind:'outbox';id?:string}|{kind:'mailbox'}|{kind:'health'}|{kind:'pm-queue'}|{kind:'overlord';project?:string;id?:string}|{kind:'azure'}|{kind:'ticket';id:string;page?:'evidence'}|{kind:'meeting';id?:string}|{kind:'goals'}|{kind:'cto-chat'}|{kind:'settings';page?:'project'}|{kind:'people'}|{kind:'telemetry'}|null;
 const Party=createContext(false);
 type Vec=[number,number,number];
 type SceneAgent=Agent;
@@ -170,14 +172,15 @@ function Mailbox({snapshot,onSelect,reduced,pmName}:{snapshot:OfficeSnapshot;onS
 }
 const mailLabel=cx('rounded-6 bg-mail-label px-2.5 py-2 text-left whitespace-nowrap text-mail-label-ink shadow-mail-label hover:border-mail-label-hover-line hover:bg-mail-label-hover',sceneLabel);
 function HumanOutbox({snapshot,onSelect}:{snapshot:OfficeSnapshot;onSelect:()=>void}){
-  const count=(snapshot.employeeDecisions||0)+snapshot.outbox.filter(a=>a.status==='open').length+(snapshot.featureQuestions?.filter(round=>round.projectId===snapshot.project?.id).length||0),c=sceneColors();
+  const feed=useCases();
+  const {count,label}=outboxSummary(snapshot,feed.status==='current' ? feed.cases : []),c=sceneColors();
   return <group position={[-.3,0,5.7]} onClick={e=>{e.stopPropagation();onSelect();}}>
     <Box pos={[0,.6,0]} size={[1.4,1.2,.75]} color={c.outboxBase}/>
     <Box pos={[0,1.24,0]} size={[1.65,.09,1]} color={c.outboxTop}/>
     <Box pos={[0,1.34,-.26]} size={[1.2,.13,.12]} color={c.outboxRail}/>
     {[-.56,.56].map(x=><Box key={x} pos={[x,1.34,0]} size={[.12,.13,.62]} color={c.outboxRail}/>)}
     {Array.from({length:Math.min(count,5)},(_,i)=><Box key={i} pos={[0,1.32+i*.055,0]} size={[.87,.035,.48]} color={i%2?c.outboxPaper:c.letter}/>)}
-    <Html position={[0,2.3,0]} center zIndexRange={[15,0]}><button type="button" data-scene-label="mail" className={cx(mailLabel,'border-outbox-label-line')} onClick={onSelect} aria-label={`Your outbox, ${count?`${count} needs you`:'All clear'}`}><span className="mb-0.5 block text-6 tracking-caps-lg text-outbox-label-ink">YOUR OUTBOX</span>{' '}<strong className="text-9 font-heading">{count?`${count} needs you`:'All clear'} <span aria-hidden className="ml-2">↗</span></strong></button></Html>
+    <Html position={[0,2.3,0]} center zIndexRange={[15,0]}><button type="button" data-scene-label="mail" className={cx(mailLabel,'border-outbox-label-line')} onClick={onSelect} aria-label={`Your outbox, ${count?label:'All clear'}`}><span className="mb-0.5 block text-6 tracking-caps-lg text-outbox-label-ink">YOUR OUTBOX</span>{' '}<strong className="text-9 font-heading">{count?label:'All clear'} <span aria-hidden className="ml-2">↗</span></strong></button></Html>
   </group>;
 }
 function Handoff({snapshot,reduced}:{snapshot:OfficeSnapshot;reduced:boolean}){

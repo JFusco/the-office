@@ -1,3 +1,4 @@
+import { casesRoute } from '../../overlord/cases/route';
 import { workResults } from './work-results';
 import { reportInvestigations } from '../../overlord/investigation/report';
 import { officeDiagnostics } from '../../scheduling/office-diagnostics';
@@ -33,6 +34,7 @@ import { json, jsonText, fileResponse } from './responses';
 export async function apiRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
     if (url.pathname === '/api/work-results') return workResults(req, context.project, context.store, Date.now());
     const { offices, serviceHealth, itSpecialist, loadedRevision, snapshotText, project, store, engine, conversations, coordinator } = context;
+    if (url.pathname === '/api/overlord/cases') return casesRoute(req, offices.stores());
     const continuation = await implementationContinuationRoute(req, url, store);
     if (continuation) return continuation;
     const knowledge = await knowledgeRoute(req, url, offices.stores(), project);

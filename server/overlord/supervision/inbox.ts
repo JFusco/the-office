@@ -1,3 +1,5 @@
+import { actionFields } from '../investigation/outbox-evidence';
+import { lastControl } from '../cases/pause';
 import { homedir } from 'node:os';
 import { employeeDecision } from '../../../src/contracts/initiative';
 import { reassessment } from './reassessment';
@@ -20,32 +22,41 @@ import { projectLeads } from '../investigation/wake';
 import { sourceFacts, type Lead } from '../investigation/sources';
 
 export const short = (s = '') => redactEvidence(s.replaceAll(homedir(), '<home>')).slice(0, 480);
-export type Choice = { store: Store; lead: Lead; last: Entry | undefined; revision: string; action: 'brief' | 'reconcile' | 'reassess'; assessment?: ReturnType<typeof reassessment>; worker?: ReturnType<typeof eligibleWriter> };
+export type Choice = { store: Store; lead: Lead; last: Entry | undefined; revision: string; action: 'brief' | 'reconcile' | 'reassess' | 'refresh'; assessment?: ReturnType<typeof reassessment>; worker?: ReturnType<typeof eligibleWriter> };
 
 /** Match a decision to the same underlying work, never to a similarly named ticket in another project. */
-export function available(store: Store, lead: Lead, last?: Entry): Choice | undefined {
+export function available(store: Store, lead: Lead, last?: Entry, claim?: string): Choice | undefined {
+    const control = lastControl(store, lead.id);
+    if (control?.paused || lead.awaitingProof) return;
     const { job, ticket, verified, hold, follow } = sourceFacts(store, lead.work, lead);
     const now = store.clock.now(), prior = last?.intervention;
     if ((job || ticket) && repairFreeze(store.state, { kind: 'delivery', id: lead.work.id }, now, freezeReads(store, now))) return;
     const claims = store.activeClaims();
-    if (claims.some(claim => isInvestigationClaim(claim, store.project.id))) return;
-    if (hold || verified || store.state.paused || store.state.draining || lead.owner !== 'clear' ||
+    if (claims.some(c => c.id !== claim && isInvestigationClaim(c, store.project.id))) return;
+    if (hold || verified || store.state.paused || store.state.draining || lead.owner !== 'clear' && lead.work.kind !== 'provider' ||
         last?.state === 'working' || prior?.episode === lead.episode &&
-        (prior.action !== 'wait' || !prior.evidence || prior.evidence === lead.evidence) ||
+        (prior.action !== 'wait' && prior.action !== 'brief' || !prior.evidence || prior.evidence === lead.evidence) ||
         job && (competingPlanWork(store, job) || job.status !== 'blocked' || job.pr && holdReason(store.project, 'GH-' + job.pr))) return;
     const pending = store.state.coordination?.requests?.filter(q => q.key === lead.key) ?? [];
     if (pending.some(q => ['working','queued'].includes(q.status))) return;
+    if (lead.work.kind === 'provider') {
+        // Only a provider read. Never convert an outbox decision into approval.
+        if (lead.work.id !== store.project.provider || !store.state.coordination?.enabled || lead.key ||
+            store.state.coordination.requests?.some(r => r.action === 'refresh' && ['queued','working'].includes(r.status))) return;
+        const revision = digest([store.project.id, lead.id, lead.evidence, 'refresh', last?.at, control?.sequence]);
+        return { store, lead, last, revision, action: 'refresh' };
+    }
     const assessment = job && reassessment(store, job);
     if (assessment) {
-        const revision = digest([store.project.id, lead.id, lead.evidence, 'reassess', assessment.revision, last?.at, last?.state]);
+        const revision = digest([store.project.id, lead.id, lead.evidence, 'reassess', assessment.revision, last?.at, last?.state, control?.sequence]);
         return { store, lead, last, revision, action: 'reassess', assessment };
     }
     const original = job && eligibleWriter(store, job);
-    if (!original && (last?.pendingAdvice || !store.state.knowledge?.enabled || !follow ||
+    if (!original && (prior?.episode === lead.episode && prior.action === 'brief' || last?.pendingAdvice || !store.state.knowledge?.enabled || !follow ||
         openHandoff(follow, { projectId: store.project.id, messages: store.state.messages, claims, workLog: store.state.workLog || [] }) ||
         !['job','ticket','maintenance'].includes(follow.source.kind) || !['unresolved','needs-input'].includes(follow.disposition))) return;
     const action = original ? 'reconcile' : 'brief';
-    const revision = digest([store.project.id, lead.id, lead.evidence, action, original, job?.steps?.slice(-4), last?.at, last?.state]);
+    const revision = digest([store.project.id, lead.id, lead.evidence, action, original, job?.steps?.slice(-4), last?.at, last?.state, control?.sequence]);
     return { store, lead, last, revision, action, worker: original };
 }
 
@@ -53,7 +64,9 @@ export function projectInbox(store: Store, leads: Lead[], choices: Choice[], ena
     const history = latest(store), project = store.project.id;
     const blocked = leads.map(lead => {
         const last = history.find(e => e.id === lead.id);
-        const option = enabled ? available(store, lead, last) : undefined;
+        const offered = enabled ? available(store, lead, last) : undefined;
+        // A correction needs the working session with its source archive and tools.
+        const option = offered?.assessment?.context ? undefined : offered;
         if (option) choices.push(option);
         const { job, guidance } = sourceFacts(store, lead.work, lead);
         return { id: lead.id, key: lead.key, kind: lead.work.kind, owner: lead.owner,
@@ -69,7 +82,7 @@ export function projectInbox(store: Store, leads: Lead[], choices: Choice[], ena
             },
             previous: option ? short(last?.finding) : undefined, next: option ? short(last?.next) : undefined,
             option: option && { revision: option.revision, action: option.action,
-                reason: option.assessment ? 'Request Office verification of a stale description and fresh independent review' :
+                reason: option.action === 'refresh' ? 'Request a fresh, read-only provider observation' : option.assessment ? 'Request Office verification of a stale description and fresh independent review' :
                     option.worker?.refusedConflictSha256 ? 'Recheck an earlier PR target refusal once using current conflict evidence' :
                     option.worker ? job?.stage === 'implement' ? 'Completed implementation awaiting proof and independent review' :
                     'Completed conflict update awaiting proof and current target checks' : 'Unresolved follow-up for Harper' } };
@@ -81,7 +94,7 @@ export function projectInbox(store: Store, leads: Lead[], choices: Choice[], ena
         .filter(r => ['blocked','interrupted','held'].includes(r.status))
         .map(r => ({ id: digest([project, r.id]), key: r.key, status: r.status, reason: short(r.detail) }));
     const outbox = currentOutbox(store).filter(a => a.status === 'open').map(a => ({
-        id: digest([project, a.id]), ticket: a.ticket, role: a.role, title: short(a.title), detail: short(a.detail), next: short(a.nextAction),
+        id: digest([project, a.id]), ...actionFields(a),
     }));
     const employee = (optionalTeam(store)?.inquiries ?? []).filter(q => employeeDecision(q) && (q.error || !harperSuggestion(store,q)?.exact))
         .map(q => ({ id: digest([project, q.id]), owner: q.owner, question: short(q.question), error: short(q.error) }));
@@ -95,7 +108,7 @@ export function supervisionInbox(offices: Offices) {
     const owner = planningOwner(offices.stores(), offices.sessions), choices: Choice[] = [];
     const enabled = offices.resumes.read().enabled;
     const projects = [...offices.entries].map(([project, item]) =>
-        projectInbox(item.store, projectLeads(offices, item, key => owner(project, key)), choices, enabled))
+        projectInbox(item.store, projectLeads(offices, item, key => owner(project, key), true), choices, enabled))
         .sort((a,b) => a.project.localeCompare(b.project));
     return { packet: { version: 1, projects }, choices };
 }

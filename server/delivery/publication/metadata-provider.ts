@@ -1,3 +1,4 @@
+import { assertMetadataRecheckCardsCurrent } from '../parking/metadata-recheck-cards';
 import { verifyPublishedMetadataComment } from '../parking/published-metadata-comment';
 import { matchingOwner } from '../intake/admitted-assignees';
 import { assertMetadataBinding } from './metadata-context';
@@ -36,6 +37,8 @@ export async function metadataProvider(delivery: GitHubDelivery, job: TicketJob,
         p.head?.repo?.full_name !== b.repository || p.base?.ref !== b.base || issue.number !== Number(b.key.slice(3)) || issue.pull_request ||
         issue.state !== 'open' || issue.html_url !== `https://github.com/${b.repository}/issues/${issue.number}` || (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees))
         throw new Error('Original native metadata PR or issue changed');
+    if (b.publishedPark?.suggestion && p.base?.sha !== b.publishedPark.suggestion.base)
+        throw new Error('The target head changed after the supervised description was proposed');
     return p;
 }
 
@@ -51,6 +54,7 @@ export async function metadataOwnership(delivery: GitHubDelivery, job: TicketJob
         if (parks?.length !== 1 || !park || park.metadata!.resultSha256 !== digest(job.steps[published.step]?.result))
             throw new Error('Original published metadata park and review are unavailable');
         await verifyPublishedMetadataComment(delivery, { ...job, parked: park }, published.issueUpdatedAt);
+        if (published.suggestion) await assertMetadataRecheckCardsCurrent(delivery, park.metadata!.route, published.suggestion.cards);
     }
     assertMetadataBinding(delivery, job);
     requireDeliveryAuthority(delivery.store, job);

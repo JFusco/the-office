@@ -1,3 +1,8 @@
+import { requiresObservation } from './outcome';
+import { canRecheck } from './outbox-outcome';
+import { caseSubject } from '../cases/learning';
+import { paused } from '../cases/pause';
+import { caseEvent, publicText } from '../cases/replay';
 import { sameResearch } from './continuity';
 import type { Store } from '../../store/store';
 import type { Tool } from './read-plan';
@@ -10,11 +15,15 @@ const recoveryPrefix = 'Original work completed. Prior investigation (causality 
 export type Entry = Lead & {
     state: 'working' | 'continue' | 'waiting' | 'interrupted' | 'progressing' | 'unconfirmed' | 'verified';
     at: string; first: string; nextAt: string | null; claim: string; release: string;
+    /** Observation must follow the current provider stop, even when the thread is reused. */
+    providerStop?: { episode: string; at: string };
+    decisionIds?: string[];
     finding: string; next: string; turns: number; attempts: number; folder: string; session?: string;
     handoffId?: string; pendingAdvice?: string; pendingAdviceEvidence?: string;
     referredAdvice?: string[];
     previouslyOwned?: boolean;
-    intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'reassess' | 'wait'; receipt: string; revision: string };
+    takeover?: { reason: string; owner: 'overlord' | 'operator' | 'external'; at: string; episode: string };
+    intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'reassess' | 'refresh' | 'wait'; receipt: string; revision: string };
     /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
     turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<Tool,
         { status: 'requested' | 'completed' | 'failed'; result?: string }>> };
@@ -24,7 +33,13 @@ export function latest(store: Store): Entry[] {
         .all().map(r => JSON.parse(String(r.body)));
 }
 export function record(store: Store, entry: Entry) {
+    caseEvent(entry);
+    const announce = entry.state === 'working' && (entry.owner === 'clear' || !entry.key && !!entry.actionBinding) && !store.db.prepare(
+        `SELECT 1 FROM investigation_log WHERE thread=? AND json_extract(body,'$.state')='working'
+        AND (json_extract(body,'$.owner')='clear' OR (json_extract(body,'$.key')='' AND json_extract(body,'$.actionBinding') IS NOT NULL))
+        LIMIT 1`).get(entry.id) && store.activeClaims().some(c => c.id === entry.claim && c.status === 'running');
     store.db.prepare('INSERT INTO investigation_log(thread,body) VALUES (?,?)').run(entry.id, JSON.stringify(entry));
+    if (announce) store.note('overlord-takeover', 'Overlord is taking over ' + publicText(entry.key || entry.work.kind) + '.');
 }
 export function due(previous: Entry | undefined, lead: Lead, now: Date) {
     if (!previous || !sameResearch(previous, lead) || ['verified','progressing','unconfirmed'].includes(previous.state)) return true;
@@ -67,8 +82,19 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
     for (const last of entries) {
         if (last.state === 'working' && store.activeClaims().some(c => c.id === last.claim)) continue;
         const active = current.find(item => item.id === last.id);
+        const provider = requiresObservation(last.work);
+        if (active && (last.state === 'verified' && paused(store, last.id) ||
+            provider && (last.state === 'verified' || last.state === 'unconfirmed' ||
+                (last.providerStop?.episode ?? last.episode) !== active.episode))) {
+            const at = now.toISOString();
+            store.transaction(() => record(store, { ...last, state: 'interrupted', at, nextAt: at,
+                rows: active.rows, owner: active.owner, deliveryLane: active.deliveryLane,
+                ...(provider && { providerStop: { episode: active.episode, at } }),
+                next: 'The original stop returned. Check the current evidence.' }));
+            continue;
+        }
         if (active && last.state !== 'working' && last.state !== 'progressing') continue;
-        const { job, verified, follow } = sourceFacts(store, last.work, last);
+        const { job, verified, superseded, follow } = sourceFacts(store, last.work, last);
         // Another case may get the next model turn. Report this stop during observation.
         if (active && last.state === 'progressing') {
             if (job?.status === 'blocked' || job?.status === 'interrupted') {
@@ -81,22 +107,27 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
         }
         const state = active ? 'interrupted' : verified ? 'verified' :
             job && ['working','queued','watching'].includes(job.status) ? 'progressing' : 'unconfirmed';
-        if (last.state === state) continue;
         const next = active ? 'Review the interrupted turn and continue from saved evidence.' :
             verified ? 'Original owner verified completion.' : state === 'progressing' ?
-                'Watch the original delivery through completion.' : 'Check the original outcome. No completion proof yet.';
+                'Watch the original delivery through completion.' : superseded ?
+                    'A later checkpoint re-observed the sources. No completion proof for the original run.' :
+                    'Check the original outcome. No completion proof yet.';
+        if (last.state === state && !(state === 'unconfirmed' && superseded && last.next !== next)) continue;
         store.transaction(() => {
-            record(store, { ...last, state, next, at: now.toISOString(), nextAt: active ? now.toISOString() : null });
-            if (state === 'verified' && follow) for (const entry of interventionHistory(store, last)) {
+            const recheck = state === 'unconfirmed' && last.actionBinding && canRecheck(store, last.work.id, last.actionBinding);
+            const nextAt = active ? now.toISOString() : recheck ? last.nextAt ?? new Date(now.getTime() + 30 * 60000).toISOString() : null;
+            record(store, { ...last, state, next, at: now.toISOString(), nextAt });
+            const subject = follow?.source ?? caseSubject(last, store);
+            if (state === 'verified' && subject) for (const entry of interventionHistory(store, last)) {
                 const { intervention, finding } = entry;
                 if (!finding && !intervention) continue;
                 const episode = intervention?.episode ?? entry.episode;
                 const result = { episode, ownerOutcome: state, ...(intervention && { intervention }) };
                 // Keep the original outcome identity even when the recorded diagnosis changes.
                 const identity = last.intervention ? episode + ':' + learningDigest(result) : episode;
-                const previousId = `${follow.source.kind}:${follow.source.id}:recovery:${identity}`;
+                const previousId = `${subject.kind}:${subject.id}:recovery:${identity}`;
                 if (last.intervention && store.state.knowledge?.learningConsumed?.some(id => id === previousId || id.startsWith(previousId + ':'))) continue;
-                captureLearning(store, follow.source, follow.key, 'recovery', identity,
+                captureLearning(store, subject, follow?.key || last.key, 'recovery', identity,
                     last.intervention ? { ...result, finding } : result, recoveryPrefix + finding);
             }
         });

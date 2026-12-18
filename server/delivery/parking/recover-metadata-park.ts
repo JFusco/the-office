@@ -2,10 +2,13 @@ import { digest } from '../../store/readback-evidence';
 import { readMetadataScope } from '../publication/metadata-provider';
 import { deliveryEffectsSettled } from '../recovery/delivery-effects-settled';
 import { assertMetadataBinding, bindMetadata, queueMetadataAssessment } from '../publication/metadata-context';
+import { metadataWorkspace } from '../publication/metadata-workspace';
+import { lintPRContent } from '../publication/pr-body';
 import { historyBeforeWrite } from '../publication/description-continuity';
 import { staleMetadataCompanions, staleOwnDescription } from '../publication/stale-own-description';
 import { METADATA_FINDING } from '../publication/metadata-admission';
 import { assertParkDecision, assertParkLocal, assertParkRoute } from './metadata-park-freshness';
+import { assertDescriptionScope } from './reviewed-description';
 import { metadataParkRecheck, publishedMetadataRecheckCurrent } from './metadata-park-recheck';
 import { parkIntents, settleParkWrites, unreadStopWords } from './park-writes';
 import { assertMetadataRecheckCardsCurrent, metadataReturnEffectIds, restoreMetadataRecheckCards } from './metadata-recheck-cards';
@@ -52,6 +55,14 @@ export async function recoverMetadataPark(delivery: GitHubDelivery, job: TicketJ
         throw new Error('Published metadata park has no original review issue revision');
     const publishedPark = park.published ? { step: saved.binding.step, at: park.at, issueUpdatedAt: review!.issueUpdatedAt } : undefined;
     const bound = bindMetadata(delivery, job, pr, [METADATA_FINDING], 'lead-pr', stale.proof, publishedPark);
+    const draft = park.metadata.recheck?.actor === 'overlord' && park.metadata.recheck.suggestion;
+    if (draft) {
+        if (!publishedPark || !review?.baseSha) throw Error('A supervised description needs the original published review');
+        assertDescriptionScope(bound.binding.before.body, draft.body, Number(job.key.slice(3)));
+        const cwd = await metadataWorkspace(delivery, job, true, bound, park);
+        await lintPRContent(delivery.execute, cwd, { ...bound.binding.before, body: draft.body, source: 'developer' }, Number(job.key.slice(3)));
+        local();
+    }
     const scope = await readMetadataScope(delivery, job);
     if (!park.published && scope.issueComments.some((comment: { body?: unknown }) =>
         typeof comment.body !== 'string' || comment.body.startsWith(`${park.marker}:`)))
@@ -96,6 +107,11 @@ export async function recoverMetadataPark(delivery: GitHubDelivery, job: TicketJ
             (job.releasedParks ??= []).push({ ...structuredClone(park), releasedAt: store.clock.now().toISOString(), releaseReason: detail });
             delete job.parked;
             assertMetadataBinding(delivery, job, bound, 'admission');
+            if (draft) {
+                bound.binding.publishedPark!.suggestion = { ...structuredClone(draft), advisoryIds: saved.companions.map(f => f.id),
+                    base: review!.baseSha, cards: structuredClone(cards) };
+                bound.bindingSha256 = digest(bound.binding);
+            }
             queueMetadataAssessment(job, bound, detail);
             store.emit('metadata-park-recovered', `${job.key}: ${detail}`, 'lead', job.key);
         });

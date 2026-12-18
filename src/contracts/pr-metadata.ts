@@ -14,7 +14,10 @@ export interface PRMetadataRepair {
         /** Explicit authorization for the exact legacy shared-login description revision. */
         attestation?: { id: string; advisoryIds: string[] };
         /** The published park and original issue revision rechecked before metadata publication. */
-        publishedPark?: { step: number; at: string; issueUpdatedAt: string };
+        publishedPark?: { step: number; at: string; issueUpdatedAt: string;
+            suggestion?: { body: string; evidence: string[]; advisoryIds: string[]; base: string;
+                cards: { update: import('../shared').BoardUpdate; revision: string }[] };
+        };
     };
     original?: Omit<PRMetadataRecoveryIntent, 'jobId' | 'head'> & { requestId: string; historySha256: string; returnedEffects?: string[] };
     assessmentStartedAt?: string;

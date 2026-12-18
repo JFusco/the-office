@@ -25,6 +25,10 @@ function verdict(job: TicketJob, result: StageResult, allowOrdinaryBlock = false
         new Set(result.findings.map(f => f.id)).size !== result.findings.length ||
         r.binding.findingIds.some(id => !result.findings.some(f => f.id === id && f.status === 'verified')))
         throw new Error('Fresh Lead review must explicitly verify every original metadata finding');
+    const draft = r.binding.publishedPark?.suggestion;
+    if (draft && (!result.evidence.some(e => e.commit === r.binding.head) ||
+        !retainsMetadataAdvisories(result.findings, draft.advisoryIds)))
+        throw new Error('Fresh review of a proposed description must cite the current head and preserve all open source advisories');
 }
 
 /** The one metadata assessment is context, never the independent readiness verdict. */

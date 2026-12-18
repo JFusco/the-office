@@ -45,4 +45,6 @@ When session coverage lapses, Overlord can continue reading an unchanged case. A
 
 [Generated graph identity](../journal/2026-12-18-revalidate-preserved-merge.md) records why an unchanged mechanical merge can be correct when the rehearsal lacked repository identity.
 
+[Overlord follows the original work](../journal/2026-12-18-overlord-takeover.md) describes how case ownership continues after an intervention, through verification and Harper’s review.
+
 [Ownership before a preserved writer starts](../journal/2026-12-18-wiki-owner-wait.md) explains how the scheduler keeps a temporary ownership gap from creating another Block episode and how to verify a prior return.

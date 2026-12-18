@@ -1,3 +1,10 @@
+import { requiresObservation } from './outcome';
+import { canRecheck, pendingDecisions } from './outbox-outcome';
+import { currentOutbox } from '../../conversations/current-outbox';
+import { paused, lastControl } from '../cases/pause';
+import { available as offer, type Choice } from '../supervision/inbox';
+import { supplement } from './inventory';
+import { finishPlan } from './dispatch';
 import { ownTicket } from '../../office/ticket-key';
 import { interruption, missingCoverage, sameResearch } from './continuity';
 import { join } from 'node:path';
@@ -23,6 +30,7 @@ export function adviceDigest(advice: string) {
 }
 
 function deliverBrief(store: Store, entry: Entry) {
+    if (paused(store, entry.id)) return;
     const advice = entry.pendingAdvice;
     if (!advice || entry.owner !== 'clear' || store.state.paused || store.state.draining) return;
     const { follow, hold } = sourceFacts(store, entry.work, entry);
@@ -40,11 +48,12 @@ function deliverBrief(store: Store, entry: Entry) {
     return true;
 }
 
-export function candidates(store: Store, read: () => Lead[], enabled = () => true) {
+export function candidates(store: Store, read: () => Lead[], enabled = () => true, includeInbox = false) {
     const current = read();
     observe(store, latest(store), current);
     const history = new Map(latest(store).map(e => [e.id, e]));
-    return current.flatMap(lead => {
+    const active: Candidate[] = current.flatMap(lead => {
+        if (paused(store, lead.id)) return [];
         const last = history.get(lead.id);
         // A previous worker can finish after its reply was recorded. Recheck admission
         // without paying for a model turn. Changed evidence needs fresh judgment.
@@ -63,25 +72,49 @@ export function candidates(store: Store, read: () => Lead[], enabled = () => tru
         return reassess || due(last, lead, store.clock.now())
             ? [{ store, read, lead, last, continuing: last && sameResearch(last, lead) }] : [];
     });
+    if (!includeInbox) return active;
+    // A missing action is no longer eligible for any operation. Keep its existing
+    // investigation on the clock even if it vanished before the first model reply.
+    for (const last of history.values()) {
+        if (!last.actionBinding || last.state !== 'unconfirmed' || paused(store, last.id) ||
+            !canRecheck(store, last.work.id, last.actionBinding) ||
+            current.some(l => l.id === last.id) || last.nextAt && Date.parse(last.nextAt) > store.clock.now().getTime()) continue;
+        const evidence = digest([last.id, last.episode, last.actionBinding.revision, 'awaiting-proof']);
+        const lead: Lead = { work: last.work, id: last.id, episode: last.episode, key: last.key, owner: 'unknown',
+            actionBinding: last.actionBinding, awaitingProof: true, evidence, continuity: evidence, rows: [],
+            signals: ['The original action is no longer open. The Office has no proof of its disposition.'],
+            ticketRunId: undefined, checkpointId: undefined };
+        const reread = () => read().some(l => l.id === last.id) || sourceFacts(store, last.work, last).verified ? [] : [lead];
+        active.push({ store, read: reread, lead, last, continuing: true });
+    }
+    return active;
 }
 
 type Candidate = { store: Store; read: () => Lead[]; lead: Lead; last?: Entry; continuing?: boolean };
 export function reserve({ store, lead, last, continuing }: Candidate, release: string) {
     return store.transaction(() => {
+        if (paused(store, lead.id)) return;
         const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: investigationStage },
             investigationOwner, investigationStage, 'operations');
         if (!claim) return;
         const now = store.clock.now().toISOString();
         const same = last?.episode === lead.episode;
         const sameThread = last?.id === lead.id;
+        const priorStop = last?.providerStop ?? (last && { episode: last.episode, at: last.first });
+        const providerStop = requiresObservation(lead.work) ?
+            sameThread && last.state !== 'verified' && last.state !== 'unconfirmed' && priorStop?.episode === lead.episode
+                ? priorStop : { episode: lead.episode, at: now } : undefined;
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
-            at: now, nextAt: null, attempts: last && (continuing ?? last.evidence === lead.evidence) ? last.attempts + 1 : 1,
+            decisionIds: pendingDecisions(store, sameThread && last.state !== 'verified'
+                ? last.decisionIds ?? last.actionBinding?.decisions : undefined, lead.actionBinding?.decisions),
+            providerStop, at: now, nextAt: null, attempts: last && (continuing ?? last.evidence === lead.evidence) ? last.attempts + 1 : 1,
             previouslyOwned: continuing === undefined ? undefined :
                 same && sameThread && last.key === lead.key && lead.owner === 'unknown' && (continuing || !!lead.coverage) &&
                 (last.owner === 'owned' || last.coverage === 'positive' || last.previouslyOwned),
             turn: same && last.release === release && last.turn ?
                 { ...last.turn, evidence: last.turn.evidence ?? last.evidence } : undefined,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
+            ...(same && last?.takeover && { takeover: last.takeover }),
             ...(last?.intervention && { intervention: last.intervention }),
             referredAdvice: sameThread ? last.referredAdvice : undefined,
             pendingAdvice: sameThread ? last.pendingAdvice : undefined,
@@ -93,12 +126,14 @@ export function reserve({ store, lead, last, continuing }: Candidate, release: s
 }
 
 export async function runInvestigation(candidate: Candidate, entry: Entry, enabled: () => boolean,
-    run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>) {
+    run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>, option?: Choice) {
     const { read, store } = candidate;
+    const control = lastControl(store, entry.id);
     let reason: string | undefined, exact = false;
     const current = () => {
         if (reason) return false;
-        if (!enabled()) reason = 'Investigation gate closed.';
+        if (control?.paused || lastControl(store, entry.id)?.sequence !== control?.sequence) reason = 'Case control changed.';
+        else if (!enabled()) reason = 'Investigation gate closed.';
         else if (store.state.paused || store.state.draining) reason = 'Project paused or draining.';
         else if (!store.activeClaims().some(c => c.id === entry.claim && c.status === 'running' && isInvestigationClaim(c, store.project.id)))
             reason = 'Investigation claim lost.';
@@ -123,16 +158,20 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
         const committed = store.transaction(() => {
             if (!current()) return;
             const now = store.clock.now();
-            if (result) {
-                entry.pendingAdvice = result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
-                entry.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
-            }
             // Transaction rollback restores the store, but not this caller's journal entry.
             const staged: Entry = { ...entry, state: result ? 'waiting' : 'continue', at: now.toISOString() };
-            if (result && exact) deliverBrief(store, staged);
+            const refusal = result?.takeover && finishPlan(store, staged, read().find(l => l.id === entry.id), candidate.last, option, result);
+            if (result) {
+                entry.pendingAdvice = staged.pendingAdvice = !refusal && result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
+                entry.pendingAdviceEvidence = staged.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
+            }
+            if (refusal) staged.next = 'Office did not admit the proposed operation. ' + refusal;
+            else if (result && exact) deliverBrief(store, staged);
             const delay = result ? result.revisitMinutes : 1;
             const backoff = Math.min(1440, 5 * 2 ** Math.min(entry.attempts - 1, 9));
             staged.nextAt = delay > 0 ? new Date(now.getTime() + Math.min(43200, Math.max(delay, backoff)) * 60000).toISOString() : null;
+            if (!staged.nextAt && (refusal || staged.takeover?.owner === 'overlord' || staged.takeover && staged.actionBinding))
+                staged.nextAt = new Date(now.getTime() + Math.max(30, backoff) * 60000).toISOString();
             record(store, staged);
             store.finishClaim(entry.claim, 'completed');
             return staged;
@@ -188,7 +227,7 @@ function maintenanceOwner(store: Store, sessions: ProjectRead['sessions'], run: 
     return loaded ? 'unknown' : 'clear';
 }
 
-export function projectLeads(offices: ProjectRead, item: Parameters<Offices['projection']>[0], owner: (key: string) => string) {
+export function projectLeads(offices: ProjectRead, item: Parameters<Offices['projection']>[0], owner: (key: string) => string, includeInbox = false) {
     const { store } = item;
     const delivery = new Set<string>();
     const progress = LANES.flatMap(lane => {
@@ -198,7 +237,7 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
         }
         return rows;
     });
-    return leads(store, progress, offices.incidents.current(), (key, run, checkpoint, hold) => {
+    const current = leads(store, progress, offices.incidents.current(), (key, run, checkpoint, hold) => {
         if (run) return maintenanceOwner(store, offices.sessions, run, checkpoint, hold);
         const status = owner(key);
         if (status !== 'unknown' || !key || !ownTicket(store.project, key)) return status;
@@ -209,6 +248,7 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
         return missingCoverage(seen.fresh, active);
     })
         .map(lead => ({ ...lead, deliveryLane: lead.rows.some(row => delivery.has(workKey(row.work))) }));
+    return includeInbox ? supplement(store, current, currentOutbox(store), owner) : current;
 }
 
 /** Use the same lane as the visible blocked queue, regardless of stage or project.
@@ -233,16 +273,20 @@ export function wake(offices: Offices, data: string, release: string, open: () =
     for (const [project, item] of offices.entries) {
         const { store } = item;
         if (store.state.paused || store.state.draining) continue;
-        const read = () => projectLeads(offices, item, key => owner(project, key));
-        queue.push(...candidates(store, read, available));
+        const read = () => projectLeads(offices, item, key => owner(project, key), !!config.policy.supervise);
+        queue.push(...candidates(store, read, available, !!config.policy.supervise));
     }
     if ([...stores.values()].some(s => s.activeClaims().some(c => c.stage === investigationStage))) return 'busy';
     const candidate = nextInvestigation(queue);
     if (!candidate || !available()) return 'idle';
+    const choice = config.policy.supervise ? offer(candidate.store, candidate.lead, candidate.last) : undefined;
     const entry = reserve(candidate, release);
     if (!entry) return 'busy';
-    void offices.operations.run(() => runInvestigation(candidate, entry, available, (current, save) =>
-        investigate(candidate.store, entry, data, config.policy, current, save))).catch(() => {
+    void offices.operations.run(() => runInvestigation(candidate, entry, available, async (current, save) => {
+        const result = await investigate(candidate.store, entry, data, config.policy, current, save, undefined, undefined, choice);
+        if (result?.takeover?.operation) await offices.sessions.refresh();
+        return result;
+    }, choice)).catch(() => {
         // The interrupted reservation is retained. A later wake re-reads the source before any new turn.
     });
     return 'started';

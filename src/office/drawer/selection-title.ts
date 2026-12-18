@@ -22,6 +22,8 @@ export function selectionTitle(selection: InspectorProps['selection'], snapshot:
       return selection.id;
     case 'health':
       return 'Service health';
+    case 'overlord':
+      return selection.id ? 'Case details' : 'Overlord';
     case 'pm-queue':
       return 'PM queue';
     case 'goals':

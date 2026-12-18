@@ -29,6 +29,8 @@ export function staleRefreshRefusal(binding: Binding, selected: { title: string;
     if (!binding.staleDescription) return '';
     if (!selected) return 'The stale-description refresh selected no description; a person edits the pull request';
     if (selected.title !== binding.before.title) return 'The stale-description refresh changed the title; this route refreshes only the body';
+    if (binding.publishedPark?.suggestion && selected.body !== binding.publishedPark.suggestion.body)
+        return 'The Lead assessment did not confirm the exact proposed description';
     if (selected.body === binding.before.body || digest(selected) === binding.beforeSha256) return 'The stale-description refresh left the body unchanged; a person edits the pull request';
     return '';
 }

@@ -1,7 +1,7 @@
-import { queueReassessment } from './reassessment';
+import { admit } from './admit';
+import { takeover } from '../investigation/takeover';
 import type { Decision } from './contract';
 import { referInvestigation } from '../../knowledge/blocker-followups';
-import { enqueueRequest } from '../../scheduling/requests';
 import { latest, record } from '../investigation/journal';
 import { sourceFacts } from '../investigation/sources';
 import { adviceDigest, reserve } from '../investigation/wake';
@@ -19,18 +19,13 @@ export function intervene(choices: Choice[], value: Decision, release: string) {
             throw Error('Supervision evidence changed');
         const entry = reserve({ store, lead, last, read: () => [lead] }, release);
         if (!entry) throw Error('The investigation already has an owner');
-        const { follow, job } = sourceFacts(store, lead.work, lead);
+        const { follow } = sourceFacts(store, lead.work, lead);
         entry.finding = short(value.finding);
         entry.next = short(value.next);
         let receipt: string | undefined;
-        if (value.action === 'reassess' && job && current.assessment) {
-            receipt = queueReassessment(store, job, current.assessment);
-        } else if (value.action === 'reconcile' && job && current.worker) {
-            const action = job.stage === 'implement' ? 'reconcile-implementation' : 'reconcile-base-update';
-            const request = enqueueRequest(store, action, job.key, current.worker.worker);
-            request.supervisedWriter = current.worker;
-            store.save();
-            receipt = request.id;
+        entry.takeover = takeover(entry, entry.at);
+        if (value.action !== 'brief' && value.action !== 'wait') {
+            receipt = admit(current, entry, value.action);
         } else if (value.action === 'brief' && follow) {
             const advice = entry.finding + '\n' + entry.next;
             const material = adviceDigest(advice);
