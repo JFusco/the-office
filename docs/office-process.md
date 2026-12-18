@@ -4706,3 +4706,5 @@ See [professional memory](knowledge-loop.md#professional-memory) for the records
 ### Outside queue supervision
 
 An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
+
+If the Office explicitly declines a missing offer before admission, a later checked drive may submit the same decision once when the offer returns. A new ownership check and the original model receipt are required. Uncertain results remain held for read-back.
