@@ -144,6 +144,72 @@ async function parkWithoutComment(f: ReturnType<typeof setup>) {
     f.hooks.before = undefined;
 }
 
+async function supervised() {
+    const { leads } = await import('../../../../server/overlord/investigation/sources');
+    const { projectInbox } = await import('../../../../server/overlord/supervision/inbox');
+    const { intervene } = await import('../../../../server/overlord/supervision/decision');
+    const f = setup(), { store, job } = f;
+    await f.park();
+    const read = (owner = 'clear') => {
+        const choices: Parameters<typeof intervene>[0] = [];
+        const work = { projectId: store.project.id, kind: 'delivery', id: job.id };
+        const current = leads(store, [{ work, stage: job.stage, eligibility: { state: 'blocked' } } as never], [], () => owner);
+        const packet = projectInbox(store, current, choices);
+        return { choices, packet };
+    };
+    const { choices, packet } = read();
+    const selected = { action: 'reassess' as const, revision: choices[0]?.revision, finding: 'The review confirms a discrepancy.', next: 'Check the publication.' };
+    return { ...f, read, packet, select: () => intervene(choices, selected, 'e'.repeat(40)) };
+}
+
+test('the outside model requests one published reassessment and the Office verifies both card returns', async () => {
+    const f = await supervised();
+    expect(f.packet.blocked[0].option?.action).toBe('reassess');
+    const steps = f.packet.blocked[0].evidence?.steps;
+    expect(steps?.at(-1)?.open).toHaveLength(2);
+    const advisory = { advisory: true, summary: 'Retained caveat', observed: '', expected: '' };
+    expect(steps?.find(step => step.stage === 'update-base')?.open).toContainEqual(advisory);
+    expect(steps?.find(step => step.stage === 'lead-pr')?.open).toContainEqual(advisory);
+    expect(f.read('uncertain').choices).toHaveLength(0);
+    const result = f.select();
+    expect(f.job.parked?.metadata?.recheck).toMatchObject({ actor: 'overlord', receipt: result.receipt });
+    expect(f.job.status).toBe('queued');
+    expect(() => f.select()).toThrow();
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+    await f.run(() => finishMetadataPark(f.delivery, f.job));
+    expect(f.job.prMetadataRepair?.phase).toBe('assessment');
+    expect(f.job.stage).toBe('prepare-pr');
+    expect(f.writes.moves.slice(-2)).toEqual(['issue-card>review', 'pr-card>review']);
+    expect(f.state.mutations.some(attempt => attempt.method === 'PATCH')).toBe(false);
+});
+
+test('a changed review invalidates an offer and a failed check cannot cycle the same decision', async () => {
+    const f = await supervised();
+    const review = f.job.reviewContext!;
+    review.issueUpdatedAt = '2026-11-04T00:00:00Z';
+    expect(() => f.select()).toThrow();
+    review.issueUpdatedAt = baseline;
+    f.select();
+    f.addHumanComment();
+    await expect(f.run(() => finishMetadataPark(f.delivery, f.job))).rejects.toThrow();
+    expect(f.job.status).toBe('blocked');
+    expect(f.job.parked?.metadata?.recheck).toBeUndefined();
+    expect(f.read().choices.filter(c => c.action === 'reassess')).toHaveLength(0);
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block']);
+});
+
+test('an interrupted supervised reassessment preserves the published park and uncertain return without another offer', async () => {
+    const f = await supervised();
+    f.select();
+    f.loseResponse();
+    await expect(f.run(() => finishMetadataPark(f.delivery, f.job))).rejects.toThrow('synthetic lost return response');
+    expect(f.job.parked?.metadata?.recheck).toBeUndefined();
+    expect(f.job.parked?.published).toBe(true);
+    expect(f.returnEffects().map(effect => effect.status)).toEqual(['uncertain']);
+    expect(f.read().choices.filter(c => c.action === 'reassess')).toHaveLength(0);
+    expect(f.writes.moves).toEqual(['issue-card>block', 'pr-card>block', 'issue-card>review']);
+});
+
 test('a published metadata park requires an exact operator recheck and queues normal preparation after two verified returns', async () => {
     const f = setup();
     await f.park();

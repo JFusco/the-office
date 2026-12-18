@@ -21,13 +21,13 @@ export async function recoverMetadataPark(delivery: GitHubDelivery, job: TicketJ
     const returns = metadataReturnEffectIds(store, job, park);
     const attemptedReturn = () => [...returns].some(id => !!store.getEffect(id)?.dispatchedAt);
     const saved = metadataParkRecheck(store, job);
-    if (!saved || park.published && !publishedMetadataRecheckCurrent(job, park)) {
+    if (!saved || park.published && !publishedMetadataRecheckCurrent(job, park, store)) {
         if (park.published || attemptedReturn()) throw new Error('The exact metadata park recheck, review or human inputs changed');
         return false;
     }
     const local = () => {
         assertParkLocal(delivery, job, park, park.published);
-        if (!metadataParkRecheck(store, job) || park.published && !publishedMetadataRecheckCurrent(job, park))
+        if (!metadataParkRecheck(store, job) || park.published && !publishedMetadataRecheckCurrent(job, park, store))
             throw new Error('The exact metadata park recheck, review or human inputs changed');
     };
     local();

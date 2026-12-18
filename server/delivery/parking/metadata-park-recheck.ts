@@ -10,7 +10,7 @@ import type { TicketJob } from '../../../src/shared';
 
 type Park = NonNullable<TicketJob['parked']>;
 
-function parkLease(park: Park): string {
+export function parkLease(park: Park): string {
     const { recheck, ...metadata } = park.metadata!;
     return digest({ ...park, metadata });
 }
@@ -42,7 +42,16 @@ export function requestPublishedMetadataRecheck(store: Store, job: TicketJob, he
     return true;
 }
 
-export function publishedMetadataRecheckCurrent(job: TicketJob, park: Park): boolean {
+export function reassessmentId(job: TicketJob, park: Park) {
+    return 'pr-reassessment:' + digest([job.id, job.head, job.pr, park.at, park.metadata!.resultSha256, park.metadata!.pr.contentSha256]);
+}
+
+export function publishedMetadataRecheckCurrent(job: TicketJob, park: Park, store: Store): boolean {
     const recheck = park.metadata?.recheck;
-    return !!recheck && recheck.actor === 'operator' && recheck.head === job.head && recheck.parkSha256 === parkLease(park);
+    if (!recheck || recheck.head !== job.head || recheck.parkSha256 !== parkLease(park)) return false;
+    if (recheck.actor === 'operator') return true;
+    return recheck.actor === 'overlord' && recheck.receipt === reassessmentId(job, park) &&
+        !!store.db.prepare(`SELECT 1 FROM investigation_log WHERE json_extract(body,'$.intervention.receipt')=?
+            AND json_extract(body,'$.intervention.action')='reassess' AND json_extract(body,'$.work.id')=? LIMIT 1`)
+            .get(recheck.receipt, job.id);
 }
