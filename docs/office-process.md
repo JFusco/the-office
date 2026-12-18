@@ -1998,6 +1998,13 @@ fresh operator selection. Every intervening conflict update, verified branch pus
 preparation must match in order. The Office retains all selections and rejects a repeated head.
 A changed scope or an unsettled write still stops the job.
 
+If a later passing Lead assessment of a previously verified correction stops on changed scope,
+inspect the entire issue and PR discussion, labels, ownership, body and candidate again. Use
+the same operator correction command with the unchanged content digest and newly verified scope
+digest. This archives the old selection and review, clears acceptance and queues preparation.
+The full scope must match again at preparation, fresh independent review and merge. Office
+comments remain in scope. This command grants no publication or merge approval.
+
 A bound metadata park can be reconsidered when the saved conflict integration carried only the
 eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
 exact live description, current inputs, issue ownership, board route and Office authorship. An

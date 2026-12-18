@@ -1,3 +1,4 @@
+import { reselectCorrection } from './reselect-correction';
 import { activeEffectId } from '../harness/effect';
 import { queueConflictCorrection } from './refresh-correction';
 import { z } from 'zod';
@@ -39,6 +40,7 @@ export function queueCorrectedMetadata(delivery: GitHubDelivery, key: string, he
     const input = selection.parse(value);
     const job = delivery.jobs.find(j => j.id === input.jobId && j.key === key && j.head === head);
     if (!job || job.status !== 'blocked') throw Error('Exact blocked preparation required');
+    if (job.stage === 'lead-pr') return reselectCorrection(delivery, job, input);
     if (job.stage === 'draft') return queueConflictCorrection(delivery, job, input);
     unpublished(delivery, job, input);
     delivery.store.transaction(() => {

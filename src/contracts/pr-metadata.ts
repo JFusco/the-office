@@ -31,6 +31,8 @@ export interface PRMetadataRepair {
     /** Prior refreshes whose verified draft and preparation preceded another conflict. */
     refreshHistory?: NonNullable<PRMetadataRepair['refresh']>[];
     correction?: { jobId: string; repairId: string; contentSha256: string; scopeSha256: string };
+    priorScopes?: { selection: NonNullable<PRMetadataRepair['correction']>; review: NonNullable<PRMetadataRepair['review']>;
+        reviewedAfterStep: number; context: NonNullable<import('../shared').TicketJob['reviewContext']> }[];
     publishedAfterStep?: number;
     reviewedAfterStep?: number;
     review?: { workerId: string; resultPath: string; resultSha256: string; claimId: string };
