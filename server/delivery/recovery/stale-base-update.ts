@@ -1,5 +1,7 @@
 import { METADATA_FINDING } from '../publication/metadata-admission';
 import { harnessDelivers } from '../harness/scope';
+import { pendingWikiMerge } from './wiki-base/pending-merge';
+import { stoppedWriter } from './wiki-base/stopped-writer';
 import { verifyOwnershipCard } from './wiki-base/ownership-card';
 import { wikiBinding } from './wiki-base/decision';
 import { originalWikiChecks } from './wiki-base/checks';
@@ -193,9 +195,14 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
     const requests = delivery.store.state.coordination?.requests?.filter(r => r.id === resume.requestId) ?? [];
     const [admission] = requests;
     if (!isDeepStrictEqual(resume.wikiBase,admission?.wikiBase)) throw Error('The resumed wiki decision changed');
+    const recheck = resume.wikiBase?.revalidation;
     const resumed = structuredClone(admission?.wikiOwnershipReturn);
     const checkReturn = () => {
         if (!isDeepStrictEqual(resumed,admission?.wikiOwnershipReturn)) throw Error('The ownership return changed');
+        if (recheck && admission) {
+            stoppedWriter(delivery.store,job,admission,recheck);
+            return;
+        }
         if (!resumed) return;
         if (!resume.wikiBase || resumed.binding !== digest(resume) ||
             job.stoppedCard?.stop !== JSON.stringify(['update-base',job.head,resumed.stop]))
@@ -205,7 +212,8 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
     checkReturn();
     if (resume.wikiBase) {
         const selected = resume.wikiBase.selection;
-        await verifyWikiRefs(delivery,job,resumed ? {...selected,episode:resumed.episode} : selected,phase,job.id);
+        const episode = recheck?.episode ?? resumed?.episode ?? selected.episode;
+        await verifyWikiRefs(delivery,job,{...selected,episode},phase,job.id);
     }
     if (resume.publishedHead !== job.head || requests.length !== 1 ||
         admission.action !== 'reconcile-base-update' || admission.status !== 'completed' || admission.key !== job.key ||
@@ -217,7 +225,8 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
     if (!owner?.fresh || !owner.complete || owner.project !== delivery.store.project.id ||
         owner.key !== job.key || owner.ownership.status !== 'clear')
         throw new Error('Fresh, clear original ticket ownership is required to dispatch the base update');
-    await verifyLocalBase(delivery, job, resume.publishedHead);
+    if (recheck) await pendingWikiMerge(delivery,job,resume.wikiBase!,recheck.tree);
+    else await verifyLocalBase(delivery, job, resume.publishedHead);
     const preserved = await delivery.execute('git', ['rev-parse', '--verify', salvageRef(job, admission.head)], {
         cwd: job.worktree, readOnly: true, timeout: 15000,
     });
@@ -229,7 +238,7 @@ async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: No
             !delivery.store.state.coordination?.requests?.includes(admission) || admission.status !== 'completed' ||
             admission.head !== resume.wikiBase.selection.worker || job.head !== resume.publishedHead)
             throw Error('The resumed wiki decision changed');
-        if (originalWikiChecks(delivery.store,job,resume.localHead) !== resume.wikiBase.originalChecks)
+        if (!recheck && originalWikiChecks(delivery.store,job,resume.localHead) !== resume.wikiBase.originalChecks)
             throw Error('The original wiki checks changed before dispatch');
         settledWikiEffects(delivery.store,job,[admission.id,currentAssignment()?.claim.id || '']);
     }
