@@ -26,3 +26,5 @@ Employees investigate opportunities in quiet time and can hold project discussio
 
 - [Feature planning](../../docs/feature-planning.md) and [knowledge loop](../../docs/knowledge-loop.md)
 - [Feature planning rollout](https://github.com/JFusco/the-office/pull/39), [initial Harper rollout](https://github.com/JFusco/the-office/pull/102), and [demand-driven revision](https://github.com/JFusco/the-office/pull/177)
+
+[Harper’s private Brain suggestions](../journal/2026-12-18-harper-preview.md) use fictional engineering work. The demo keeps project feedback in the browser tab and has no path to publish advice. Run `pnpm exec vite build --mode harper-preview --outDir .qa/harper`, then `node --import tsx tests/browser/fixture-server.ts --port 46271 --dist .qa/harper`. In the synthetic Office, open Brain → Lessons → Brain suggestions. Never serve that build from the installed Office. The default build omits the preview.
