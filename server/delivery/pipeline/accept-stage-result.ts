@@ -47,7 +47,8 @@ import {publishedDraftConflictCandidate,reconcilePublishedDraftConflict} from '.
 import { continuationWorkerProof, continuationReviewArtifacts, assertContinuationWorker } from '../recovery/implementation/continuation-evidence';
 import { artifact, digest } from '../../store/readback-evidence';
 import { currentAssignment } from '../../workers/assignment-context';
-import { linkDraftIssue } from '../publication/link-draft-issue';
+import { draftCommentOmitted, linkDraftIssue } from '../publication/link-draft-issue';
+import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
 import { readPublication } from '../publication/read-command';
 import { isDeepStrictEqual } from 'node:util';
 import { evaluatePRMetadata } from '../publication/metadata-admission';
@@ -293,7 +294,9 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if (job.stage === 'prepare-pr') {
         if (result.outcome !== 'passed' || result.commit !== job.head || hasUncertainEffects(job.stage, result))
             throw new Error(result.blocker || result.summary || 'PR preparation did not pass');
+        const omitted = draftCommentOmitted(this.store, job);
         const p = await this.verifyPR(job, true);
+        if (omitted) assertDraftHandoffPR(job, p, project.repository);
         if (p.state !== 'open' || p.head.sha !== job.head)
             throw new Error('Prepared PR state or exact head is unverified');
         const checksPending = await this.preparationChecksPending(job, result);
@@ -310,7 +313,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         }
         const priorLead = job.steps.filter(s => s.stage === 'lead-pr').at(-1)?.result;
         const rejectedSameHead = priorLead?.commit === job.head && priorLead.outcome !== 'passed';
-        if (!metadataAppliesToHead(this.store, job) && teamReviewedHead(this.store, job) && !rejectedSameHead && !p.draft && harnessMayMerge(this.store) && mergeAuthorized(this.store, job)) {
+        if (!omitted && !metadataAppliesToHead(this.store, job) && teamReviewedHead(this.store, job) && !rejectedSameHead && !p.draft && harnessMayMerge(this.store) && mergeAuthorized(this.store, job)) {
             job.stage = 'merge';
             job.status = 'queued';
             job.detail = 'PR prepared. The team already reviewed and verified this exact head, so the guarded merge runs without a second readiness review.';

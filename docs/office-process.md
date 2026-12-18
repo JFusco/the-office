@@ -1711,7 +1711,17 @@ IT's pass and the `reconcile-read-retries` command alike).
   exact existing issue-link comment, or posts the first one through `draft-link-comment:<pr>` with
   read-back when complete comment pages, the native link and every earlier draft claim's own recorded
   read prove it was never sent. A board recovery's recorded card read counts as its claim's read. Without
-  that proof the existing refusal stands and the job is Joe's. A comment is never resent.
+  that proof the Office refuses to post. A comment is never resent.
+- **Omitted comment.** Once the refusal has a verified Block move and stop notice, Morgan can request
+  a read-only preparation check. The Office waits for fresh, clear ownership before spending that
+  attempt and again before dispatch. This covers earlier claims that ended before verified PR creation
+  without a recorded read or whose recorded read belongs to an earlier published commit on that PR.
+  The harness requires an original read at every published draft commit, clear session ownership and
+  a current admitted issue assignee, no comment intent, complete issue comments with no delivery marker,
+  both recorded cards, the clean candidate and the open PR's native issue link. It records the omission
+  against the published candidate without changing history or creating a comment receipt.
+  Preparation rechecks the same PR, branch, head, target and native link, and independent readiness review
+  remains required across stopped-card returns and preparation retries.
 - **Operator view.** The outbox and the incident ledger read the same current decision
   for the job's exact stop, stage and head. A pending retry is hidden from Joe; a stale timer, a spent
   allowance, a board miss or a withdrawn claim shows him the reason. A reply to a `ticket-job:` action
@@ -2539,11 +2549,11 @@ Morgan or Joe:
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
   Other work keeps running. The startup wait ends at the first read with complete coverage.
-  A headed recovery of a declined technical review, stale base update or quota base update with
-  missing settings also waits before claim for fresh, complete inventory that confirms clear
-  candidate ownership. This wait can return as inventory or ownership changes. The request's own ownership check still runs at
-  execution. A startup wait alone records no stopped work. A hold on the request's key and a
-  pause or drain keep their own subjects.
+  A headed recovery of a declined technical review, stale base update, quota base update with
+  missing settings or draft-comment omission check also waits before claim for fresh, complete
+  inventory that confirms clear candidate ownership. This wait can return as inventory or ownership
+  changes. The request's own ownership check still runs at execution. A startup wait alone records
+  no stopped work. A hold on the request's key and a pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
   A write refused before it took effect is a known outcome and does not stop a completed run.
   Morgan receives the last read-back summary, open or changed effects with their latest saved disposition
