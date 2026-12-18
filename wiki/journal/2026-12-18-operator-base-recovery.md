@@ -1,7 +1,13 @@
 ---
 topics: [releases-and-incidents]
 plans: [2026-12-18-recover-original-base-updates-after-refused-or-unconfirmed-work-6eba07afe6.md]
-issues: ['https://github.com/jfusco/the-office/issues/2157', 'https://github.com/jfusco/the-office/issues/2158', 'https://github.com/jfusco/the-office/issues/2159']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/2157',
+    'https://github.com/jfusco/the-office/issues/2158',
+    'https://github.com/jfusco/the-office/issues/2159',
+  ]
+issue: 'https://github.com/jfusco/the-office/issues/2157'
 ---
 
 # Recovering an interrupted base update
