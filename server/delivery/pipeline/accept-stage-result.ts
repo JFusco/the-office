@@ -9,6 +9,7 @@ import { currentBoundWorker, readBoundResult } from '../attempts/bound-result';
 import { officeQAEvidenceGap } from '../../qa/report-evidence';
 import type { WorkerKnowledgeLink } from '../../../src/contracts/knowledge-outcomes';
 import { captureWorkerKnowledge } from '../../knowledge/outcomes/worker-result';
+import { learnPRCorrection, reviewedDescription } from '../../knowledge/pr-correction';
 import { captureLearning } from '../../knowledge/learning-events';
 import { acceptFeatureReview } from '../../features/stage-acceptance';
 import {completedExecution} from '../../workers/worker-completion';
@@ -211,6 +212,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         delete job.skippedStages[job.stage];
     if (job.stage === 'lead-pr' && reviewStart && result.commit === reviewStart.head.sha)
         job.reviewContext = { head: result.commit, issueUpdatedAt: issue.updated_at || '', prUpdatedAt: reviewStart.updated_at || '',
+            ...reviewedDescription(this.store, job, result, reviewStart, beforeWorkers),
             ...(reviewStart.publisherTarget && result.outcome === 'passed' && result.prId === job.pr && result.prId === reviewStart.number &&
                 result.branch === job.branch && result.branch === reviewStart.head.ref && result.commit === job.head && { publisherTarget: reviewStart.publisherTarget }),
             baseSha: reviewStart.base.sha || '', target: reviewStart.base.ref, step: job.steps.length - 1 };
@@ -384,6 +386,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         ticket.status = 'closed';
         ticket.stage = 'complete';
         ticket.activity = 'idle';
+        learnPRCorrection(this.store, job, p);
         learn(true);
         job.status = 'completed';
         job.detail = job.ciPublisherRecovery?.proof ? 'The original release failure was retained. Successor npm publication and original delivery closeout were verified.' : job.ciFollowupKey ? `Original merge checks failed; repair ${job.ciFollowupKey} merged and passed verification. Issue closure and Done lane verified; original failures retained.` : 'PR merged, merge Actions passed, issue closed, and Done lane verified.';

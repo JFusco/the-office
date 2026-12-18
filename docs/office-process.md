@@ -1838,6 +1838,12 @@ protected. A passing QA result can carry an open note from the passing review of
 The harness rechecks ownership before binding only `pr-metadata`. Historical findings keep their
 original shape.
 
+**Learning from PR corrections**
+
+When a published metadata decision returns through pickup, the Office retains the original review and description fingerprint. A fresh passing Lead review records the fingerprint of the title and body it read. At verified closeout, the Office compares that review with the merged PR. If the text changed from the original finding and the Lead explicitly verified the correction, Harper receives a separate observation with the symptom, proof, outcome and a check to apply after future base updates.
+
+The observation distinguishes a verified Office publication, an operator selection and an observed edit with unknown authorship. A card move alone establishes no edit. Missing historical fingerprints, changed content and incomplete reviews provide no correction credit. This preserves the intervention independently of Overlord’s polling interval. Harper reviews the evidence through the normal learning queue.
+
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
 open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted

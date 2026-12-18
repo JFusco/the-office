@@ -687,6 +687,8 @@ test('GH-193: unassigned, one assessment refreshes the body for 074eedf with one
     expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'queued', head: INCIDENTS['GH-193'].head });
     const fresh = await acceptLead(f, leadResult(f));
     expect(r.phase).toBe('done'); expect(r.review?.workerId).toBe(fresh.worker.id);
+    expect(f.job.reviewContext?.metadataSha256).toBe(digest({ title: f.pr.title, body: f.pr.body }));
+    expect(f.job.reviewContext?.metadataWorkerId).toBe(fresh.worker.id);
     expect(f.job.steps.at(-1)?.result).toMatchObject({ commit: INCIDENTS['GH-193'].head, outcome: 'passed' });
     await claimedDelivery(f.store, f.job, () => requireMetadataReview(f.delivery, f.job));
     expect(model).toHaveBeenCalledOnce(); expect(f.writes.patches).toBe(1);

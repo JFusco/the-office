@@ -30,6 +30,9 @@ export function resumeParked(store: Store, jobs: TicketJob[], assigned: Assigned
         if (technical || parked.stage === 'review' || parked.stage === 'lead-pr')
             job.technicalReviewResume = { attempt: technical?.attempt ?? parked.at, head: job.head, pickup: pickupStatus, stage: parked.stage === 'lead-pr' ? 'lead-pr' : 'review' };
         const stage = parked.stage;
+        if (parked.metadata?.verified && parked.published && stage === 'lead-pr')
+            (job.releasedParks ??= []).push({ ...structuredClone(parked), releasedAt: now.toISOString(),
+                releaseReason: 'Issue card returned to pickup for independent review.', pickupReturn: true });
         delete job.parked;
         job.status = 'queued';
         job.detail = `Card returned to ${pickupStatus}; resuming ${stage} on the same candidate.`;

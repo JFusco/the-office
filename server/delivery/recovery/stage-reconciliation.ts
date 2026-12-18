@@ -1,3 +1,4 @@
+import { reconciledDescription } from '../../knowledge/pr-correction';
 import { readBoundRecovery } from '../attempts/bound-result';
 import {reconcileContinuationReview} from './implementation/continuation-review-readback';
 import { handsOff } from '../harness/scope';
@@ -82,12 +83,14 @@ export async function reconcileReview(this: GitHubDelivery, key: string,original
     const start = Date.parse(work.startedAt);
     if (p.state !== 'open' || p.draft || p.head.sha !== job.head || !Number.isFinite(start) || !p.updated_at || !issue.updated_at || Date.parse(p.updated_at) > start || Date.parse(issue.updated_at) > start)
         throw new Error('PR or issue changed since review began; a fresh assessment is required');
-    if (job.steps.at(-1)?.result !== result)
+    const description = reconciledDescription(job, result, p, work.id);
+    const review = description ? job.steps.at(-1)!.result : result;
+    if (!description)
         job.steps.push({ stage: 'lead-pr', result });
-    if (result.approach)
-        recordJobApproach(job, result.approach, 'lead', false, handsOff(this.store));
-    job.reviewContext = { head: job.head, issueUpdatedAt: issue.updated_at, prUpdatedAt: p.updated_at, baseSha: p.base.sha || '', target: p.base.ref, step: job.steps.length - 1 };
-    await this.finishLeadReview(job, result, p);
+    if (review.approach)
+        recordJobApproach(job, review.approach, 'lead', false, handsOff(this.store));
+    job.reviewContext = { ...description, head: job.head, issueUpdatedAt: issue.updated_at, prUpdatedAt: p.updated_at, baseSha: p.base.sha || '', target: p.base.ref, step: job.steps.length - 1 };
+    await this.finishLeadReview(job, review, p);
     job.detail = `Sam’s saved independent review verified for the unchanged PR head. ${job.stage === 'merge' ? 'Office merge queued under the existing authorization.' : 'Existing merge authorization and readiness requirements remain in force.'} No provider write was repeated.`;
     this.store.emit('pr-review-reconciled', `${key}: saved independent review and unchanged current PR/issue verified. No model or provider write repeated.`, 'lead', key);
 }
