@@ -2,6 +2,7 @@
 topics: [releases-and-incidents]
 plans: [2026-12-18-revalidate-a-preserved-merge-against-its-repository-identity-e29712a60c.md]
 issues: ['https://github.com/jfusco/the-office/issues/2184']
+issue: 'https://github.com/jfusco/the-office/issues/2184'
 ---
 
 # Checking the identity behind a generated graph
