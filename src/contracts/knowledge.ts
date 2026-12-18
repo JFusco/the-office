@@ -12,6 +12,9 @@ export interface LessonEvidence {
     detail: string;
 }
 export interface RepositoryInstruction {
+    /** Snapshot only. An attempted creation can be checked without authorizing another send. */
+    readBackOnly?: boolean;
+    coverage?: import("./lesson-coverage").LessonCoverage;
     status: 'proposed' | 'filed' | 'declined';
     /** Later evidence stays local. A relationship does not confer approval or verify a send. */
     related?: { source: string; revision: number; evidence: LessonEvidence[] }[];

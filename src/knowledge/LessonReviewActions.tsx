@@ -1,3 +1,6 @@
+import { LessonCoverageSummary, useFilingGap } from './LessonCoverageSummary';
+import type { Lesson, OfficeProject } from '../shared';
+import { useProjectSetting } from '../office/settings/useProjectSetting';
 import { useCallback, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import type { HarnessRequest } from '../contracts/work';
 import { SaveFeedback } from '../office/SaveFeedback';
@@ -14,9 +17,11 @@ const LABELS = {
 };
 
 export function LessonReviewActions({
-  action, label, lessonId, lessonRevision, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
+  action, lesson, project, label, lessonId, lessonRevision, statement, projectId, disabled, requests = [], issueUrl, refresh, onDecline,
 }: {
   action: LessonReviewAction;
+  lesson?: Lesson;
+  project?: OfficeProject;
   /** Replaces the ready and accessible label; the pending text stays shared. */
   label?: string;
   lessonId: string;
@@ -31,10 +36,14 @@ export function LessonReviewActions({
 }) {
   const reviews = useLessonReviewState();
   const isFiling = action === 'file-lesson-issue';
+  const readBack = isFiling && lesson?.repositoryInstruction?.readBackOnly === true;
+  const gap = useFilingGap(readBack ? undefined : lesson, project);
+  const coverage = lesson?.repositoryInstruction?.coverage;
+  const recheck = useProjectSetting({ projectId, demo: disabled, refresh, success: 'Waiting for Harper.' });
   // A reopened filing has a new decision. Its prior submission and receipt stay with the old revision.
   const decisionId = isFiling ? JSON.stringify([lessonId, lessonRevision]) : lessonId;
   const submission = reviews.submission(projectId, action, decisionId);
-  const labels = label ? { ...LABELS[action], ready: label, accessible: label } : LABELS[action];
+  const labels = readBack ? { ready: 'Check earlier filing', accessible: 'Check earlier filing', submitting: 'Checking filing…' } : label ? { ...LABELS[action], ready: label, accessible: label } : LABELS[action];
   const filing = isFiling ? lessonIssueFeedback(requests, lessonId, submission?.phase === 'file-queued' ? submission.id : undefined, lessonRevision) : {};
   const pending = submission?.phase === 'submitting' ? labels.submitting
     : submission?.phase === 'accepted' ? 'Updating shared lessons…' : filing.pending;
@@ -55,11 +64,11 @@ export function LessonReviewActions({
   }, [issueUrl]);
 
   async function submit(event: MouseEvent<HTMLButtonElement>) {
-    if (disabled || pending || !reviews.start(projectId, action, decisionId)) return;
+    if (disabled || pending || isFiling && !gap && !readBack || !reviews.start(projectId, action, decisionId)) return;
     const button = event.currentTarget;
     const section = button.closest('section');
     try {
-      const result = await saveProjectSetting(fetch, projectId, action, isFiling ? { lessonId, lessonRevision } : { lessonId });
+      const result = await saveProjectSetting(fetch, projectId, action, readBack ? { lessonId, lessonRevision, readBackOnly: true } : isFiling ? { lessonId, lessonRevision, lessonCoverageId: gap?.id } : { lessonId });
       if (!result || typeof result !== 'object' || !('accepted' in result) || result.accepted !== true) {
         throw new Error('The Office did not confirm the request.');
       }
@@ -81,11 +90,15 @@ export function LessonReviewActions({
 
   return <>
     {issueUrl ? <span ref={filed}><TextLink href={issueUrl} target="_blank" rel="noreferrer">Issue filed<ExternalLink size={11} /></TextLink></span> : <>
-      <Button variant="primary" ref={primaryRef} disabled={disabled} aria-disabled={!!pending || undefined} aria-busy={!!pending || undefined}
+      {readBack ? <p className="basis-full">Check whether the earlier request created an issue. No new issue will be sent.</p> : isFiling && lesson && <LessonCoverageSummary lesson={lesson} eligible={!!gap} />}
+      {(!isFiling || gap || readBack || pending) && <Button variant="primary" ref={primaryRef} disabled={disabled} aria-disabled={!!pending || undefined} aria-busy={!!pending || undefined}
         aria-label={`${pending || labels.accessible}: ${statement}`} onClick={event => void submit(event)}>
         {pending && <LoadingMark />}{pending || labels.ready}
-      </Button>
-      <Button disabled={disabled || !!pending} onClick={event => onDecline(event.currentTarget)}
+      </Button>}
+      {isFiling && !readBack && !pending && coverage && (coverage.verdict !== 'checking' || Date.now() - Date.parse(coverage.checkedAt) >= 1200000) &&
+        <Button disabled={recheck.disabled} onClick={() => void recheck.save('check-lesson-coverage', { lessonId, lessonRevision, lessonCoverageId: coverage.id })}>Check coverage again</Button>}
+      {recheck.error && <SaveFeedback message={recheck.message} error />}
+      <Button disabled={disabled || !!pending || readBack} onClick={event => onDecline(event.currentTarget)}
         aria-label={`Decline ${isFiling ? 'AGENTS.md suggestion' : 'office-wide lesson'}: ${statement}`}>Decline</Button>
       {error && <div className="basis-full"><SaveFeedback message={error} error /></div>}
     </>}

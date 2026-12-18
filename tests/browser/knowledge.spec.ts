@@ -1,3 +1,4 @@
+import { evidenceOfGap } from './fixtures/lesson-coverage';
 import { expect, test } from './fixture-test';
 import { setPreferences } from './support';
 
@@ -149,7 +150,7 @@ test('a GitHub AGENTS.md suggestion files with one click and links the issue', a
   const brain = await (await request.get('/api/office?project=brain')).json();
   await request.post('/__fixture/snapshot?project=brain', { data: {
     agents: [...brain.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
-    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [{ ...lesson('s2', 'Regenerate the catalog before committing'), revision: 3, repositoryInstruction: { status: 'proposed' } }] },
+    knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [{ ...lesson('s2', 'Regenerate the catalog before committing'), scope: 'project', revision: 3, repositoryInstruction: { status: 'proposed', coverage: evidenceOfGap(3, 'pr:s2') } }] },
   } });
   await page.goto('/');
   await page.getByLabel('Office project').selectOption('brain');
@@ -157,11 +158,13 @@ test('a GitHub AGENTS.md suggestion files with one click and links the issue', a
   const drawer = page.getByRole('complementary', { name: 'Knowledge engineer' });
   await page.getByRole('button',{name:/^Lessons/}).click();
   await page.getByRole('button',{name:/^Suggested changes/}).click();
+  await expect(drawer.getByText('Confirmed gap', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('Updates still skip the version check.', { exact: false })).toBeVisible();
   const stale = await request.post('/api/commands?project=brain', { data: { action: 'file-lesson-issue', lessonId: 's2', lessonRevision: 2 } });
   expect(stale.status()).toBe(409);
   const submitted = page.waitForRequest(req => req.url().includes('/api/commands') && req.method() === 'POST');
   await drawer.getByRole('button', { name: 'File issue: Regenerate the catalog before committing' }).click();
-  expect((await submitted).postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: 's2', lessonRevision: 3 });
+  expect((await submitted).postDataJSON()).toEqual({ action: 'file-lesson-issue', lessonId: 's2', lessonRevision: 3, lessonCoverageId: 'check' });
   await expect(drawer.getByRole('link', { name: /Issue filed/ })).toHaveAttribute('href', 'https://github.com/JFusco/brain/issues/999');
   await page.getByRole('button',{name:'Back to Lessons',exact:true}).click();
   await expect(drawer.getByRole('button',{name:'Suggested changes 0 to review',exact:true})).toBeVisible();
@@ -210,12 +213,14 @@ test('Harper shows active guidance, original failure history, uncertain publicat
 test('filing a lesson shows submission, durable progress, and the confirmed issue link', async ({ page, request }) => {
   const project = 'brain';
   const original = await (await request.get('/api/office?project=brain')).json();
-  const suggestion = { ...lesson('file-feedback', 'Check the release notes'), revision: 1, repositoryInstruction: { status: 'proposed' } };
+  const suggestion = { ...lesson('file-feedback', 'Check the release notes'), scope: 'project', revision: 1, repositoryInstruction: { status: 'proposed', coverage: evidenceOfGap(1, 'pr:file-feedback') } };
   const publish = (status?: 'working' | 'completed' | 'blocked', id = 'file-request', revision = 1) => request.post('/__fixture/snapshot?project=brain', { data: {
     agents: [...original.agents.filter((agent: { id: string }) => agent.id !== 'knowledge'),
       { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
     knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [
-      status === 'completed' ? { ...suggestion, revision, repositoryInstruction: { status: 'filed', issueUrl: 'https://github.com/JFusco/brain/issues/999' } } : { ...suggestion, revision },
+      status === 'completed' ? { ...suggestion, revision, repositoryInstruction: { status: 'filed', issueUrl: 'https://github.com/JFusco/brain/issues/999' } } : {
+        ...suggestion, revision, repositoryInstruction: { status: 'proposed', coverage: evidenceOfGap(revision, 'pr:file-feedback') },
+      },
     ] },
     coordination: { ...original.coordination, requests: status ? [
       { id, action: 'file-lesson-issue', key: '', head: suggestion.id, lessonRevision: id === 'file-request' ? 1 : 2, requestedAt: at, status, detail: 'GitHub could not be reached. Try again.', lane: 'operations' },

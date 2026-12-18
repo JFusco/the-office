@@ -1,3 +1,4 @@
+import { confirmed } from './coverage-fixture';
 import { afterEach, expect, test, vi } from 'vitest';
 import { fileLessonIssue } from '../../../server/knowledge/file-lesson-issue';
 import { readyPendingLessonIssues } from '../../../server/knowledge/lesson-issue-ready';
@@ -26,6 +27,7 @@ function fakeGitHub(options: { addAfterReads?: number; firstLane?: string; failM
     const issues: { url: string; body: string; assignees: { login: string }[] }[] = [], moves: string[] = [], creates: string[] = [];
     let cardReads = 0, statusReads = 0, card: { id: string; number: number; option?: string } | undefined = options.present ? { id: 'PVTI_card', number: 500, option: 'opt-backlog' } : undefined;
     const execute = (async (program: string, args: string[], opts: { input?: string } = {}) => {
+        if (args[1]?.includes('/commits/')) return 'a'.repeat(40);
         if (program !== 'gh') throw new Error(`unexpected ${program}`);
         const repoIssues = 'repos/JFusco/brain/issues';
         const raw = (issue: typeof issues[number]) => ({ ...issue, number: Number(issue.url.split('/').at(-1)), html_url: issue.url,
@@ -76,6 +78,7 @@ function fakeGitHub(options: { addAfterReads?: number; firstLane?: string; failM
 
 function promoted(store: TestStore) {
     store.state.knowledge!.lessons.push(learningLesson('L-ready', { repositoryInstruction: { status: 'proposed' } }));
+    confirmed(store);
     return () => store.state.knowledge!.lessons.find(lesson => lesson.id === 'L-ready')!.repositoryInstruction!;
 }
 function filed(store: TestStore, issueUrl = URL) {

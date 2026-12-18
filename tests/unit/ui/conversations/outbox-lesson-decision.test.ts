@@ -1,3 +1,4 @@
+import { evidenceOfGap } from '../../../browser/fixtures/lesson-coverage';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -13,9 +14,9 @@ import { learningLesson } from '../../knowledge/knowledge-fixture';
 
 function fixture() {
     const snapshot = initialSnapshot();
-    snapshot.project = { id: 'brain', name: 'Brain', provider: 'github' } as never;
+    snapshot.project = { id: 'brain', name: 'Brain', provider: 'github', repository: 'JFusco/brain', target: 'main' } as never;
     snapshot.mode = 'live'; snapshot.coordination = coordination();
-    snapshot.knowledge = { enabled: true, lessons: [learningLesson('local', { statement: 'Check plan archives.', detail: 'The archive contained a private path.', when: 'Before publishing', check: 'No private path in the diff', repositoryInstruction: { status: 'proposed' } })], pending: [], retrospectives: [], consumed: [] } as never;
+    snapshot.knowledge = { enabled: true, lessons: [learningLesson('local', { statement: 'Check plan archives.', detail: 'The archive contained a private path.', when: 'Before publishing', check: 'No private path in the diff', evidence: [{ kind: 'finding', ref: 'finding', url: '', detail: 'Original finding' }], repositoryInstruction: { status: 'proposed', coverage: evidenceOfGap(1, 'finding') } })], pending: [], retrospectives: [], consumed: [] } as never;
     snapshot.outbox = [{ id: 'lesson-issue:local', title: 'Harper suggests a durable team improvement', detail: 'Check plan archives.', status: 'open', role: 'knowledge', ticket: '', url: '', createdAt: '', updatedAt: '' }];
     return snapshot;
 }
@@ -25,7 +26,7 @@ const render = (s: ReturnType<typeof fixture>, actionId = 'lesson-issue:local') 
 test('selecting a lesson shows the situation, rationale and direct decisions instead of a model composer', () => {
     const snapshot = fixture();
     const html = shared(createElement(Outbox, { snapshot, initialId: 'lesson-issue:local', sendMessage: async () => { throw Error('No chat allowed'); } }));
-    for (const text of ['Before publishing', 'No private path in the diff', 'The archive contained a private path.', 'Approve — file issue', 'Decline', 'it does not apply a repository change']) expect(html).toContain(text);
+    for (const text of ['Before publishing', 'No private path in the diff', 'The archive contained a private path.', 'Approve — file issue', 'Decline', 'Approval opens an issue for review']) expect(html).toContain(text);
     expect(html).not.toContain('Message Morgan'); expect(html).not.toContain('Suggested reply');
 });
 test('comparison guidance is visible before approval and keeps later proof private', () => {
@@ -51,14 +52,14 @@ test('an admitted filing request shows its progress in the approve button and lo
         s.coordination!.requests = [{ id: 'original-request', action: 'file-lesson-issue', head: 'local', key: '', status, requestedAt: '', detail: 'Provider result uncertain', lane: 'operations' }];
         const html = render(s);
         expect(html).toContain('role="alert"'); expect(html).toContain('Provider result uncertain'); expect(html).not.toContain('aria-busy');
-        expect(html.match(/<button\b[^>]*>/g)).toHaveLength(2); expect(html).not.toContain('disabled=""');
+        expect(html.match(/<button\b[^>]*>/g)).toHaveLength(3); expect(html).toContain('Check coverage again'); expect(html).not.toContain('disabled=""');
     }
     expect(render(s)).not.toContain('Refresh decision status');
 });
 test('demo and project-less snapshots disable both decisions; only GitHub projects can file the issue', () => {
     const s = fixture(); s.mode = 'demo';
-    expect(render(s).match(/disabled=""/g)).toHaveLength(2);
-    s.mode = 'live'; s.project = { id: '', name: 'Brain', provider: 'github' } as never;
+    expect(render(s).match(/disabled=""/g)).toHaveLength(3);
+    s.mode = 'live'; s.project = { id: '', name: 'Brain', provider: 'github', repository: 'JFusco/brain', target: 'main' } as never;
     expect(render(s).match(/disabled=""/g)).toHaveLength(2);
     s.project = { id: 'cec', name: 'CEC', provider: 'jira' } as never;
     expect(render(s)).not.toContain('Approve — file issue'); expect(render(s)).toContain('aria-label="Decline AGENTS.md suggestion: Check plan archives."');
@@ -201,4 +202,22 @@ test('the outbox shows the digest under its own title as a lesson decision', () 
     expect(html).toContain('Harper has 1 proposal to review');
     expect(html).toContain('Lesson decision');
     expect(html).not.toContain('<textarea');
+});
+
+test('only a current, evidenced gap exposes the repository action', () => {
+    for (const update of [{ verdict: 'unknown' }, { verdict: 'covered' }, { revision: 2 }, { evidenceRef: 'wrong' }, { checkedAt: '2020-01-01' }, { project: 'other' }, { repository: 'other/repo' }, { conclusion: ' ' }]) {
+        const s = fixture();
+        Object.assign(s.knowledge!.lessons[0].repositoryInstruction!.coverage!, update);
+        expect(render(s)).not.toContain('Approve — file issue');
+    }
+    const s = fixture();
+    delete s.knowledge!.lessons[0].repositoryInstruction!.coverage;
+    expect(render(s)).not.toContain('Approve — file issue');
+    expect(render(s)).toContain('Decline');
+});
+test('an attempted filing offers read-back only even after coverage expires', () => {
+    const s = fixture();
+    s.knowledge!.lessons[0].repositoryInstruction = { status: 'proposed', readBackOnly: true };
+    expect(render(s)).toContain('Check earlier filing');
+    expect(render(s)).not.toContain('Approve — file issue');
 });

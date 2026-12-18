@@ -67,14 +67,14 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
     <DrawerTopic available={view.agentsSuggestions.length + view.declinedFilings.length > 0} title="Suggested changes"
       detail={view.projectSuggestionsToReview ? <Tag tone="waiting">{view.projectSuggestionsToReview} to review</Tag> : '0 to review'}><Section data-lessons-agents>
       <SectionTitle tabIndex={-1} className="mb-2">Durable improvement suggestions <Count>{view.projectSuggestionsToReview}</Count></SectionTitle>
-      <p className={cx(mutedCopy, 'mb-2')}>Suggestions for {project}. Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Filing opens a normal GitHub issue, so the change goes through ordinary delivery and review.</p>
+      <p className={cx(mutedCopy, 'mb-2')}>Suggestions for {project}. Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Harper checks existing guidance and work first. Only a confirmed gap can go to GitHub.</p>
       {view.agentsSuggestions.map(lesson => {
         const instruction = lesson.repositoryInstruction;
         const proposed = instruction?.status === 'proposed';
         const issueUrl = instruction?.status === 'filed' ? instruction.issueUrl : undefined;
         return <LessonCard key={lesson.id} lesson={lesson}
           actions={issueUrl || github && proposed
-            ? <LessonReviewActions action="file-lesson-issue" lessonId={lesson.id} lessonRevision={lesson.revision} statement={lesson.statement} projectId={projectId}
+            ? <LessonReviewActions action="file-lesson-issue" project={snapshot.project} lesson={lesson} lessonId={lesson.id} lessonRevision={lesson.revision} statement={lesson.statement} projectId={projectId}
                 requests={snapshot.coordination?.requests} disabled={disabled} issueUrl={issueUrl} refresh={refresh}
                 onDecline={button => act(button, 'Suggested changes', 'decline-lesson-issue', lesson.id)} />
             : proposed ? <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Suggested changes', 'decline-lesson-issue', lesson.id)}
