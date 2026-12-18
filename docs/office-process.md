@@ -1987,6 +1987,14 @@ link, owner, candidate and settled writes, then requests independent Lead review
 the draft or promotes a PR. Review and merge recheck the selection. The original assessment remains
 in history. A scope change requires another decision.
 
+If a conflict refresh intervenes immediately after that preparation and before Lead review,
+the accepted local update needs its own selection. Inspect the new diff, checks, live PR and
+comments. Use the same operator command with the **new** commit and freshly measured digests
+on the stopped draft. The Office saves the original binding and selection, checks the previous
+published head and exact content, then uses the ordinary guarded branch update. It never patches
+the description here. The new head must pass metadata read-back and independent Lead review
+of the original findings. A changed scope or an unsettled write still stops the job.
+
 A bound metadata park can be reconsidered when the saved conflict integration carried only the
 eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
 exact live description, current inputs, issue ownership, board route and Office authorship. An

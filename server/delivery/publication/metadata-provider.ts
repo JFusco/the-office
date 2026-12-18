@@ -27,12 +27,12 @@ export async function metadataScope(delivery: GitHubDelivery, job: TicketJob) {
 }
 
 /** The bound PR and its open issue. As in delivery, a job admitted from an existing PR needs no assignee on the issue. */
-export async function metadataProvider(delivery: GitHubDelivery, job: TicketJob, sink?: PatchReadSink): Promise<any> {
+export async function metadataProvider(delivery: GitHubDelivery, job: TicketJob, sink?: PatchReadSink, beforePush = false): Promise<any> {
     const checkBinding = () => assertMetadataBinding(delivery, job);
     checkPatchReadGuard(sink, checkBinding);
     const b = job.prMetadataRepair!.binding, p = await delivery.verifyPR(job, true, undefined, sink?.response), issue = await delivery.api(`issues/${Number(job.key.slice(3))}`);
     checkPatchReadGuard(sink, checkBinding);
-    if (p.number !== b.pr || p.html_url !== b.url || p.state !== 'open' || p.merged_at || p.head?.sha !== b.head || p.head?.ref !== b.branch ||
+    if (p.number !== b.pr || p.html_url !== b.url || p.state !== 'open' || p.merged_at || p.head?.sha !== (beforePush ? job.prMetadataRepair!.refresh?.previous.head : b.head) || p.head?.ref !== b.branch ||
         p.head?.repo?.full_name !== b.repository || p.base?.ref !== b.base || issue.number !== Number(b.key.slice(3)) || issue.pull_request ||
         issue.state !== 'open' || issue.html_url !== `https://github.com/${b.repository}/issues/${issue.number}` || (!job.existingPR || !!job.admittedAssignees) && !matchingOwner(job, issue.assignees))
         throw new Error('Original native metadata PR or issue changed');

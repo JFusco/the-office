@@ -1,3 +1,5 @@
+import { readCorrection } from './corrected-metadata';
+import { correctionPush } from './correction-push';
 import { assertCandidateScope } from '../../initiative/candidate';
 import { quotaProposal } from './quota-proposal';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
@@ -47,7 +49,7 @@ function pushUnread(store: Store, job: TicketJob, head: string): boolean {
 /** Repository pre-push hooks run full verification (Brain runs lint, format, architecture and its test suite). */
 const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 
-async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void): Promise<void> {
+async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: TicketJob, candidate: Candidate, observation?: MarkerObservation, verifyProposal?: () => void, preflight?: () => Promise<void>): Promise<void> {
     const { head, branch } = candidate;
     const guard = () => { assertCandidate(store, jobs, job, candidate); verifyProposal?.(); };
     const atHead = async () => await remoteHead(execute,candidate) === head ? {head} : null;
@@ -58,6 +60,7 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
         guard: async () => {
             guard();
             if (marked) await marked();
+            if (preflight) await preflight();
         },
         // An App push proves its destination, helper and hooks before the claim, so a refusal is never sent.
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),
@@ -94,18 +97,27 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
             throw new Error(`PR #${job.pr} is not open on ${branch} targeting ${target}; reconcile before publication`);
         // An automatic retry establishes the PR's identity and native link before it pushes, edits or moves anything.
         if (activeRetry(job)?.mode === 'draft') await assertExistingPublication(store, execute, job, root, job.pr, branch, p);
+        const refresh = metadata && job.prMetadataRepair?.refresh;
+        // Settle a previously sent correction push before checking for unsettled effects.
+        const recoveringRefresh = refresh && pushUnread(store, job, head);
+        if (recoveringRefresh) await pushOnce(store, execute, jobs, job, candidate);
+        const proof = refresh ? await correctionPush(delivery!, job, recoveringRefresh ? head : p.head.sha) : undefined;
         let pushed = false;
-        if (p.head.sha !== head) {
+        if (!recoveringRefresh && p.head.sha !== head) {
             await execute('git', ['merge-base', '--is-ancestor', p.head.sha, head], { cwd: worktree, timeout: 30000, readOnly: true });
-            await pushOnce(store, execute, jobs, job, candidate, pullRequestObservation(store, p, candidate));
+            await pushOnce(store, execute, jobs, job, candidate, pullRequestObservation(store, p, candidate), proof?.guard, proof?.preflight);
             pushed = true;
         }
         // A push whose response was lost is settled by reading the branch under its own intent; nothing is pushed again.
-        else if (pushUnread(store, job, head)) await pushOnce(store, execute, jobs, job, candidate);
+        else if (!recoveringRefresh && pushUnread(store, job, head)) await pushOnce(store, execute, jobs, job, candidate);
         const updated = await retryRead(async () => { const current = await readPublication(store, execute, job, root, 'pull-request'); return current.head?.sha === head ? current : null; });
         if (!updated)
             throw new Error(`PR #${job.pr} head did not update to ${head}`);
-        if (metadata) await publishMetadata(delivery!, job);
+        if (proof) {
+            proof.guard();
+            await readCorrection(delivery!, job);
+            proof.guard();
+        } else if (metadata) await publishMetadata(delivery!, job);
         return { pr: job.pr, url: updated.html_url, pushed, created: false };
     }
     const list = async (state: string) => JSON.parse(await execute('gh', ['pr', 'list', '--repo', repository, '--head', branch, '--state', state, '--json', 'number,url,state,headRefOid,baseRefName,isDraft,closingIssuesReferences,title,body'], { cwd: store.project.repo, timeout: 60000, readOnly: true }));
