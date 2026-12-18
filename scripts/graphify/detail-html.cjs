@@ -1,6 +1,7 @@
 'use strict';
 
 const { readFileSync, writeFileSync } = require('node:fs');
+const { detailData } = require('./detail-data.cjs');
 const { createDetailIndex } = require('./detail-index.cjs');
 
 const graphPath = 'graphify-out/graph.html';
@@ -24,7 +25,7 @@ function detailHtml(html) {
     throw new Error('Graphify did not export an individual-node graph');
   }
   for (const [name, entries] of [['RAW_NODES', nodes], ['RAW_EDGES', edges]]) {
-    const data = JSON.stringify(entries).replaceAll('<', '\\u003c');
+    const data = detailData(entries);
     html = replaceOnce(html, new RegExp(`^const ${name} = .*;$`, 'gm'), `const ${name} = ${data};`);
   }
   html = replaceOnce(html, /^const LEGEND = .*;$/gm, '');

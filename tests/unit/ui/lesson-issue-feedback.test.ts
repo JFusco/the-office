@@ -20,6 +20,18 @@ describe('lesson filing feedback', () => {
     expect(lessonIssueFeedback([...requests, filing('matching', 'working')], 'lesson')).toEqual({ pending: 'Filing issue…' });
   });
 
+  it('omits earlier failed attempts after reopening while retaining unresolved and legacy receipts', () => {
+    for (const status of ['blocked', 'interrupted'] as const) {
+      const request = filing('previous', status);
+      const old = { ...request, lessonRevision: 1 };
+      expect(lessonIssueFeedback([old], 'lesson', undefined, 2)).toEqual({});
+      expect(lessonIssueFeedback([old], 'lesson', undefined, 1)).toEqual({ error: request.detail });
+      expect(lessonIssueFeedback([request], 'lesson', undefined, 2)).toEqual({ error: request.detail });
+      expect(lessonIssueFeedback([old], 'lesson', 'retry', 2)).toEqual({ pending: 'Queued to file issue…' });
+      expect(lessonIssueFeedback([{ ...old, status: 'working' }], 'lesson', undefined, 2)).toEqual({ pending: 'Filing issue…' });
+    }
+  });
+
   it('only reports filing progress while waiting for an issue link or a durable outcome', () => {
     expect(lessonIssueFeedback([filing('done', 'completed')], 'lesson')).toEqual({ pending: 'Waiting for the issue link…' });
     for (const status of ['blocked', 'interrupted'] as const) {

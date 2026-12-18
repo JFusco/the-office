@@ -1,3 +1,4 @@
+import { learnPRCorrection } from '../../../knowledge/pr-correction';
 import { z } from 'zod';
 import { GITHUB_ISSUE_SKILL } from '../../../github/github-context';
 import { ProjectProgress } from '../../board/project-progress';
@@ -66,6 +67,7 @@ export async function finishVerifiedCloseout(this:GitHubDelivery,job:TicketJob,r
     ticket.activity = 'idle';
     if (this.store.state.github)
         this.store.state.github.board = board;
+    learnPRCorrection(this.store, job, p);
     job.status = 'completed';
     job.detail = 'PR merged, merge Actions passed, issue closed, closeout comment and Done lane verified. Original closeout was reconciled without replay.';
     job.updatedAt = new Date().toISOString();

@@ -1838,6 +1838,12 @@ protected. A passing QA result can carry an open note from the passing review of
 The harness rechecks ownership before binding only `pr-metadata`. Historical findings keep their
 original shape.
 
+**Learning from PR corrections**
+
+When a published metadata decision returns through pickup, the Office retains the original review and description fingerprint. A fresh passing Lead review records the fingerprint of the title and body it read. At verified closeout, the Office compares that review with the merged PR. If the text changed from the original finding and the Lead explicitly verified the correction, Harper receives a separate observation with the symptom, proof, outcome and a check to apply after future base updates.
+
+The observation distinguishes a verified Office publication, an operator selection and an observed edit with unknown authorship. A card move alone establishes no edit. Missing historical fingerprints, changed content and incomplete reviews provide no correction credit. This preserves the intervention independently of Overlord’s polling interval. Harper reviews the evidence through the normal learning queue.
+
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
 open (`metadataCarriedAdvisoryIds` in `server/delivery/findings/review-advisories.ts`). An accepted
@@ -2612,6 +2618,9 @@ fixed cause.
 ## Operations, communication, leadership and learning
 
 Harper groups accepted observations and direct triggers by typed subject before dispatch. Routine progress waits for completion. A changed decision, finding, verified result or new stop after progress can run immediately. One combined report records the terminal outcome, distinguishing cancellation from delivery. Repeated reads do not spend a review. See the [producer inventory and rollback](knowledge-loop.md#when-harper-runs).
+
+Joe can [reopen a declined lesson filing](knowledge-loop.md#what-joe-decides) for local review.
+This keeps the lesson's tier and previous decision on record. It does not queue a GitHub operation.
 
 The learning queue also checks older, unstarted batches containing a single recovery. It can link the batch to a later retirement or maintenance stop report when the original observation, current owner proof, saved facts and completed worker all agree. The scheduler repeats this check before claiming and charging. Maintenance saves the original batch with the report and attempt IDs in `recoveryCoverage`. It leaves claimed, attempted, frozen, mixed or ambiguous inputs in place and preserves the original report and budget history. A material decision recorded after the report can receive its own review when it has separate keys and references. Recorded progress still prevents reconciliation of the historical batch.
 

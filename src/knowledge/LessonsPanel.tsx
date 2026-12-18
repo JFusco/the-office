@@ -39,10 +39,10 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
   // A second acceptance cannot replace the feedback for a decision that is still being recorded.
   const acceptancePending = acceptance?.phase === 'submitting' || (acceptance?.phase === 'accepted' && !acceptanceFeedback);
   const feedback = (page: string) => feedbackPage === page && <SaveFeedback message={message} error={error} pending={pending}/>;
-  const act = (button: HTMLButtonElement, page: string, action: string, lessonId: string) => {
+  const act = (button: HTMLButtonElement, page: string, action: string, lessonId: string, lessonRevision?: number) => {
     setFeedbackPage(page);
     const section = button.closest('section');
-    void save(action, { lessonId }).then(saved => {
+    void save(action, { lessonId, lessonRevision }).then(saved => {
       if (saved && section?.isConnected && !section.closest('[inert]')) section.querySelector<HTMLElement>('h3')?.focus({preventScroll:true});
     });
   };
@@ -64,7 +64,7 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
       <p className={mutedCopy}>These observations appear in reports. They are still awaiting confirmation.</p>
       {view.hypotheses.map(group => <LessonGroup key={group.id} lesson={group} actions={lesson => <Button disabled={disabled} onClick={event => act(event.currentTarget, 'Observations', 'retire-lesson', lesson.id)} aria-label={`Retire lesson: ${lesson.statement}`}>Retire</Button>} />)}
     {feedback('Observations')}</Section></DrawerTopic>
-    <DrawerTopic available={view.agentsSuggestions.length > 0} title="Suggested changes"
+    <DrawerTopic available={view.agentsSuggestions.length + view.declinedFilings.length > 0} title="Suggested changes"
       detail={view.projectSuggestionsToReview ? <Tag tone="waiting">{view.projectSuggestionsToReview} to review</Tag> : '0 to review'}><Section data-lessons-agents>
       <SectionTitle tabIndex={-1} className="mb-2">Durable improvement suggestions <Count>{view.projectSuggestionsToReview}</Count></SectionTitle>
       <p className={cx(mutedCopy, 'mb-2')}>Suggestions for {project}. Review the appropriate destination: concise repository guidance, documentation, a regression test or an existing harness operation. Filing opens a normal GitHub issue, so the change goes through ordinary delivery and review.</p>
@@ -82,6 +82,14 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
           footer={[lesson.employeeProposal && "From the Review Table · "+lesson.employeeProposal.category, proposed && instruction.review, !github && !issueUrl &&
             'Add it to the repository instructions yourself; issues are filed for GitHub projects only.'].filter(Boolean).join(' ')} />;
       })}
+      {view.declinedFilings.length > 0 && <details className="mt-3">
+        <summary className={cx(interactive, 'cursor-pointer text-13 font-semibold')}>Declined filings ({view.declinedFilings.length})</summary>
+        <p className={mutedCopy}>Reopening returns a suggestion to review. It keeps the lesson active and creates no issue.</p>
+        {view.declinedFilings.map(lesson => <LessonCard key={lesson.id} lesson={lesson} actions={
+          <Button disabled={disabled} aria-label={'Reopen for review: ' + lesson.statement}
+            onClick={event => act(event.currentTarget, 'Suggested changes', 'reopen-lesson-filing', lesson.id, lesson.revision)}>Reopen for review</Button>
+        } />)}
+      </details>}
     {feedback('Suggested changes')}</Section></DrawerTopic>
     <DrawerTopic title="Shared lessons" detail={view.officeProposals.length ? <Tag tone="waiting">{view.officeProposals.length} to review for promotion</Tag> : view.officeLessons.length}><Section data-lessons-office>
       <SectionTitle tabIndex={-1} className="mb-2">Office-wide lessons <Count>{view.officeLessons.length}</Count></SectionTitle>

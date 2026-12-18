@@ -30,6 +30,7 @@ test('groups AGENTS.md suggestions, office knowledge and the latest four roll-up
     const office = { proposals: [{ id: 'p', projectId: 'brain', rollupId: 'r', kind: 'process' as const, when: 'Fixture situation', check: 'Fixture check', statement: 'Run it', detail: '', stages: ['any' as const], status: 'proposed' as const, createdAt: '2026-11-06' }, { id: 'q', projectId: 'brain', rollupId: 'r', kind: 'process' as const, when: 'Fixture situation', check: 'Fixture check', statement: 'Old', detail: '', stages: ['any' as const], status: 'declined' as const, createdAt: '2026-11-01' }], lessons: [{ ...lesson('o', 'active', '2026-11-05'), scope: 'office' as const }] };
     const view = lessonsView(knowledge, office);
     expect(view.agentsSuggestions.map(l => l.id)).toEqual(['s', 'f']);
+    expect(view.declinedFilings.map(l => l.id)).toEqual(['d']);
     expect(view.projectSuggestionsToReview).toBe(1);
     expect(view.reviewCount).toBe(2);
     expect(view.active.map(l => l.id)).toEqual(['f', 'd', 's']);
