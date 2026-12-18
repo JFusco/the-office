@@ -1,6 +1,8 @@
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
+import { enqueueMissedBoard } from '../../scheduling/missed-board-request';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
 import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
+import { quotaRestartDecision } from '../../delivery/attempts/quota/operator-restart';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { admitPublisherRecovery } from '../../delivery/closeout/successor-publication/recover';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
@@ -69,6 +71,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
                 return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
                     releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: context.loadedRevision.hash })));
+            case 'restart-expired-quota-writer':
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator)
+                    throw new Error('An exact GitHub project is required for a quota restart');
+                return json(await quotaRestartDecision(new GitHubDelivery(store, engine, coordinator.execute), key, parsed.quotaRestart,
+                    () => offices.fenced()));
             case 'audit-stopped-workflow':
                 if (url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for stopped workflow audit');
@@ -241,6 +248,10 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'reconcile-activation':
             case 'reconcile-review': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-base-update': {
+                if (parsed.boardMiss !== undefined) {
+                    if (url.searchParams.get('project') !== store.project.id) throw Error('Exact project required');
+                    return json({ accepted: true, id: enqueueMissedBoard(store, key, head, parsed.boardMiss).id }, 202);
+                }
                 const jobs = store.state.coordination?.jobs?.filter(j => j.key === key && j.status !== 'cancelled') ?? [];
                 const original = jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker;
                 return json({ accepted: true, id: enqueueRequest(store, action, key, head || (original && original.id) || '').id }, 202);

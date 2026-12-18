@@ -12,6 +12,12 @@ const attachments = new Set(['environment','model','auto_mode','session_context'
 /** Match the CLI-owned terminal result with the native transcript for the launched member, session and checkout. */
 export function confirmedRefusal(login: Subscription, project: string, worker: string, cwd: string,
     terminal: Record<string,unknown> | null, now: Date): QuotaObservation | undefined {
+    return refusalProof(login, project, worker, cwd, terminal, now)?.observation;
+}
+
+/** Also bind the exact bytes re-read for an operator decision. Never return native content. */
+export function refusalProof(login: Subscription, project: string, worker: string, cwd: string,
+    terminal: Record<string,unknown> | null, now: Date) {
     if (!terminalRefusal(terminal, worker)) return;
     const path = resolve(login.projects,cwd.replace(/[^a-zA-Z0-9-]/g,'-'),worker + '.jsonl');
     try {
@@ -19,7 +25,8 @@ export function confirmedRefusal(login: Subscription, project: string, worker: s
         const file = readBoundedNoFollowSync(path, 8 * 1024 * 1024, {singleLink:true});
         if ('reason' in file) return;
         const rows = file.text.trimEnd().split('\n').map(line => JSON.parse(line));
-        return classifyRefusal(login.key, project, worker, cwd, terminal, now, rows);
+        const observation = classifyRefusal(login.key, project, worker, cwd, terminal, now, rows);
+        if (observation) return { observation, sha256: file.sha256, loginRoute: rows.some(row => loginRoute(row, worker)) };
     } catch { return; }
 }
 

@@ -1680,6 +1680,26 @@ IT's pass and the `reconcile-read-retries` command alike).
   card and settles its Effect before crediting the move. That read-back sends no card mutation and
   grants no counted retry.
 
+  An operator can select one receiptless HTTP 499 issue-card miss on a later conflict by supplying
+  the exact project, ticket, published head and `boardMiss` with `preflight` (the original board
+  preflight ID), `effect` (its exact Status Effect ID) and `target` (the current target SHA) to
+  `reconcile-base-update`. Automatic requests cannot acquire that selection. After ten minutes the
+  claimed reader checks the previous verified In review move, the harness's earlier park of the
+  PR card, the complete intervening history and both unchanged revisions twice. A competing
+  owner, a sent Block, a later edit, a different checkout or a changed target stops recovery.
+  A stale PR base requires proof of its ancestry and independent confirmation that the original
+  PR still conflicts against the selected live branch.
+
+  The harness uses Effects to record that the move never landed, preserves the failed observation
+  with the reader claim and releases the unsent stop in the same transaction. If startup interrupts
+  that claim after the transaction commits, only the exact retired claim can support the handoff.
+  Both the reader and writer check for competing requests. The single conflict writer leaves both
+  cards untouched. The harness rechecks ownership and provider evidence before dispatch and checks
+  the original job, both parents and the target before accepting the result. Independent review and
+  validation remain in force. Merge admission and final dispatch both require the saved settlement.
+  An unrelated rejected dispatch still blocks merge.
+  Finish or hold this recovery before downgrading to a reader without these checks.
+
   Success returns to ordinary stage admission under the same claim. Another transient preflight
   failure exhausts the read allowance. A person resumes that stop by returning its card to the lane
   it was stopped from (the card-return rule above). Writer restart counts, salvage refs and repair
@@ -2059,7 +2079,7 @@ parks keep their own decision comments and card-based resume. Watching checks, p
 and pending automatic read or writer retries produce no general stopped-card move.
 A quota writer run (one with a saved quota refusal or run as a quota fallback) that is
 not a Claude run, such as a Codex quota-fallback writer, or whose saved refusal is not
-replay-safe, is never replayed. It has no writer retry pending, inside or after its
+replay-safe, never restarts automatically. It has no writer retry pending, inside or after its
 six-hour restart window, so a writer retry no longer holds back its move.
 When classifying a new refusal, the Office recognizes a login route record only for the same
 Anthropic session and only with its four known fields. A published base update may identify an
@@ -2069,6 +2089,23 @@ proof still holds recovery. Saved refusals and restart deadlines stay unchanged.
 A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption path and
 gets no move while that restart is pending. No stopped-card move is admitted while an
 effective repair wait holds the delivery.
+
+An operator can authorize one restart of a published, conflicted base update after the
+six-hour window if the original Claude refusal failed the old replay check. The saved
+account, completed claim, provider receipt and native transcript must now prove a login
+route and a refusal before any work. The subscription hold must have ended and the ordinary
+attempt count must have room. The original Block move and comment must be settled. No
+competing owner, pending recovery, unresolved Effect or changed checkout qualifies.
+
+Send `restart-expired-quota-writer` with the issue `key` to `POST /api/commands?project=<project>`
+and supply `quotaRestart` with `decision: "preview"`, the original `job` UUID and `worker` UUID.
+Review the returned stop, claim, transcript digest, head, PR, base and current target. A
+historical base needs proof of ancestry and independent confirmation of the live target.
+Only after explicit approval for this stop, send the same request with `decision: "restart"`
+and the returned `proof` inside `quotaRestart`. The service rechecks the evidence and
+records the decision and original stop in the same transaction that queues the stage.
+An identical confirmation returns the saved receipt. The refusal stays unchanged. The
+normal scheduler must verify the original card's return before the writer can run.
 
 A stop can stop qualifying between its admission and the claimed handler, for example when
 a repair wait is admitted in that window. If the handler finds that before it reads the
@@ -3663,7 +3700,7 @@ A stopped push publisher can reconcile an original failed release with an exact 
 
 When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
 
-For local preservation only, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate or publication.
+For local preservation or the operator-selected board-miss continuation described under Published base updates, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate except for that operator-selected board-miss continuation. Publication still requires its ordinary authority and checks.
 
 
 At the three-update limit, an operator may authorize one continuation of a completed, checked
