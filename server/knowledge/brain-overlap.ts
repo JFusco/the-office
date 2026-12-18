@@ -20,7 +20,11 @@ export function brainOverlapQuery(subject: Pick<RetrospectiveSubject, 'stage' | 
 export async function brainOverlap(context: KnowledgeContext, project: string, query: string): Promise<BrainOverlap | undefined> {
     if (!query.trim()) return;
     const found = await retrieve(context, project, query, { technicalOnly: true });
-    if (found.technicalStatus !== 'available' || !found.snapshot || !found.technical.length) return;
+    if (found.technicalStatus !== 'available' || !found.snapshot) return;
+    if (context.preview) {
+        if (found.partial || found.truncated || found.technical.some(hit => hit.limitations.length)) return;
+        if (!found.technical.length) return { snapshot: found.snapshot, notes: [] };
+    }
     const notes: BrainOverlap['notes'] = [];
     for (const hit of found.technical.slice(0, NOTES)) {
         const note = { path: hit.reference.path || hit.citation, title: clip(hit.title, SUMMARY), summary: clip(hit.excerpt.replace(/\s+/g, ' ').trim(), SUMMARY) };
@@ -32,7 +36,11 @@ export async function brainOverlap(context: KnowledgeContext, project: string, q
 
 /** Adds the section within the packet budget. Brain notes are never catalog evidence, so no lesson can cite one. */
 export function withBrainOverlap(packet: RetrospectivePacket, overlap: BrainOverlap | undefined): RetrospectivePacket {
-    if (!overlap?.notes.length) return packet;
+    if (!overlap) return packet;
+    if (!overlap.notes.length) {
+        const empty = { ...packet, brain: overlap };
+        return fits(empty) ? empty : packet;
+    }
     for (let kept = overlap.notes.length; kept > 0; kept--) {
         const next = structuredClone(packet);
         next.brain = { snapshot: overlap.snapshot, notes: overlap.notes.slice(0, kept) };

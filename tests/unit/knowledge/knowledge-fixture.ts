@@ -8,11 +8,11 @@ import type { MaintenanceResult, MaintenanceRun, StageResult, TicketJob } from '
 import { CONSOLIDATED } from '../../../server/knowledge/seeded-lessons';
 
 /** Isolated store with a mutable clock; never touches live data or providers. */
-export function knowledgeStore(projectId = 'brain', start = '2026-11-06T15:00:00Z') {
+export function knowledgeStore(projectId: string | Store['project'] = 'brain', start = '2026-11-06T15:00:00Z') {
     const root = mkdtempSync(resolve(tmpdir(), 'office-knowledge-'));
     let at = Date.parse(start);
     const clock = { now: () => new Date(at), monotonic: () => 0 };
-    const store = new Store(':memory:', projectById(projectId), root, clock);
+    const store = new Store(':memory:', typeof projectId === 'string' ? projectById(projectId) : projectId, root, clock);
     store.state.coordination = coordination();
     store.state.coordination.jobs = [];
     // Lessons consolidated by the 2026-11-11 audit are seeded per project; tests that need them call seedProjectLessons.

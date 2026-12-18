@@ -9,6 +9,9 @@ test('private Brain suggestions stay local across filters and allow changing or 
     const list = page.getByRole('region', { name: 'Brain suggestions' });
     const filter = list.getByRole('combobox', { name: 'Project' });
     await expect(list.getByRole('article')).toHaveCount(5);
+    await expect(list.getByRole('status')).toContainText('1 already covered · 1 held');
+    await list.locator('summary').first().click();
+    await expect(list.getByText(/Dialog focus · Sample revision a130000/)).toBeVisible();
     await entriesSettled(page);
     const writes: string[] = [];
     page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });

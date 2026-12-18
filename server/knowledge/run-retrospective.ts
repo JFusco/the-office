@@ -1,3 +1,4 @@
+import { prepareSuggestion, previewResult } from './brain-suggestion';
 import { reviewWait, busySubjects, subjectReviewClaimed, terminalForReview } from './review-eligibility';
 import { currentTerminalCandidates, recordTerminalCandidate } from './learning-maintenance';
 import { retrospectiveClaims, reviewClaimed, reviewSubject } from './review-queue';
@@ -180,8 +181,12 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         const attemptId = claimId || randomUUID();
         if (!pair) {
             dispatched = true;
-            const result = RetrospectiveResultSchema.parse(await run(prompt, RetrospectiveResultSchema, opts));
-            acceptRetrospective(store, currentPrimary, packet, result, attemptId, propose && (lessons => propose(store, id, lessons)));
+            const save = context?.preview && prepareSuggestion(store, packet, context.preview);
+            const schema = save ? previewResult : RetrospectiveResultSchema;
+            const request = save ? 'Optionally suggest one reusable technical practice for Brain as brainSuggestion {practice, why, check, evidenceId}, or null. Cite an accepted validation record. State when it applies and how to test it. Exclude private details, project policies and claims of success.\n' + prompt : prompt;
+            const result = schema.parse(await run(request, schema, opts));
+            acceptRetrospective(store, currentPrimary, packet, result, attemptId, propose && (lessons => propose(store, id, lessons)),
+                save && (() => save('brainSuggestion' in result ? result.brainSuggestion : null)));
             return;
         }
         const schema = pairedResultSchema(packet, pair.packet);
