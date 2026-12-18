@@ -1,0 +1,38 @@
+import { expect, test } from './fixture-test';
+import { entriesSettled, fixtureMode } from './support';
+
+test('private Brain suggestions stay local across filters and allow changing or clearing feedback', async ({ page }) => {
+    test.skip(!fixtureMode || process.env.OFFICE_FIXTURE_DIST !== '.qa/harper', 'Requires the isolated Harper build');
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption('brain');
+    await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
+    const list = page.getByRole('region', { name: 'Brain suggestions' });
+    const filter = list.getByRole('combobox', { name: 'Project' });
+    await expect(list.getByRole('article')).toHaveCount(5);
+    await entriesSettled(page);
+    const writes: string[] = [];
+    page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });
+    await filter.selectOption('Project Memory');
+    await list.locator('summary').click();
+    await expect(list.getByText(/has not been run/)).toBeVisible();
+    const useful = list.getByRole('button', { name: 'Useful' });
+    const skip = list.getByRole('button', { name: 'Skip' });
+    await useful.click();
+    await filter.selectOption('Brain');
+    await expect(useful).toHaveAttribute('aria-pressed', 'false');
+    await expect(list.getByText(/Held until/)).toBeVisible();
+    await filter.selectOption('Module Catalog');
+    await expect(list.getByText(/No suggestions to review/)).toBeVisible();
+    await expect(list.getByText(/Already covered by Brain/)).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await filter.selectOption('Project Memory');
+    await expect(useful).toHaveAttribute('aria-pressed', 'true');
+    await skip.click();
+    await expect(list.getByRole('status')).toContainText('0 useful · 1 skipped');
+    await skip.click();
+    await expect(list.getByRole('status')).toContainText('0 useful · 0 skipped');
+    await filter.selectOption('All projects');
+    await entriesSettled(page);
+    expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(writes).toEqual([]);
+});
