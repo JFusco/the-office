@@ -2382,6 +2382,11 @@ Morgan or Joe:
   recorded, and a retrospective queued for it is dropped, whichever rule closed it, unless it is
   running now; one waiting to retry a failed attempt is dropped too. The refusal was the
   provider's.
+- Ellis removes a failed read-only learning attempt from current follow-ups when Harper
+  accepted a later attempt for that same request. The accepted report, claim, worker and
+  execution receipt must agree. The failed attempt stays in history and no recovery lesson
+  is created about the retry or the withdrawal of its proof. Missing or conflicting proof
+  restores the follow-up, even when the underlying ticket has finished.
 - An investigation whose source is a failed run of Harper's follow-up about an investigation is
   kept as history (`server/it/investigations/follow-up-source-resolution.ts`), without waiting for
   its ticket to finish. These were saved before such a run stopped being investigated. The stop the
