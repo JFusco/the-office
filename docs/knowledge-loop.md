@@ -210,6 +210,12 @@ The harness settles an attempted move only by reading back the saved card and la
 refused before dispatch gets a new attempt. The issue is never filed twice. Issues filed before
 this behaviour are not moved.
 
+To reconsider a declined repository suggestion, open **Harper → Lessons → Suggested changes →
+Declined filings** and choose **Reopen for review**. The Office saves the declined revision and
+returns the suggestion to review with a new revision. It keeps the lesson active at its current tier
+and preserves stage restrictions. Reopening creates no issue and grants no approval. Resolve any
+outstanding filing request or receipt first.
+
 ## Professional memory
 
 Open **Settings → Project settings → Employee initiative → Preview verified history** to count attributable assignments before import. **Import and keep current** records supported technical reviews, independently reviewed implementation and validated QA evidence. The importer checks saved identities and candidate evidence. Ambiguous matches and employee-initiated delivery are excluded. Repeating the import preserves notes and retirements. Missing proof makes an assignment unavailable. Contradicted proof removes its credit.

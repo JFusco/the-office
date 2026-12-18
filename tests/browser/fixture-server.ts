@@ -92,6 +92,8 @@ createServer(async(req,res)=>{
         if(data.action==='retire-lesson'&&s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?{...l,status:'retired' as const,retiredAt:new Date().toISOString(),retiredBy:'human' as const}:l)};
         const lessons=(map:(l:import('../../src/shared').Lesson)=>import('../../src/shared').Lesson)=>{if(s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?map(l):l)};};
         if(data.action==='reactivate-lesson')lessons(l=>l.supersededBy?l:({...l,status:'active',reactivatedAt:new Date().toISOString(),retiredAt:undefined,retiredBy:undefined}));
+        if(data.action==='reopen-lesson-filing')lessons(l=>l.revision===data.lessonRevision && l.repositoryInstruction?.status==='declined'
+          ? {...l,revision:l.revision+1,repositoryInstruction:{...l.repositoryInstruction,status:'proposed'}} : l);
         if(data.action==='decline-lesson-issue')lessons(l=>({...l,repositoryInstruction:{...l.repositoryInstruction,status:'declined'}}));
         if(data.action==='file-lesson-issue'){
           const proposed=s.knowledge?.lessons.find(l=>l.id===data.lessonId);

@@ -8,6 +8,7 @@ export interface LessonsView {
     hypotheses: Group<Lesson>[];
     retired: Lesson[];
     agentsSuggestions: Lesson[];
+    declinedFilings: Lesson[];
     projectSuggestionsToReview: number;
     reviewCount: number;
     officeProposals: OfficeProposal[];
@@ -62,6 +63,8 @@ export function lessonsView(knowledge: KnowledgeState | undefined, office?: Offi
         hypotheses: summarize(groupRecords(lessons.filter(lesson => lesson.status === 'active' && lesson.tier === 'hypothesis').sort(newest(lesson => lesson.updatedAt)), lessonKey)),
         retired: lessons.filter(lesson => lesson.status === 'retired').sort(newest(lesson => lesson.retiredAt || lesson.updatedAt)),
         agentsSuggestions,
+        declinedFilings: lessons.filter(l => l.status === 'active' && l.scope === 'project' && !l.supersededBy &&
+            l.repositoryInstruction?.status === 'declined').sort(byCreated),
         projectSuggestionsToReview,
         reviewCount: projectSuggestionsToReview + officeProposals.length,
         officeProposals,

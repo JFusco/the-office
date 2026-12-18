@@ -22,6 +22,7 @@ import { validTicket } from '../projects';
 import { jiraBinding } from '../project-bindings';
 import type { ServiceContext, RequestContext } from './context';
 import { json } from './responses';
+import { reopenLessonFiling } from '../../knowledge/reopen-lesson-filing';
 import { configureKnowledge, declineLessonIssue, reactivateLesson, retireLesson } from '../../knowledge/lesson-commands';
 import { decideOfficeProposal, mirrorOfficeKnowledge, retireOfficeLesson } from '../../knowledge/office-lessons';
 import { configureChannelNotices } from '../../conversations/channel-notice';
@@ -150,6 +151,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'configure-knowledge': configureKnowledge(store, knowledge); break;
             case 'configure-channel-notifications': configureChannelNotices(store, channel); break;
             case 'reactivate-lesson': reactivateLesson(store, lessonId); break;
+            case 'reopen-lesson-filing':
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id)
+                    return json({ error: 'Choose the exact project.' }, 400);
+                try { reopenLessonFiling(store, lessonId, parsed.lessonRevision); }
+                catch (error) { return json({ error: error instanceof Error ? error.message : 'Refresh the suggestion.' }, 409); }
+                return json({ reopened: true });
             case 'decline-lesson-issue': declineLessonIssue(store, lessonId); break;
             case 'file-lesson-issue': {
                 const proposed = store.state.knowledge?.lessons.find(lesson => lesson.id === lessonId);

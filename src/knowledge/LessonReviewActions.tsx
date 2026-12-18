@@ -30,10 +30,12 @@ export function LessonReviewActions({
   onDecline: (button: HTMLButtonElement) => void;
 }) {
   const reviews = useLessonReviewState();
-  const submission = reviews.submission(projectId, action, lessonId);
-  const labels = label ? { ...LABELS[action], ready: label, accessible: label } : LABELS[action];
   const isFiling = action === 'file-lesson-issue';
-  const filing = isFiling ? lessonIssueFeedback(requests, lessonId, submission?.phase === 'file-queued' ? submission.id : undefined) : {};
+  // A reopened filing has a new decision. Its prior submission and receipt stay with the old revision.
+  const decisionId = isFiling ? JSON.stringify([lessonId, lessonRevision]) : lessonId;
+  const submission = reviews.submission(projectId, action, decisionId);
+  const labels = label ? { ...LABELS[action], ready: label, accessible: label } : LABELS[action];
+  const filing = isFiling ? lessonIssueFeedback(requests, lessonId, submission?.phase === 'file-queued' ? submission.id : undefined, lessonRevision) : {};
   const pending = submission?.phase === 'submitting' ? labels.submitting
     : submission?.phase === 'accepted' ? 'Updating shared lessons…' : filing.pending;
   const error = pending ? undefined : submission?.phase === 'failed' ? submission.message : filing.error;
@@ -53,7 +55,7 @@ export function LessonReviewActions({
   }, [issueUrl]);
 
   async function submit(event: MouseEvent<HTMLButtonElement>) {
-    if (disabled || pending || !reviews.start(projectId, action, lessonId)) return;
+    if (disabled || pending || !reviews.start(projectId, action, decisionId)) return;
     const button = event.currentTarget;
     const section = button.closest('section');
     try {
@@ -63,9 +65,9 @@ export function LessonReviewActions({
       }
       if (isFiling) {
         if (!('id' in result) || typeof result.id !== 'string' || !result.id) throw new Error('The Office did not return an issue filing request.');
-        reviews.finish(projectId, action, lessonId, { phase: 'file-queued', id: result.id });
+        reviews.finish(projectId, action, decisionId, { phase: 'file-queued', id: result.id });
       } else {
-        reviews.finish(projectId, action, lessonId, { phase: 'accepted' });
+        reviews.finish(projectId, action, decisionId, { phase: 'accepted' });
         if (section?.isConnected && !section.closest('[inert]') &&
             (document.activeElement === button || document.activeElement === document.body)) {
           section.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
@@ -73,7 +75,7 @@ export function LessonReviewActions({
       }
       void refresh?.();
     } catch (error) {
-      reviews.finish(projectId, action, lessonId, { phase: 'failed', message: String(error) });
+      reviews.finish(projectId, action, decisionId, { phase: 'failed', message: String(error) });
     }
   }
 

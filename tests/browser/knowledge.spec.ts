@@ -84,7 +84,7 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
     agents: [...jiraFixture.agents, { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
     officeKnowledge: { proposals: [proposal], lessons: [] },
     knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], officeProposals: [proposal],
-      lessons: [lesson('n1', 'Commit generated artifacts'), { ...lesson('s1', 'Use the shared fixture data'), repositoryInstruction: { status: 'proposed' } },
+      lessons: [lesson('n1', 'Commit generated artifacts'), { ...lesson('s1', 'Use the shared fixture data'), scope: 'project', revision: 1, repositoryInstruction: { status: 'proposed' } },
         { ...lesson('h1', 'An observation with incomplete evidence'), tier: 'hypothesis' }],
       rollups: [{ id: 'rollup:2026-11-06', weekEnding: '2026-11-06', summary: 'Two runs shipped; one park waited a day.', officeProposalIds: ['p1'], at, metrics: { from: at, to: at, completed: 2, retired: 0, parked: 1, repairBudgets: 0, repairAttempts: 3, reroutes: 1, ciRepairs: 0, medianQueueMinutes: 4, medianBlockHours: 26, stillParked: 0, retrospectives: 3, lessonsAdded: 2, lessonsRetired: 0 } }] },
   } });
@@ -118,6 +118,17 @@ test('Harper works on CEC too: office proposals, AGENTS.md filing and the weekly
   await expect(drawer.getByRole('button', { name: /^File issue/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Decline AGENTS.md suggestion: Use the shared fixture data' }).click();
   await expect(drawer.getByRole('button', { name: /^Decline AGENTS.md suggestion/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Visit Harper,/ }).click();
+  await page.getByRole('button', { name: /^Lessons/ }).click();
+  await drawer.getByRole('button', { name: 'Suggested changes 0 to review', exact: true }).click();
+  await drawer.getByText('Declined filings (1)').click();
+  const reopen = page.waitForRequest(req => req.url().includes('/api/commands') && req.method() === 'POST');
+  await drawer.getByRole('button', { name: 'Reopen for review: Use the shared fixture data' }).click();
+  expect((await reopen).postDataJSON()).toMatchObject({ action: 'reopen-lesson-filing', lessonId: 's1', lessonRevision: 1 });
+  await expect(drawer.getByRole('button', { name: 'Decline AGENTS.md suggestion: Use the shared fixture data' })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Decline AGENTS.md suggestion: Use the shared fixture data' }).click();
+  await expect(drawer.getByText('Declined filings (1)')).toBeVisible();
   await page.getByRole('button',{name:'Back to Lessons'}).click();
 
   await page.getByRole('button',{name:/^Active lessons/}).click();
@@ -200,14 +211,14 @@ test('filing a lesson shows submission, durable progress, and the confirmed issu
   const project = 'brain';
   const original = await (await request.get('/api/office?project=brain')).json();
   const suggestion = { ...lesson('file-feedback', 'Check the release notes'), revision: 1, repositoryInstruction: { status: 'proposed' } };
-  const publish = (status?: 'working' | 'completed' | 'blocked', id = 'file-request') => request.post('/__fixture/snapshot?project=brain', { data: {
+  const publish = (status?: 'working' | 'completed' | 'blocked', id = 'file-request', revision = 1) => request.post('/__fixture/snapshot?project=brain', { data: {
     agents: [...original.agents.filter((agent: { id: string }) => agent.id !== 'knowledge'),
       { id: 'knowledge', name: 'Harper', title: 'Knowledge engineer', activity: 'idle', task: 'Ready', ticket: '', sessionId: '', lastSeen: at }],
     knowledge: { enabled: true, consumed: [], pending: [], retrospectives: [], lessons: [
-      status === 'completed' ? { ...suggestion, repositoryInstruction: { status: 'filed', issueUrl: 'https://github.com/JFusco/brain/issues/999' } } : suggestion,
+      status === 'completed' ? { ...suggestion, revision, repositoryInstruction: { status: 'filed', issueUrl: 'https://github.com/JFusco/brain/issues/999' } } : { ...suggestion, revision },
     ] },
     coordination: { ...original.coordination, requests: status ? [
-      { id, action: 'file-lesson-issue', key: '', head: suggestion.id, requestedAt: at, status, detail: 'GitHub could not be reached. Try again.', lane: 'operations' },
+      { id, action: 'file-lesson-issue', key: '', head: suggestion.id, lessonRevision: id === 'file-request' ? 1 : 2, requestedAt: at, status, detail: 'GitHub could not be reached. Try again.', lane: 'operations' },
     ] : [] },
   } });
   expect((await publish()).ok()).toBe(true);
@@ -247,11 +258,15 @@ test('filing a lesson shows submission, durable progress, and the confirmed issu
   const file = shown.getByRole('button', { name: 'File issue: Check the release notes' });
   await expect(file).toBeEnabled();
   await expect(decline).toBeEnabled();
+  // A new review can arrive in the same browser while the previous receipt is still in memory.
+  expect((await publish('blocked', 'file-request', 2)).ok()).toBe(true);
+  await expect(shown.getByRole('alert')).toHaveCount(0);
+  await expect(file).toBeEnabled();
   await file.press('Enter');
   await expect(shown.getByRole('button', { name: 'Queued to file issue…: Check the release notes' })).toBeDisabled();
   await expect(shown.getByRole('alert')).toHaveCount(0);
   expect(writes).toBe(2);
-  expect((await publish('working', 'file-retry')).ok()).toBe(true);
+  expect((await publish('working', 'file-retry', 2)).ok()).toBe(true);
   const working = shown.getByRole('button', { name: 'Filing issue…: Check the release notes' });
   await expect(working).toBeDisabled();
   await expect(shown.getByRole('link', { name: /Issue filed/ })).toHaveCount(0);
@@ -260,7 +275,7 @@ test('filing a lesson shows submission, durable progress, and the confirmed issu
   await openSuggestions();
   await expect(working).toBeDisabled();
   await working.focus();
-  expect((await publish('completed', 'file-retry')).ok()).toBe(true);
+  expect((await publish('completed', 'file-retry', 2)).ok()).toBe(true);
   const link = shown.getByRole('link', { name: /Issue filed/ });
   await expect(link).toHaveAttribute('href', 'https://github.com/JFusco/brain/issues/999');
   await expect(link).toBeFocused();
