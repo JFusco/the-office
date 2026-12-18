@@ -195,6 +195,8 @@ test('the first fresh adopted-head Lead review receives and retains its target p
     const run = vi.fn(async (_role: unknown, task: string) => {
         expect(job.head).toBe(movedHead);
         expect(task).toContain(`Review against live target ${tip} and GitHub test merge ${merge}.`);
+        expect(task).toContain(`passed release coverage for ${tip} using push`);
+        expect(task).toContain(`live target and candidate ${movedHead}`);
         return { ...job.steps[0].result, commit: movedHead,
             evidence: [{ id: 'review', kind: 'review', summary: 'Ready', path, commit: movedHead, environment: 'test', url: '', observedAt: '' }] } as any;
     });
