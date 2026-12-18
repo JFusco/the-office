@@ -364,3 +364,42 @@ test.each(['clear', 'owned'])('changed guidance during an incomplete inventory r
         expect(candidates(store, read)).toHaveLength(1);
     }
 });
+
+test('an ambiguous loaded session is not an empty inventory gap', async () => {
+    const { store, entry, candidate, sessions, job, expire, read } = setup();
+    await runInvestigation(candidate, entry, () => true, async current => {
+        sessions.current.sessions.push({ id: 'other', project: store.project.id, cwd: store.project.repo,
+            ticket: job.key, status: 'loaded' } as never);
+        expire();
+        expect(read()[0].owner).toBe('unknown');
+        expect(current()).toBe(false);
+        return answer;
+    });
+    expect(latest(store)[0].state).toBe('interrupted');
+    expect(store.state.messages).toHaveLength(1);
+});
+
+test('a rolled-back referral leaves no phantom receipt and can be handed off once at the next check', async () => {
+    const { store, entry, candidate, read, commit } = setup();
+    const finish = store.finishClaim.bind(store);
+    vi.spyOn(store, 'finishClaim').mockImplementationOnce((id, status) => {
+        if (status === 'completed') throw Error('failed commit');
+        finish(id, status);
+    });
+    await expect(runInvestigation(candidate, entry, () => true, async () => {
+        entry.finding = answer.finding;
+        entry.next = answer.next;
+        return answer;
+    })).rejects.toThrow('failed commit');
+    const last = latest(store)[0];
+    expect(last).toMatchObject({ state: 'interrupted', pendingAdviceEvidence: entry.evidence });
+    expect(last.handoffId).toBeUndefined();
+    expect(last.referredAdvice).toBeUndefined();
+    expect(store.activeClaims()).toHaveLength(0);
+    expect(store.state.messages).toHaveLength(1);
+    vi.spyOn(store.clock, 'now').mockReturnValue(new Date(last.nextAt!));
+    const retry = candidates(store, read)[0];
+    await runInvestigation(retry, reserve(retry, commit)!, () => true, async () => answer);
+    expect(store.state.messages.filter(m => m.body?.includes(answer.finding))).toHaveLength(1);
+    expect(store.db.prepare('SELECT * FROM effects').all()).toEqual([]);
+});

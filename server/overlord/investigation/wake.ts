@@ -1,4 +1,4 @@
-import { validTicket } from '../../office/ticket-key';
+import { ownTicket } from '../../office/ticket-key';
 import { interruption, missingCoverage, sameResearch } from './continuity';
 import { join } from 'node:path';
 import { workKey } from '../../../src/contracts/work';
@@ -120,23 +120,30 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
             for (const tool of Object.values(entry.turn?.tools ?? {}))
                 if (tool.status === 'completed' && tool.result) completed.add(tool.result);
         });
-        finished = store.transaction(() => {
-            if (!current()) return false;
+        const committed = store.transaction(() => {
+            if (!current()) return;
             const now = store.clock.now();
             if (result) {
                 entry.pendingAdvice = result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
                 entry.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
-                if (exact) deliverBrief(store, entry);
             }
-            entry.state = result ? 'waiting' : 'continue';
+            // Transaction rollback restores the store, but not this caller's journal entry.
+            const staged: Entry = { ...entry, state: result ? 'waiting' : 'continue', at: now.toISOString() };
+            if (result && exact) deliverBrief(store, staged);
             const delay = result ? result.revisitMinutes : 1;
             const backoff = Math.min(1440, 5 * 2 ** Math.min(entry.attempts - 1, 9));
-            entry.nextAt = delay > 0 ? new Date(now.getTime() + Math.min(43200, Math.max(delay, backoff)) * 60000).toISOString() : null;
-            entry.at = now.toISOString();
-            record(store, entry);
+            staged.nextAt = delay > 0 ? new Date(now.getTime() + Math.min(43200, Math.max(delay, backoff)) * 60000).toISOString() : null;
+            record(store, staged);
             store.finishClaim(entry.claim, 'completed');
-            return true;
+            return staged;
         });
+        if (!committed) return;
+        finished = true;
+        if (!committed.pendingAdvice) {
+            delete entry.pendingAdvice;
+            delete entry.pendingAdviceEvidence;
+        }
+        Object.assign(entry, committed);
     } finally {
         if (!finished) store.transaction(() => {
             const now = store.clock.now();
@@ -175,9 +182,10 @@ function maintenanceOwner(store: Store, sessions: ProjectRead['sessions'], run: 
     const workerSessions = new Set(workers.map(worker => worker.sessionId).filter(Boolean));
     const matches = inventory.sessions.filter(session => workerSessions.has(session.id) || !!session.requestId && ids.has(session.requestId));
     const active = matches.some(session => session.status === 'active' || session.status === 'waiting');
-    if (!inventory.fresh || !inventory.complete) return missingCoverage(inventory.fresh, active);
+    const loaded = matches.some(session => session.status === 'loaded');
+    if (!inventory.fresh || !inventory.complete) return loaded && !active ? 'unknown' : missingCoverage(inventory.fresh, active);
     if (active) return 'owned';
-    return matches.some(session => session.status === 'loaded') ? 'unknown' : 'clear';
+    return loaded ? 'unknown' : 'clear';
 }
 
 export function projectLeads(offices: ProjectRead, item: Parameters<Offices['projection']>[0], owner: (key: string) => string) {
@@ -193,10 +201,12 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
     return leads(store, progress, offices.incidents.current(), (key, run, checkpoint, hold) => {
         if (run) return maintenanceOwner(store, offices.sessions, run, checkpoint, hold);
         const status = owner(key);
-        if (status !== 'unknown' || !key || !validTicket(store.project, key)) return status;
+        if (status !== 'unknown' || !key || !ownTicket(store.project, key)) return status;
         const seen = offices.sessions?.forProject(store, key);
         if (!seen || seen.project !== store.project.id || seen.key !== key || seen.fresh && seen.complete) return status;
-        return missingCoverage(seen.fresh, seen.ownership.status === 'owned');
+        const active = seen.ownership.status === 'owned';
+        if (!active && seen.ownership.matches.length) return status;
+        return missingCoverage(seen.fresh, active);
     })
         .map(lead => ({ ...lead, deliveryLane: lead.rows.some(row => delivery.has(workKey(row.work))) }));
 }
