@@ -40,8 +40,13 @@ export function conflictMetadataAdvisories(store: Store, job: TicketJob, compani
     if (published < 0 || !steps.slice(index + 2 + published).some(step => step.stage === 'prepare-pr' &&
         step.result.outcome === 'passed' && step.result.commit === job.head && step.result.prId === job.pr && !hasUncertainEffects(step.stage, step.result))) return empty;
 
+    // A discrepancy introduced by integration could not appear in the earlier review.
+    // Only the accepted update may originate it. Never revive an older finding under the same ID.
+    const firstAtUpdate = (id: string) => !steps.slice(0, index).some(step =>
+        step.result.findings.some(finding => finding.id === id));
     return new Set(companions.filter(finding =>
-        uniquelyAdvisory(last.result.findings, finding.id) && uniquelyAdvisory(review.findings, finding.id) &&
+        uniquelyAdvisory(last.result.findings, finding.id) &&
+        (uniquelyAdvisory(review.findings, finding.id) || firstAtUpdate(finding.id)) &&
         uniquelyAdvisory(update.findings, finding.id) && steps.slice(reviewIndex + 1).every(step => {
             const matches = step.result.findings.filter(note => note.id === finding.id);
             return !matches.length || matches.length === 1 && matches[0].status === 'open' && matches[0].advisory !== false;
