@@ -1,3 +1,4 @@
+import { retrospectiveRetry } from '../../../../server/it/investigations/retrospective-retry';
 import { reconcileBlockerFollowups } from '../../../../server/knowledge/blocker-followups';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -274,6 +275,21 @@ test('a released Jira pilot uses its exact retired ticket request identity', () 
     report.trigger = report.review.terminal = 'retired';
     syncInvestigations(store);
     expect(entry.resolution?.receipt).toBe('retrospective-retry:accepted');
+});
+
+test('Brain reports keep matching the original CMS maintenance worker tickets', () => {
+    const ticket = 'CMS maintenance';
+    const { store, report, entry } = fixture({ ticket });
+    const run: MaintenanceRun = { id: 'maintenance', weekly: false, status: 'reconciled', stage: 'brain-completed',
+        requestedAt: '2026-11-08T01:00:00Z', startedAt: '2026-11-08T01:00:00Z', endedAt: '2026-11-08T01:30:00Z', error: '', steps: [] };
+    store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    report.jobId = run.id;
+    report.subject = 'maintenance';
+    report.source = { kind: 'maintenance', id: run.id };
+    report.trigger = 'completed';
+    report.review = { keys: [], triggerIds: [], terminal: 'completed' };
+    report.key = '';
+    expect(retrospectiveRetry(store, entry)).toMatchObject({ kind: 'superseded' });
 });
 
 test('an empty maintenance learning key binds to the retained run and both worker tickets', () => {

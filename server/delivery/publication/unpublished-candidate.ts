@@ -1,3 +1,4 @@
+import { CheckoutMismatch } from '../candidate/checkout-mismatch';
 import type { ReturnPublication } from '../../../src/contracts/release-marker';
 import { workKey, type TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
@@ -23,7 +24,11 @@ export async function unpublishedCandidate(store: Store, execute: Execute, job: 
 /** Read only the checkout, remote branch and PR. A caller handling existing Effects must guard its own ledger. */
 export async function readUnpublishedCheckout(store: Store, execute: Execute, job: TicketJob, candidate: Candidate): Promise<ReturnPublication> {
     try { await verifyRepairCandidate(store.project, candidate, execute); }
-    catch (error) { throw indeterminate(`the checkout moved: ${String(error).replace(/^Error:\s*/, '').slice(0, 200)}`); }
+    catch (error) {
+        if (error instanceof CheckoutMismatch && job.status === 'cancelled' && job.candidateCleanup?.retired)
+            throw new Error(error.preservationReason());
+        throw indeterminate(`the checkout moved: ${String(error).replace(/^Error:\s*/, '').slice(0, 200)}`);
+    }
     if (job.pr || job.existingPR) throw indeterminate(`published suffix: the job already publishes PR #${job.pr}`);
     const refs = await remoteRefs(execute, candidate, store.project.target);
     if (refs.candidate) throw indeterminate(`published suffix: ${candidate.branch} is already on the remote at ${refs.candidate}`);

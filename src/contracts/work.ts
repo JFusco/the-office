@@ -301,7 +301,7 @@ export interface ReadObservation {
 }
 export interface HarnessRequest {
     /** A supervised request is valid only for this completed writer and recovery path. */
-    supervisedWriter?: { job: string; worker: string; stage: 'implement' | 'update-base'; recovery: 'settings' | 'stale-base' };
+    supervisedWriter?: { job: string; worker: string; stage: 'implement' | 'update-base'; recovery: 'settings' | 'stale-base'; refusedConflictSha256?: string };
     /** Missing on historical reads. Completion alone is no observation. */
     observation?: ReadObservation;
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */

@@ -1,3 +1,4 @@
+import { ReleaseMarkerRefusal } from '../publication/release-marker-stop';
 import { existsSync } from 'node:fs';
 import type { TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -53,7 +54,10 @@ export async function cleanupRetiredCheckouts(delivery: GitHubDelivery, stores: 
             job.detail = job.key + ' was retired after issue closure. History retained. ' + job.candidateCleanup.detail;
         } catch (error) {
             if (job.status !== 'cancelled' || !job.candidateCleanup?.retired) continue;
-            recordCandidateCleanup(store, job, error instanceof Error ? error : Error(String(error)));
+            const reason = error instanceof ReleaseMarkerRefusal && error.evidence.reason === 'indeterminate'
+                ? Error('Could not verify the retired checkout. ' + (error.evidence.diagnostic || 'Review its publication history.'))
+                : error;
+            recordCandidateCleanup(store, job, reason instanceof Error ? reason : Error(String(reason)));
             job.candidateCleanup.retired = true;
         }
     }

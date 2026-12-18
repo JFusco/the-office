@@ -2051,6 +2051,11 @@ A quota writer run (one with a saved quota refusal or run as a quota fallback) t
 not a Claude run, such as a Codex quota-fallback writer, or whose saved refusal is not
 replay-safe, is never replayed. It has no writer retry pending, inside or after its
 six-hour restart window, so a writer retry no longer holds back its move.
+When classifying a new refusal, the Office recognizes a login route record only for the same
+Anthropic session and only with its four known fields. A published base update may identify an
+earlier implementer through the completed writer, retired claim, sealed handoff and accepted
+technical review of the same candidate when the step lacks a worker ID. Missing or conflicting
+proof still holds recovery. Saved refusals and restart deadlines stay unchanged.
 A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption path and
 gets no move while that restart is pending. No stopped-card move is admitted while an
 effective repair wait holds the delivery.
@@ -2438,6 +2443,12 @@ Morgan or Joe:
   The run's receipts are judged by the rule it was accepted under: every receipt verified, except that a
   completed Brain run may carry a write the worker reported as refused before it took effect. A write
   of unknown outcome always leaves the checkpoint for read-back.
+- Harper and the Brain maintenance worker distinguish publication, native completion,
+  capture decisions and cleanup. A lookup failure leaves missing facts unknown. A later
+  verified closeout cannot fill gaps in the original execution history. Check the original
+  run and publication IDs, merges and completion receipt before proposing any next step.
+  Escalate unfinished published work to the Office without repeating it. The worker
+  receives applicable project maintenance guidance through the existing lesson selection.
 - Brain maintenance keeps client-specific decisions and outcomes in private evidence, including anonymized reports. This overrides the older historical-report instruction in the retained handover. The author publishes only independently useful guidance with its conditions, evidence and limits. The independent reviewer checks the note, metadata, examples and links for engagement details.
 - A blocked Brain nightly checkpoint whose own run did finish is closed by the harness, not by the
   worker's notes: Brain's gate file must show that date published by the run's own session, the
@@ -4741,6 +4752,8 @@ See [professional memory](knowledge-loop.md#professional-memory) for the records
 ### Outside queue supervision
 
 An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
+
+For a completed conflict writer, Overlord can request one fresh comparison after a single earlier unsupervised reconciliation stopped at the open PR or target read. The Office checks the original request, completed claims, admissions, timing and absence of unsettled writes. It binds the refusal and candidate to the request and verifies them again at dispatch. A second request consumes this opportunity even if it stops. Ownership must be clear and the normal conflict target and candidate checks still apply.
 
 For an eligible published metadata stop, Overlord may request reassessment of the original review. The decision records Overlord as the requester. A claimed Office pass checks the saved review, live scope, description ownership and card history again before returning any cards. Only the ordinary metadata assessment can propose a correction. Publication, read-back and a fresh independent Lead verdict remain mandatory.
 

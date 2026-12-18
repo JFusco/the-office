@@ -104,7 +104,7 @@ export function blockedBoardId(job: TicketJob) {
         return blockedBoardEpisodeId(job);
 }
 
-function completedRequestClaim(store: Store, request: string) {
+export function completedBaseRequestClaim(store: Store, request: string) {
     const work = { projectId: store.project.id, kind: 'reconciliation' as const, id: request };
     const rows = store.db.prepare('SELECT id,status,body FROM work_claims WHERE work_key=?').all(workKey(work)) as
         { id: string; status: string; body: string }[];
@@ -144,7 +144,7 @@ export function blockedBoardHistory(store: Store, job: TicketJob, phase: BlockRe
         throw new Error('The completed original board-preflight request binding changed');
     if (saved && !assertBoardContinuation(store, job))
         throw new Error('The consumed continuation no longer has its completed bound request');
-    const requestClaim = completedRequestClaim(store, original.id);
+    const requestClaim = completedBaseRequestClaim(store, original.id);
     if (!(Date.parse(proof.stopAt) <= Date.parse(original.requestedAt) && Date.parse(original.requestedAt) <= Date.parse(requestClaim.claimedAt)))
         throw new Error('Original board recovery chronology changed');
     const stopTime = Date.parse(stop.at);
