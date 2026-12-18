@@ -1,3 +1,4 @@
+import { refusedConflict } from './refused-conflict';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { resolveDeliveryWork } from '../../delivery/harness/delivery-subject';
@@ -15,14 +16,26 @@ export function completedWriter(store: Store, job: TicketJob) {
         return { worker: worker.id, job: job.id, stage: job.stage, recovery: 'stale-base' } as const;
 }
 
+/** Only one older request can qualify. The new request itself consumes the opportunity. */
+export function eligibleWriter(store: Store, job: TicketJob, current?: HarnessRequest): HarnessRequest['supervisedWriter'] {
+    const writer = completedWriter(store, job);
+    if (!writer) return;
+    const prior = store.state.coordination?.requests?.filter(r => r !== current && r.key === job.key && r.head === writer.worker) ?? [];
+    if (!prior.length) return writer;
+    if (prior.length !== 1 || writer.recovery !== 'stale-base') return;
+    const refusedConflictSha256 = refusedConflict(store, job, prior[0]);
+    if (refusedConflictSha256) return { ...writer, refusedConflictSha256 };
+}
+
 /** A changed original must not fall through to a legacy key-only handler. */
 export function assertSupervisedWriter(store: Store, request: HarnessRequest) {
     const binding = request.supervisedWriter;
     if (!binding) return;
     const subject = resolveDeliveryWork(store, { projectId: store.project.id, kind: 'reconciliation', id: request.id });
-    const current = subject.kind === 'job' && subject.request === request && completedWriter(store, subject.job);
+    const current = subject.kind === 'job' && subject.request === request && eligibleWriter(store, subject.job, request);
     if (!current || binding.job !== current.job || binding.stage !== current.stage || binding.worker !== current.worker ||
-        binding.recovery !== current.recovery || request.head !== binding.worker || request.boardPreflightId ||
+        binding.recovery !== current.recovery || binding.refusedConflictSha256 !== current.refusedConflictSha256 ||
+        request.head !== binding.worker || request.boardPreflightId ||
         request.action !== (binding.stage === 'implement' ? 'reconcile-implementation' : 'reconcile-base-update'))
         throw Error('The original supervised writer changed');
     const now = store.clock.now();
