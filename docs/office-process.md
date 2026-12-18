@@ -2051,6 +2051,11 @@ A quota writer run (one with a saved quota refusal or run as a quota fallback) t
 not a Claude run, such as a Codex quota-fallback writer, or whose saved refusal is not
 replay-safe, is never replayed. It has no writer retry pending, inside or after its
 six-hour restart window, so a writer retry no longer holds back its move.
+When classifying a new refusal, the Office recognizes a login route record only for the same
+Anthropic session and only with its four known fields. A published base update may identify an
+earlier implementer through the completed writer, retired claim, sealed handoff and accepted
+technical review of the same candidate when the step lacks a worker ID. Missing or conflicting
+proof still holds recovery. Saved refusals and restart deadlines stay unchanged.
 A Claude run with a replay-safe refusal keeps its restart and linked-PR adoption path and
 gets no move while that restart is pending. No stopped-card move is admitted while an
 effective repair wait holds the delivery.

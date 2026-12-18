@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, WorkTime } from '../../../../src/shared';
 import { freezeReads } from '../../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../../incidents/repair/repair-freeze';
+import { reviewedImplementer } from './reviewed-implementer';
 import { originalQuotaReceipts } from './original-receipts';
 import { ownedPath, terminationObservation } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
@@ -26,7 +27,8 @@ export function quotaObserver(store: Store, job: TicketJob, work: WorkTime) {
         throw new Error('The marked original worker and stopped job do not match');
     const workers = store.state.workLog?.filter(w => w.requestId === job.id && writer(w)) ?? [];
     if (workers.at(-1) !== work || workers.filter(w => w.claimId === work.claimId).length !== 1 ||
-        workers.some(w => w !== work && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job,w.id) && w.failure?.dispatched !== false) ||
+        workers.some(w => w !== work && !job.steps.some(s => s.workerId === w.id) && !writerRestarted(job,w.id) && w.failure?.dispatched !== false &&
+            !reviewedImplementer(store,job,w)) ||
         store.state.coordination?.jobs?.some(j => j !== job && j.key === job.key && !['cancelled','completed'].includes(j.status)) ||
         store.state.coordination?.requests?.some(r => r.key === job.key && (r.head === work.id || ['working','queued'].includes(r.status))) ||
         store.state.it?.investigations?.some(i => (i.source.requestId === job.id || i.source.workerIds?.includes(work.id)) && ['queued','working'].includes(i.status)))

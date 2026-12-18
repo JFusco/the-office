@@ -31,6 +31,12 @@ function terminalRefusal(terminal: Record<string,unknown> | null, worker: string
     return true;
 }
 
+// Route records describe the login used for a request. Extra fields might carry activity.
+function loginRoute(row: Record<string, unknown>, worker: string) {
+    return row.type === 'api-request-route' && row.provider === 'anthropic' && row.credential === 'login' &&
+        row.sessionId === worker && Object.keys(row).length === 4;
+}
+
 /** Classify a single native transcript at the terminal receipt time. */
 export function classifyRefusal(account: string, project: string, worker: string, cwd: string,
     terminal: Record<string,unknown>, now: Date, rows: any[]): QuotaObservation | undefined {
@@ -55,7 +61,7 @@ export function classifyRefusal(account: string, project: string, worker: string
         (terminal.subagent_stats as {spawned?:unknown} | undefined)?.spawned === 0 && prompts.length === 1 &&
         typeof prompts[0].message?.content === 'string' && last.failedResponseHadNoToolCall === true &&
         Array.isArray(last.message?.content) && last.message.content.every((p:{type?:unknown}) => p.type === 'text') &&
-        rows.every(r => (!r.sessionId || r.sessionId === worker) && !r.isSidechain && (metadata.has(r.type) || r === last ||
+        rows.every(r => (!r.sessionId || r.sessionId === worker) && !r.isSidechain && (metadata.has(r.type) || loginRoute(r, worker) || r === last ||
             r === prompts[0] || r.type === 'attachment' && attachments.has(r.attachment?.type)));
     return {replaySafe,worker,project,account,at:now.toISOString(),window:window.rateLimitType,
         until:new Date(reported ? resetMs : now.getTime() + 15 * 60000).toISOString(),basis:reported ? 'provider' : 'cooldown'};
