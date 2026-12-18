@@ -2613,6 +2613,9 @@ fixed cause.
 
 Harper groups accepted observations and direct triggers by typed subject before dispatch. Routine progress waits for completion. A changed decision, finding, verified result or new stop after progress can run immediately. One combined report records the terminal outcome, distinguishing cancellation from delivery. Repeated reads do not spend a review. See the [producer inventory and rollback](knowledge-loop.md#when-harper-runs).
 
+Joe can [reopen a declined lesson filing](knowledge-loop.md#what-joe-decides) for local review.
+This keeps the lesson's tier and previous decision on record. It does not queue a GitHub operation.
+
 The learning queue also checks older, unstarted batches containing a single recovery. It can link the batch to a later retirement or maintenance stop report when the original observation, current owner proof, saved facts and completed worker all agree. The scheduler repeats this check before claiming and charging. Maintenance saves the original batch with the report and attempt IDs in `recoveryCoverage`. It leaves claimed, attempted, frozen, mixed or ambiguous inputs in place and preserves the original report and budget history. A material decision recorded after the report can receive its own review when it has separate keys and references. Recorded progress still prevents reconciliation of the historical batch.
 
 The intake listener records each automatic decision. A successful pickup queues its job. Harper receives evidence of holds and ownership decisions, including a later transition from a prior decision to Ready.
