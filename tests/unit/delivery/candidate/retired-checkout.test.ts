@@ -91,6 +91,8 @@ test('a changed, dirty, published or reused candidate stays intact and retry ver
     f.state.local.dirty = false;
     f.state.remote[job.branch] = HEAD;
     await clean(); expect(existsSync(job.worktree)).toBe(true);
+    expect(job.candidateCleanup?.detail).toContain('already on the remote');
+    expect(job.candidateCleanup?.detail).not.toContain('[skip release]');
     delete f.state.remote[job.branch];
     f.delivery.jobs.push({ ...job, id: 'other', status: 'blocked' });
     await clean(); expect(existsSync(job.worktree)).toBe(true);
