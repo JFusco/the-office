@@ -1,3 +1,4 @@
+import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { readObservation, type ReadAttempt } from './read-observation';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
@@ -168,6 +169,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 else if (request.action === 'reconcile-validation') await reconcileValidation(delivery, request.key, request.head, ownership as any, request.id);
                 else {
                     const saved=delivery.jobs.find(j=>j.key===request.key&&j.status!=='cancelled');
+                    if (await recoverCompletedQuota(delivery, request)) break;
                     if(saved&&hasSavedPrerequisiteResult(store,saved,request.head))await handoffSavedPrerequisites(delivery,saved,request.head,ownership as any,request.id);
                     else await recoverImplementation(delivery, request.key, request.head, ownership as any);
                 }
@@ -251,6 +253,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
                 if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
                     throw new Error('The original board recovery cannot authorize this later stop');
+                if (!request.boardPreflightId) await recoverCompletedQuota(delivery, request);
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
                 else if (original && savedStaleBaseWriter(store, original)?.worker.id === request.head) {

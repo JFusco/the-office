@@ -8,7 +8,8 @@ import { coordination } from '../../../server/scheduling/coordination';
 import { scheduledWork, type OfficeEntry } from '../../../server/scheduling/scheduled-work';
 import { Scheduler, selectWork } from '../../../server/scheduling/scheduler';
 import { enqueueRequest } from '../../../server/scheduling/requests';
-import { STARTUP_WAIT_REASON } from '../../../server/scheduling/inventory-startup-wait';
+import { inventoryStartupWait, STARTUP_WAIT_REASON } from '../../../server/scheduling/inventory-startup-wait';
+import type { WorkTime } from '../../../src/shared';
 import * as boardPreflight from '../../../server/delivery/recovery/board-preflight';
 import { stoppedWork } from '../../../server/incidents/sources/stopped-work';
 import { SessionBridge } from '../../../server/workers/session-bridge';
@@ -66,6 +67,24 @@ test('a base update waits only for the board-preflight head its job admits', () 
     const admitted = enqueueRequest(w.store, 'reconcile-base-update', 'GH-301', COMMIT);
     expect(w.item(admitted.id).eligibility).toEqual(WAIT);
     expect(lookup).toHaveBeenCalledWith(w.store, w.store.state.coordination!.jobs!.find(job => job.key === 'GH-301'));
+});
+
+test('a quota base read-back with missing settings waits for complete inventory and clear ownership', () => {
+    const w = world(), job = baseJob('GH-300');
+    w.store.state.coordination!.jobs = [job];
+    w.store.state.workLog = [{ id: 'quota-worker', ticket: job.key, requestId: job.id, stage: 'github-update-base',
+        status: 'completed', quotaWriter: true } as WorkTime];
+    const request = enqueueRequest(w.store, 'reconcile-base-update', job.key, 'quota-worker');
+    const report = { fresh: true, complete: true, ownership: { status: 'owned' } };
+    const bridge = { firstCompleteAt: '', forProject: () => report } as never;
+    expect(inventoryStartupWait(w.store, request, bridge)).toEqual(WAIT);
+    (bridge as { firstCompleteAt: string }).firstCompleteAt = '2026-11-26T05:00:00.000Z';
+    expect(inventoryStartupWait(w.store, request, bridge)).toMatchObject({
+        state: 'waiting', reason: 'Waiting for clear ownership before continuing the saved base update',
+    });
+    report.ownership.status = 'clear';
+    expect(inventoryStartupWait(w.store, request, bridge)).toBeNull();
+    expect(request.status).toBe('queued');
 });
 
 test('the candidate lookup runs only for a cold matching base update, and a failed lookup holds just that request', () => {

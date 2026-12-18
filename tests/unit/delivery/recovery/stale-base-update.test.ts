@@ -2,7 +2,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { BASE, HEAD, cleanupFakes, fakeGitHub } from '../support/fake-github';
-import { resumeStaleBaseUpdate } from '../../../../server/delivery/recovery/stale-base-update';
+import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../../../../server/delivery/recovery/stale-base-update';
+import { recoverCompletedQuota } from '../../../../server/delivery/attempts/quota/recover-completed';
+import { stoppedQuotaWriterFixture, quotaFixtureEffect, quotaBaseSalvage } from '../../workers/quota/writer-evidence-fixture';
 import { conflictRefreshInstruction } from '../../../../server/delivery/harness/stage-instructions';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import { inventoryStartupWait } from '../../../../server/scheduling/inventory-startup-wait';
@@ -11,7 +13,7 @@ import { digest } from '../../../../server/store/readback-evidence';
 import { workerProfile } from '../../../../server/workers/worker-profiles';
 import type { StageResult, WorkTime } from '../../../../src/shared';
 
-afterEach(cleanupFakes);
+afterEach(() => { cleanupFakes(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 const LOCAL = 'c'.repeat(40);
 
 function fixture() {
@@ -150,6 +152,91 @@ test('the admitted reconciliation waits in the queue while another session owns 
     expect(inventoryStartupWait(x.f.store, x.request, bridge)).toBeNull();
 });
 
+async function quotaFixture() {
+    const f = await stoppedQuotaWriterFixture('base');
+    await expect(withAssignment(f.claim, 'delivery', () => recoverCompletedQuota(f.delivery, f.request))).resolves.toBe(true);
+    const execute = quotaBaseSalvage(f);
+    return { ...f, execute, resume: () => withAssignment(f.claim, 'delivery', () => resumeStaleBaseUpdate(f.delivery, f.request, f.job)) };
+}
+
+test('savedStaleBaseWriter admits only a matching sealed quota step and settings', async () => {
+    const f = await quotaFixture(), step = f.job.steps.at(-1)!;
+    expect(savedStaleBaseWriter(f.store, f.job)).toEqual({ worker: f.worker, result: f.result });
+    const original = structuredClone(step);
+    // Missing workerId reaches the quota-specific refusal even though the generic guard permits it.
+    for (const changed of [{ workerId: undefined }, { workerId: 'another-worker' }, { boundWriterSha256: 'a'.repeat(64) },
+        { nativeResultSha256: 'b'.repeat(64) }, { quotaWriter: undefined }]) {
+        Object.assign(step, changed);
+        expect(savedStaleBaseWriter(f.store, f.job)).toBeUndefined();
+        Object.assign(step, original);
+    }
+    delete f.worker.quotaSettingsSha256;
+    expect(savedStaleBaseWriter(f.store, f.job)).toBeUndefined();
+    f.worker.quotaSettingsSha256 = f.sha;
+    expect(savedStaleBaseWriter(f.store, f.job)).toBeDefined();
+});
+
+test.each(['head', 'result'] as const)('candidate refuses a quota step with changed %s despite its matching digest', async change => {
+    const f = await quotaFixture();
+    if (change === 'head') f.job.head = 'd'.repeat(40);
+    else {
+        const step = f.job.steps.at(-1)!;
+        step.result.summary = 'Changed sealed summary';
+        step.nativeResultSha256 = digest(step.result);
+    }
+    expect(savedStaleBaseWriter(f.store, f.job)).toBeDefined();
+    f.verifyPR.mockClear();
+    await expect(f.resume()).rejects.toThrow('Original sealed quota writer or published head differs');
+    expect(f.verifyPR).not.toHaveBeenCalled();
+    expect(f.job.baseRefreshResume).toBeUndefined();
+});
+
+test('unchanged quota evidence permits ordinary stale-base salvage', async () => {
+    const f = await quotaFixture(), history = structuredClone(f.job.steps);
+    await expect(f.resume()).resolves.toBe(true);
+    expect(f.job).toMatchObject({ status: 'queued', steps: history,
+        baseRefreshResume: { localHead: f.result.commit, publishedHead: f.binding.head, requestId: f.request.id } });
+    expect(f.state.local.head).toBe(f.binding.head);
+    expect(f.worker.quotaSettingsSha256).toBe(f.sha);
+    expect(f.runWorker).not.toHaveBeenCalled();
+});
+
+test.each([undefined, 'other/repository'])('stale-base read-back refuses unbound initial PR repository %s', async repository => {
+    const f = await quotaFixture(), before = structuredClone(f.job);
+    f.verifyPR.mockClear();
+    f.verifyPR.mockResolvedValueOnce({ ...f.pr, head: { ...f.pr.head, repo: repository && { full_name: repository } } });
+    await expect(f.resume()).rejects.toThrow('open PR or its target changed');
+    expect(f.verifyPR).toHaveBeenCalledTimes(1);
+    expect(f.execute.mock.calls.filter(([program, , options]) => program === 'git' && !options?.readOnly)).toEqual([]);
+    expect(f.job).toEqual(before);
+});
+
+test.each(['repository', 'checks', 'worker effect', 'issue effect'] as const)(
+    'late %s drift refuses quota salvage before any Git write', async change => {
+        const f = await quotaFixture(), before = structuredClone(f.job);
+        f.verifyPR.mockClear();
+        f.verifyPR.mockImplementationOnce(async () => structuredClone(f.pr)).mockImplementationOnce(async () => {
+            if (change === 'repository') return { ...f.pr, head: { ...f.pr.head, repo: { full_name: 'other/repository' } } };
+            if (change === 'checks') writeFileSync(f.checks[0].file.path, 'changed after candidate proof');
+            if (change === 'worker effect') quotaFixtureEffect(f, { status: 'prepared' });
+            if (change === 'issue effect') quotaFixtureEffect(f, {
+                work: { projectId: f.store.project.id, kind: 'issue', id: f.job.key.slice(3) },
+                attemptId: 'another-worker', status: 'uncertain',
+            });
+            return structuredClone(f.pr);
+        });
+        await expect(f.resume()).rejects.toThrow(change === 'repository' ? 'published head or current target changed' :
+            change === 'checks' ? 'exact-head check output changed' : 'subject write still needs read-back');
+        expect(f.verifyPR).toHaveBeenCalledTimes(2);
+        expect(f.execute.mock.calls.filter(([program, , options]) => program === 'git' && !options?.readOnly)).toEqual([]);
+        expect(f.job).toEqual(before);
+        expect(f.job.baseRefreshResume).toBeUndefined();
+        expect(f.state.local.head).toBe(f.result.commit);
+        expect(f.worker.quotaSettingsSha256).toBe(f.sha);
+        expect(f.runWorker).not.toHaveBeenCalled();
+    },
+);
+
 const historical = '7'.repeat(40);
 function conflict() {
     const x = fixture(), { delivery, store } = x.f, { repository, target } = store.project;
@@ -206,3 +293,43 @@ test.each(['fork','unrelated','moved branch','moved PR target','head','draft','c
         expect(x.f.state.local.head).toBe(LOCAL);
         expect(x.job.baseRefreshResume).toBeUndefined();
     });
+
+test.each([false, true])('checks both conflict observations for a sealed quota writer, final REST drift %s', async drift => {
+    const f = await quotaFixture();
+    const { job, store, delivery } = f;
+    const repo = store.project.repository, target = store.project.target;
+    const url = 'https://github.com/' + repo + '/pull/' + job.pr;
+    job.prUrl = url;
+    const pr = { ...f.pr, html_url: url, mergeable: false, mergeable_state: 'dirty',
+        base: { ref: target, sha: historical, repo: { full_name: repo } } };
+    f.verifyPR.mockClear().mockResolvedValueOnce(pr).mockResolvedValueOnce(
+        drift ? { ...pr, base: { ...pr.base, sha: BASE } } : pr);
+    const branch = { target: { oid: BASE } };
+    const pullRequest = { number: job.pr, url, state: 'OPEN', isDraft: false, headRefOid: job.head,
+        headRefName: job.branch, baseRefName: target, baseRefOid: historical, baseRef: branch, mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY', headRepository: { nameWithOwner: repo }, baseRepository: { nameWithOwner: repo } };
+    let reads = 0;
+    delivery.execute = async (program, args, options) => {
+        if (program === 'gh' && args[1] === 'graphql') {
+            expect(options?.readOnly).toBe(true);
+            reads++;
+            return JSON.stringify({ data: { repository: { ref: branch, pullRequest } } });
+        }
+        if (program === 'gh' && args[1]?.endsWith('/compare/' + historical + '...' + BASE)) {
+            expect(options?.readOnly).toBe(true);
+            return JSON.stringify({ status: 'ahead', behind_by: 0, ahead_by: 1,
+                base_commit: { sha: historical }, merge_base_commit: { sha: historical } });
+        }
+        return f.execute(program, args, options);
+    };
+    if (drift) {
+        await expect(f.resume()).rejects.toThrow('published head or current target changed');
+        expect(f.execute.mock.calls.some(([program,, options]) => program === 'git' && !options?.readOnly)).toBe(false);
+        expect(job.baseRefreshResume).toBeUndefined();
+    } else {
+        await expect(f.resume()).resolves.toBe(true);
+        expect(reads).toBe(2);
+        expect(job.baseRefreshResume?.localHead).toBe(f.result.commit);
+    }
+    expect(f.runWorker).not.toHaveBeenCalled();
+});

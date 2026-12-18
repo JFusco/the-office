@@ -1320,6 +1320,13 @@ independent review. For an eligible unpublished candidate, the existing restart 
 salvage and the remaining attempt budget. Incomplete evidence stays available for recovery.
 The harness owns publication and the originating Effects own write read-back.
 
+If a completed quota writer stopped before recording its settings, use the original worker ID as
+`head` on `reconcile-implementation` or `reconcile-base-update`. The claimed recovery checks the
+retired assignment, native usage, quota observation, exact result and check files, Effects, current
+ownership and clean candidate. It restores a missing receipt and the sealed step together. An
+implementation goes to independent technical review. A published conflict update stays subject to
+the original PR and current base checks. No writer reruns. Conflicting or partial receipts stay held.
+
 The quota writer runs under the original scheduler claim in the job's clean private
 candidate. Each worker receives one fresh private check-output directory under its
 ticket. The recorded result binds the output files to its worker and
@@ -2483,13 +2490,14 @@ Morgan or Joe:
   - `resume-discovery`, `reconcile-implementation`, `reconcile-validation`,
     `reconcile-scope-repair` and `cleanup-merged-candidate`;
   - `reconcile-preparation` and `reconcile-closeout` with a head;
-  - `reconcile-base-update` for a bound board preflight or the completed writer of a stale base update;
+  - `reconcile-base-update` for a bound board preflight, the completed writer of a stale base update,
+    or the original quota writer with missing settings;
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
   Other work keeps running. The startup wait ends at the first read with complete coverage.
-  A headed recovery of a declined technical review or stale base update also waits before
-  claim for fresh, complete inventory that confirms clear candidate ownership. This wait can
-  return as inventory or ownership changes. The request's own ownership check still runs at
+  A headed recovery of a declined technical review, stale base update or quota base update with
+  missing settings also waits before claim for fresh, complete inventory that confirms clear
+  candidate ownership. This wait can return as inventory or ownership changes. The request's own ownership check still runs at
   execution. A startup wait alone records no stopped work. A hold on the request's key and a
   pause or drain keep their own subjects.
 - A Brain result stops for read-back when it is blocked or reports a write whose outcome is unknown.
