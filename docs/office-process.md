@@ -3670,6 +3670,8 @@ Overlord's [optional investigation session](overlord.md#investigating-unfamiliar
 
 Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.
 
+A temporary loss of session visibility can leave an investigation running when the rest of the evidence matches. Only read-only research and its retry schedule use this comparison. Harper still needs a fresh, clear ownership reading and the exact evidence for the advice. Supervision and delivery keep their own checks.
+
 Every normal drive follows the original work, including after an IT request finishes. A changed stop or answer returns to the investigator. An active delivery is progressing, a missing record has an unconfirmed outcome, and only the owning record can confirm completion. The project health view shows the investigator's findings and next step.
 
 ### Incident ledger

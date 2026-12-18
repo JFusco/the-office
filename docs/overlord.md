@@ -224,6 +224,10 @@ Set `investigate` to `true` in the private repair policy to enable working sessi
 
 The authenticated drive wakes the service without specifying a project, target or command. The service consults blocked scheduler rows and open incident subjects, even when no existing automatic recovery applies. A project pause, drain, deployment fence, disabled repair resumes or Overlord pause stops admission. The worker may research when ownership is unclear. A team referral needs clear ownership and Harper's ordinary admission checks.
 
+Session inventory can expire during an investigation. If ownership becomes unknown and every other fact is unchanged, Overlord can finish the read-only turn. The original evidence still identifies its saved work. A change of known owner, a hold or a change in the case stops the turn. A pause, lost claim or policy change also stops it. Service health gives a short reason and a count of any saved tool results. An unconfirmed result requires checking the saved work before another attempt.
+
+A temporary loss of visibility alone does not reset the retry count or move a deadline forward. A brief prepared under clear ownership stays pending until the original evidence matches a fresh, clear reading. The Office checks admission again before passing it to Harper. Advice prepared with unknown ownership needs fresh assessment when ownership clears.
+
 A qualified model can request scoped repository reads or execute scripts against tracked source archives in a private macOS sandbox. The sandbox has no network or service environment. The investigator can prepare edits and regression tests there. Those edits require the project's ordinary delivery and review process. Neither mode adds publication authority to this session.
 
 Within a wake, the investigator sees the remaining turns and reads, the per-turn

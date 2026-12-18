@@ -1,3 +1,4 @@
+import type { Coverage } from './continuity';
 import { homedir } from 'node:os';
 import { workKey, type ProgressionItem, type WorkRef } from '../../../src/contracts/work';
 import type { Incident } from '../../../src/contracts/incidents';
@@ -106,7 +107,7 @@ function original(store: Store, work: CaseWork): CaseWork {
 
 export type Lead = ReturnType<typeof leads>[number] & { deliveryLane?: boolean };
 export function leads(store: Store, progress: ProgressionItem[], incidents: Incident[],
-    ownership: (key: string, run?: MaintenanceRun, checkpoint?: DailyCheckpoint, hold?: string) => string) {
+    ownership: (key: string, run?: MaintenanceRun, checkpoint?: DailyCheckpoint, hold?: string) => string | { owner: string; coverage: Coverage }) {
     const groups = new Map<string, { work: CaseWork; rows: ProgressionItem[]; signals: { identity: string; detail: string }[] }>();
     const group = (ref: CaseWork) => {
         const work = original(store, ref), id = caseKey(work);
@@ -136,16 +137,21 @@ export function leads(store: Store, progress: ProgressionItem[], incidents: Inci
     return [...groups.values()].map(({ work, rows, signals: observed }) => {
         const { job, run, checkpoint, ticket, candidateCommit, key, hold, follow, guidance, nudge, handoff, reply, recoveries, diagnosis, history } =
             sourceFacts(store, work);
-        const owner = ownership(key, run, checkpoint, hold);
+        const reading = ownership(key, run, checkpoint, hold);
+        const owner = typeof reading === 'string' ? reading : reading.owner;
         const ticketRunId = ticket?.runId || undefined, checkpointId = checkpoint?.id;
         const id = digest(isJira(work) ? [caseKey(work), ticketRunId] : caseKey(work));
         const signals = observed.map(signal => [signal.identity, signal.detail].filter(Boolean).join(' | ')).sort();
         const episode = digest([id, checkpointId, rows.map(r => [workKey(r.work), r.stage, r.eligibility.cause, r.eligibility.reason]),
             job?.stop, job?.head, job?.detail, job?.mergeCommit, run?.endedAt, run?.error, ticket?.parked?.marker, candidateCommit,
             !rows.length && observed.map(signal => signal.identity).sort()]);
-        const evidence = digest([episode, signals, owner, hold, guidance, follow?.fingerprint, nudge?.id, nudge?.status,
+        const facts = [hold, guidance, follow?.fingerprint, nudge?.id, nudge?.status,
             handoff?.id, handoff?.status, reply, recoveries, diagnosis, history, key, job?.pr, job?.branch, job?.stage, ticket?.stage,
-            job?.failedCheckDiagnosis, job?.steps?.slice(-2), run?.stage, run?.steps?.at(-1), ticket?.parked]);
-        return { work, rows, signals, episode, evidence, owner, key, id, ticketRunId, checkpointId };
+            job?.failedCheckDiagnosis, job?.steps?.slice(-2), run?.stage, run?.steps?.at(-1), ticket?.parked];
+        // Keep the original owner-bound digest for receipts, advice and supervision.
+        const evidence = digest([episode, signals, owner, ...facts]);
+        const research: { continuity?: string; coverage?: Coverage } = { continuity: digest([episode, signals, ...facts]) };
+        if (typeof reading !== 'string') research.coverage = reading.coverage;
+        return { work, rows, signals, episode, evidence, owner, key, id, ticketRunId, checkpointId, ...research };
     });
 }
