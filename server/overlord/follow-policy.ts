@@ -17,7 +17,7 @@ const grant = z.strictObject({
         new Set(entries.map(e => e.subject)).size === entries.length),
 });
 const settings = z.strictObject({
-    version: z.literal(1), investigate: z.boolean().optional(), mode: z.enum(['diagnose', 'deliver']), repo: path,
+    version: z.literal(1), investigate: z.boolean().optional(), supervise: z.literal(true).optional(), mode: z.enum(['diagnose', 'deliver']), repo: path,
     pilot: z.literal(DISPLAY_PROBE).optional(),
     checks: path, sha256: hash, executables: z.strictObject({ claude: path.optional(), codex: path.optional() }),
     repositoryId: z.int().positive(), hook: hash, grant: grant.optional(),
