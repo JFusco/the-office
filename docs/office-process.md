@@ -2395,6 +2395,10 @@ Morgan or Joe:
   input qualifies: one about a recovery, a feature or an orchestration improvement. A hand-off sent
   for a follow-up that was only unresolved (a parked ticket, a stopped maintenance run, a failed
   message) is not covered, and its investigation stays with Morgan.
+- When that hand-off investigation has already lost its queued retrospective, failed read-only
+  attempts for the dropped batch can also move to history. The Office reconstructs the request
+  from its saved learning event, checks the original hand-off receipt again and leaves current
+  or ambiguous work alone. This does not record a successful retrospective or a new lesson.
 - An old blocked nightly checkpoint is settled by a later night that completed.
 - On a hands-off project one stopped daily maintenance run whose automatic read-backs are used up is
   not put in the outbox while the next night's run is not yet overdue (26 hours), provided the night

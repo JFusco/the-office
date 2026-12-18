@@ -1,3 +1,4 @@
+import { droppedRetrospectiveSource } from './dropped-retrospective';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 import type { Store } from '../../store/store';
 import { bindings } from '../../knowledge/handoff-admission';
@@ -12,7 +13,7 @@ export const MOVED_ON_HANDOFF = 'hand-off:';
  * its history only grows. Undefined while the follow-up still needs input, when it did not need input at the run's
  * end, and for a run bound to no follow-up.
  */
-export function movedOnHandoffResolution(store: Store, entry: ITInvestigation) {
+function handoffReceipt(store: Store, entry: ITInvestigation) {
     if (entry.source.kind !== 'worker' || !entry.source.requestId) return;
     // A proposed Office fix is Morgan's to review whatever became of the follow-up.
     if (entry.report?.officeFix?.status === 'proposed') return;
@@ -25,4 +26,15 @@ export function movedOnHandoffResolution(store: Store, entry: ITInvestigation) {
     if (followUp.history.filter(row => Date.parse(row.at) <= endedAt).at(-1)?.disposition !== 'needs-input') return;
     const change = followUp.history.find(row => Date.parse(row.at) > endedAt && row.disposition !== 'needs-input');
     return change ? { kind: 'superseded' as const, sourceId: followUp.id, receipt: `${MOVED_ON_HANDOFF}${entry.source.requestId}:${change.at}` } : undefined;
+}
+
+/** A failed read of an obsolete hand-off also stays in history. Neither run is credited with completing. */
+export function movedOnHandoffResolution(store: Store, entry: ITInvestigation) {
+    const direct = handoffReceipt(store, entry);
+    if (direct) return direct;
+    const parent = droppedRetrospectiveSource(store, entry);
+    if (!parent) return;
+    const checked = handoffReceipt(store, parent);
+    if (!checked || checked.receipt !== parent.resolution?.receipt || checked.sourceId !== parent.resolution.sourceId) return;
+    return { kind: 'superseded' as const, sourceId: parent.id, receipt: MOVED_ON_HANDOFF + entry.source.requestId + ':' + checked.receipt };
 }
