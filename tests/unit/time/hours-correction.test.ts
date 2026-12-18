@@ -96,3 +96,54 @@ test('two concurrent commands share one durable dispatch', async () => {
     expect(writes).toHaveLength(1);
     expect(admissionsSince(store.db, 0)).toHaveLength(1);
 });
+
+async function laterDay(date = '2026-12-02') {
+    const x = await setup();
+    x.store.clock.now = () => new Date('2026-12-02T16:00:00Z');
+    x.addWork('next', 900, date + 'T14:00:00Z');
+    x.ledger.entries.push({ ...x.ledger.entries[0], id: x.retry.key + ':' + date, date, seconds: 900,
+        status: 'pending', revision: 1, sourceIds: ['next'] });
+    return { ...x, day: x.ledger.entries[1] };
+}
+
+test('a never-attempted pending day joins the exact approved absolute total only on verified read-back', async () => {
+    const { store, grant, entryId, day, execute, writes, ledger, retry } = await laterDay();
+    expect((await correctHours(store, grant, () => true, execute)).status).toBe('held');
+    expect(writes).toHaveLength(0);
+    const proof = (await assessHours(store, entryId, execute))!;
+    expect(proof).toMatchObject({ seconds: 2700, intendedValue: 0.75, attemptedValue: 0.5 });
+    expect(day.status).toBe('pending');
+    const approved = { ...grant, fingerprint: proof.fingerprint };
+    expect((await correctHours(store, approved, () => true, execute)).status).toBe('verified');
+    expect(retry.covered).toHaveLength(1);
+    expect(ledger.publications!.at(-1)?.covered).toEqual(proof.covered);
+    captureTime(store);
+    expect(ledger.entries.map(e => e.status)).toEqual(['posted', 'posted']);
+    expect((await correctHours(store, approved, () => false, execute)).status).toBe('verified');
+    expect(writes).toHaveLength(1);
+});
+
+test.each(['status', 'seconds', 'revision', 'sources', 'attempt', 'missing', 'earlier', 'url'] as const)('later days refuse %s drift', async change => {
+    const { store, entryId, day, execute, ledger, addWork } = await laterDay(change === 'earlier' ? '2026-11-30' : undefined);
+    if (change === 'status') day.status = 'posted';
+    if (change === 'seconds') day.seconds--;
+    if (change === 'revision') day.revision = 0;
+    if (change === 'sources') day.sourceIds = ['other'];
+    if (change === 'attempt') ledger.publications!.unshift({ ...ledger.publications![0], id: 'older', covered: [{ id: day.id, revision: 1, seconds: 900 }] });
+    if (change === 'missing') addWork('overlap', 300, '2026-12-02T14:00:00Z');
+    if (change === 'url') day.url = 'https://github.com/users/example/projects/3';
+    expect(await assessHours(store, entryId, execute)).toBeNull();
+});
+
+test.each(['empty', 'blank', 'null', 'valid'] as const)('later days require identifiable older publication coverage (%s)', async coverage => {
+    const { store, entryId, execute, ledger, previous } = await laterDay();
+    const older = { ...previous, id: 'older', createdAt: '2026-12-01T13:59:00.000Z',
+        covered: previous.covered.map(row => ({ ...row })) };
+    if (coverage === 'empty') older.covered = [];
+    if (coverage === 'blank') older.covered[0].id = '';
+    if (coverage === 'null') older.covered = [null as unknown as typeof older.covered[number]];
+    ledger.publications!.unshift(older);
+    const proof = await assessHours(store, entryId, execute);
+    if (coverage === 'valid') expect(proof).toMatchObject({ seconds: 2700, intendedValue: 0.75 });
+    else expect(proof).toBeNull();
+});

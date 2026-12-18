@@ -92,15 +92,21 @@ export function hoursHistory(store: Store, entryId: string) {
             && publications.filter(row => row.id === attempt.id).length === 1
             && matchesPublication(attempt, retry, boardId, saved.baseline))
         || attempts.slice(0, -3).some(row => row.status === 'dispatching' || row.status === 'prepared')
-        || !spentHours(ledger, project.id, entryId) || !covers(first, previous) || !covers(retry, first)
-        || ledger.entries.filter(entry => entry.key === key).length !== retry.covered.length) return null;
+        || !spentHours(ledger, project.id, entryId) || !covers(first, previous) || !covers(retry, first)) return null;
+    // A day absent from the retry must never have been published or attempted.
+    const extra = ledger.entries.filter(day => day.key === key && !retry.covered.some(row => row.id === day.id));
+    if (extra.some(day => day.status !== 'pending' || day.worklogId || day.url ||
+        retry.covered.some(row => row.id >= day.id) ||
+        attempts.some(attempt => !Array.isArray(attempt.covered) || !attempt.covered.length ||
+            attempt.covered.some(row => !id(row?.id) || row.id === day.id))))
+        return null;
     let previousFieldUpdatedAt: string | undefined;
     if (previous.id.startsWith(correctionOperation + ':')) {
         const receipt = previousCorrectionReceipt(store, previous, boardId);
         if (!receipt) return null;
         previousFieldUpdatedAt = receipt.updatedAt;
     }
-    const measured = measureHours(store, ledger, key, entryId);
+    const measured = measureHours(store, ledger, key, entryId, new Set(extra.map(day => day.id)));
     if (!measured) return null;
     const { covered, sourceIds, seconds, inputs } = measured;
     const target = {

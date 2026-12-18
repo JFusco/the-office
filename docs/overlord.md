@@ -182,6 +182,8 @@ no authority over any sibling. Investigations are read-only by default.
    day, failed publication, previous board value, attempted total, current measured
    seconds, proposed absolute total, last field update, release and evidence digest.
    Confirm the held day and inspect the saved receipts. A proposal is advisory.
+   The measured seconds and proposed absolute total can include later, never-attempted
+   pending days of the same ticket, so check those days against the work log before creating the grant.
 2. For one approved proposal only, create `$data/overlord/hours-approval.json`
    as a new private regular file with mode 0600, one link and the same owner as
    the recovery key. Copy exactly `commit`, `projectId`, `entryId`, `publicationId`
@@ -190,7 +192,8 @@ no authority over any sibling. Investigations are read-only by default.
    a desired value in the grant. To withdraw an unused grant, remove the file.
 3. Let the next drive check the original receipts, item, hours field, permission,
    unchanged value and timestamp again. It remeasures the covered days, including
-   additional confirmed work on the held day only. It requires the same proof at
+   additional confirmed work on the held day and any later, never-attempted pending
+   days with exact measured seconds and matching sources. It requires the same proof at
    the final claim. GitHub does not offer a conditional update on this field.
    Avoid editing it during the short interval between the last read and update.
 4. Remove the grant after the wake. Confirm the separate verified correction Effect,
