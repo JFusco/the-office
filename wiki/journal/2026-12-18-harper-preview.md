@@ -1,6 +1,8 @@
 ---
 topics: [planning-and-learning]
 plans: [2026-12-18-harper-s-private-brain-suggestions-preview-412766a2d1.md]
+issue: 'https://github.com/jfusco/the-office/issues/2141'
+issues: ['https://github.com/jfusco/the-office/issues/2141']
 ---
 
 # Review candidate Brain practices in a synthetic Office
