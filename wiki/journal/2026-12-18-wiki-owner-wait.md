@@ -2,6 +2,7 @@
 topics: [releases-and-incidents]
 plans: [2026-12-18-preserve-an-admitted-update-through-an-ownership-wait-5a5c88a254.md]
 issues: ['https://github.com/jfusco/the-office/issues/2176']
+issue: 'https://github.com/jfusco/the-office/issues/2176'
 ---
 
 # Ownership before a preserved writer starts
