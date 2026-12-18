@@ -1105,7 +1105,7 @@ Before an Office merge and during final preflight, the harness checks the curren
 
 ### Publisher readiness after the target advances
 
-GitHub sometimes records an older base on an open PR while its clean test merge already uses a newer branch tip. For npm publishers the Office keeps the recorded base and independently proves the current target for Lead review. It checks the exact same-repository PR, branch and candidate, a strict advance from the recorded base, the live test merge ref and its two ordered parents, then reads the PR and target again. A different target or test merge invalidates the saved review. The next Lead sees both commits. Release coverage must pass for that verified tip. The merge preflight repeats the proof before dispatch. Conflicts, unpublished drafts, changed ownership, attempted writes and unresolved evidence keep their existing safeguards.
+GitHub sometimes records an older base on an open PR while its clean test merge already uses a newer branch tip. For npm publishers the Office keeps the recorded base and independently proves the current target for Lead review. It checks the exact same-repository PR, branch and candidate, a strict advance from the recorded base, the live test merge ref and its two ordered parents, then reads the PR and target again. A different target or test merge invalidates the saved review. The next Lead sees both commits, the candidate and a fresh read-only result from the publisher coverage check. A wait or incomplete read keeps coverage unresolved for the review. Release coverage must pass for that verified tip. The merge preflight repeats the proof before dispatch. Conflicts, unpublished drafts, changed ownership, attempted writes and unresolved evidence keep their existing safeguards.
 
 ### Release-marker check
 
@@ -1993,7 +1993,10 @@ comments. Use the same operator command with the **new** commit and freshly meas
 on the stopped draft. The Office saves the original binding and selection, checks the previous
 published head and exact content, then uses the ordinary guarded branch update. It never patches
 the description here. The new head must pass metadata read-back and independent Lead review
-of the original findings. A changed scope or an unsettled write still stops the job.
+of the original findings. If another sibling merges before review, the same sequence requires a
+fresh operator selection. Every intervening conflict update, verified branch push, draft and
+preparation must match in order. The Office retains all selections and rejects a repeated head.
+A changed scope or an unsettled write still stops the job.
 
 A bound metadata park can be reconsidered when the saved conflict integration carried only the
 eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
@@ -4706,3 +4709,5 @@ See [professional memory](knowledge-loop.md#professional-memory) for the records
 ### Outside queue supervision
 
 An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
+
+If the Office explicitly declines a missing offer before admission, a later checked drive may submit the same decision once when the offer returns. A new ownership check and the original model receipt are required. Uncertain results remain held for read-back.

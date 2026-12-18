@@ -91,12 +91,17 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
     if (req.signal.aborted || !open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
 
     if ('supervision' in batch) {
-        const policy = followPolicy(dir)?.policy;
-        if (!policy?.investigate || !policy.supervise) return json({ error: 'Supervision disabled' }, 409);
+        const config = followPolicy(dir);
+        if (!config?.policy.investigate || !config.policy.supervise) return json({ error: 'Supervision disabled' }, 409);
         try {
+            await offices.sessions.refresh();
             const { choices } = supervisionInbox(offices);
-            if (open()) return json(intervene(choices, batch.supervision, batch.commit));
-        } catch { /* Changed or unavailable work is left to its original owner. */ }
+            if (!req.signal.aborted && open() && followPolicy(dir)?.hash === config.hash) {
+                if (!choices.some(c => c.revision === batch.supervision.revision))
+                    return json({ declined: 'offer-unavailable', revision: batch.supervision.revision }, 409);
+                return json(intervene(choices, batch.supervision, batch.commit));
+            }
+        } catch { /* An indeterminate outcome never grants another submission. */ }
         return json({ error: 'Supervision decision no longer applies' }, 409);
     }
     if ('investigate' in batch) return json({ investigation: wake(offices, data, batch.commit, open) });

@@ -13,8 +13,10 @@ type Selection = NonNullable<PRMetadataRepair['correction']>;
 
 /** One explicit operator selection after a corrected PR conflicted before its first independent verdict. */
 export function queueConflictCorrection(delivery: GitHubDelivery, job: TicketJob, selection: Selection) {
-    const { store } = delivery, r = job.prMetadataRepair, index = r?.publishedAfterStep;
-    if (!r?.correction || r.refresh || r.origin !== 'lead-pr' || r.original || r.binding.attestation || r.binding.publishedPark ||
+    const { store } = delivery, r = job.prMetadataRepair;
+    const history = r?.refresh ? [...(r.refreshHistory ?? []), r.refresh] : [];
+    const index = r?.publishedAfterStep === undefined ? undefined : r.publishedAfterStep + 3 * history.length;
+    if (!r?.correction || r.refreshHistory && !r.refresh || r.origin !== 'lead-pr' || r.original || r.binding.attestation || r.binding.publishedPark ||
         r.phase !== 'review' || r.review || r.reviewedAfterStep !== undefined || r.binding.head === job.head ||
         index === undefined || index !== job.steps.length - 2 || job.stage !== 'draft' || job.status !== 'blocked' ||
         job.parked || job.mergeIntentId || job.repairReason !== 'conflicts' || job.repairCycle?.pendingFindingIds?.length ||
@@ -35,7 +37,8 @@ export function queueConflictCorrection(delivery: GitHubDelivery, job: TicketJob
     store.transaction(() => {
         const binding = { ...r.binding, head: job.head };
         const refresh = { previous: r.binding, previousSha256: r.bindingSha256, selection: r.correction!, updateSha256: digest(update) };
-        job.prMetadataRepair = { ...r, binding, bindingSha256: digest(binding), correction: selection, refresh };
+        job.prMetadataRepair = { ...r, binding, bindingSha256: digest(binding), correction: selection, refresh,
+            ...(history.length && { refreshHistory: history }) };
         assertMetadataBinding(delivery, job);
         const saved = savedMetadataAssessment(delivery, job);
         if (saved.outcome !== 'repair' || [binding.beforeSha256, saved.proposalSha256].includes(selection.contentSha256))
