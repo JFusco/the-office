@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi } from 'vitest';
+import { systemClock } from '../../../../../server/office/clock';
+import { claimedDelivery } from '../../../../fixtures/delivery-claim';
+import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { BASE, HEAD, fakeGitHub } from '../../support/fake-github';
 import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
 import { Coordinator } from '../../../../../server/scheduling/coordination';
@@ -130,4 +133,30 @@ export function fixture(finding='pr-metadata') {
         store.finishClaim(claim.id,'completed');
     };
     return {f,job,worker,run,git,coordinator,visibility,admit,selected,checks,stem,pull,result,card,uncertainPush};
+}
+
+/** Reproduce the historical stop after preservation and the first verified return, before Alex started. */
+export async function ownershipStop() {
+    // Start on a whole second. The fake board advances its field edit by one second per move.
+    const clock = vi.spyOn(systemClock, 'now').mockReturnValue(new Date('2026-12-18T18:00:00Z'));
+    const x = fixture(), { f: { store }, job, card, admit, run } = x;
+    let tick = 0;
+    clock.mockImplementation(() => new Date(Date.parse(card.editedAt!) + ++tick));
+    await admit();
+    const requests = store.state.coordination!.requests!, request = requests[0];
+    await run(request);
+    scheduleStoppedCards(store);
+    await run(requests.find(r => r.action === 'reconcile-stopped-card')!);
+    await claimedDelivery(store, job, async () => {
+        job.status = 'blocked';
+        job.detail = 'Error: The issue and PR both require fresh, clear ownership';
+        job.stop = { kind: 'unclassified', at: store.clock.now().toISOString() };
+        store.save();
+    });
+    scheduleStoppedCards(store);
+    const stopEpisode = job.stoppedCard!.id;
+    const secondCardRequest = requests.find(r => r.action === 'reconcile-stopped-card' && r.head === stopEpisode)!;
+    await run(secondCardRequest);
+    if (job.stoppedCard?.phase !== 'commented') throw Error(secondCardRequest.detail);
+    return { ...x, request, stopEpisode, secondCardRequest };
 }

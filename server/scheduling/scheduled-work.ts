@@ -1,3 +1,4 @@
+import { wikiWriterWait } from '../delivery/recovery/wiki-base/ownership';
 import { scheduledLessonCoverage } from '../knowledge/scheduled-lesson-coverage';
 import { scheduledAuthority } from '../triage/work-authority';
 import { alertWriterWait } from '../delivery/intake/dependabot/writer-wait';
@@ -190,6 +191,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         const validation = validatePrerequisites(job.prerequisites || [], { projectId: store.project.id, kind: 'delivery', id: job.id }, stores);
         const dependency = validation ? eligible('blocked', validation, 'Morgan', 'dependency') : dependencyEligibility(job.prerequisites || [], stores, now);
         const repair=deliveryRepairProjection(job),retryAt=repair&&'retryAt' in repair?repair.retryAt:undefined;
+        const ownershipWait = () => wikiWriterWait(store,job,coordinator?.sessionBridge);
         const quotaWait = engine?.agents?.quota?.wait(store,job,now);
         const timeWait=job.status==='queued'&&retryAt&&Date.parse(retryAt)>now.getTime()?{...eligible('waiting',repair?.next||'Recorded source retry backoff is active',repair?.owner||'Alex'),nextCheckAt:retryAt}:null;
         const currentOwnership = () => {
@@ -201,10 +203,10 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         add('delivery', job, job.stage, job.requestedAt, job.stage === 'closeout' && !!job.mergeCommit ? 0 : deliveryRepairProjection(job)?.rank || (job.repairReason && job.repairReason !== 'source' || (job.prerequisites?.length && !dependency) ? 1 : 3), () => withAmendmentOwnership(async () => {
             await coordinator!.sessionBridge?.refresh();
             return currentOwnership();
-        }, () => coordinator!.pump({ kind: 'delivery', id: job.id })), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : null), job.timing);
+        }, () => coordinator!.pump({ kind: 'delivery', id: job.id })), ['completed', 'cancelled'].includes(job.status) ? null : dependency || quotaWait || timeWait || alertWriterWait(store, job, now) || (waitingForCard(job) ? eligible('waiting', 'Reconciling the stopped issue card', 'Morgan') : ownershipWait()), job.timing);
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
-        items.at(-1)!.claimEligible = () => scheduledAuthority(c, 'delivery', job.id) && !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');
+        items.at(-1)!.claimEligible = () => scheduledAuthority(c, 'delivery', job.id) && !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && !ownershipWait() && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');
     }
     for (const review of [...new Map(c.listener.reviews.map(review => [review.key, review])).values()].filter(review => !(c.jobs || []).some(job => job.key === review.key && job.status !== 'cancelled')))
         add('intake', review, 'assignment-review', review.queuedAt, 3, () => coordinator!.pump({ kind: 'intake', id: review.id }), review.prerequisiteError ? eligible('blocked', review.prerequisiteError, 'Morgan', 'dependency') : ['owned', 'held'].includes(review.status) && deferredPickup(store.state, review.key, defaultPickupStatus(store.project)) ? eligible('waiting', 'Backlog assignment is deferred until its pickup lane or an explicit Start') : null, review.timing);

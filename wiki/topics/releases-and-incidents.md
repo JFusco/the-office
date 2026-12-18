@@ -42,3 +42,5 @@ For an interrupted handoff, identify which operation actually ran. Overlord can 
 When session coverage lapses, Overlord can continue reading an unchanged case. A team brief still requires the original evidence and clear ownership. Check the original job for completion even after delivery resumes. See [investigation continuity](../journal/2026-12-18-investigation-continuity.md).
 
 [Recovering an interrupted base update](../journal/2026-12-18-operator-base-recovery.md) describes the evidence needed for an expired writer refusal, a missed board transition and a wiki merge during the last allowed update. All three decisions apply to a single original attempt. The ordinary retry and merge rules remain in force.
+
+[Ownership before a preserved writer starts](../journal/2026-12-18-wiki-owner-wait.md) explains how the scheduler keeps a temporary ownership gap from creating another Block episode and how to verify a prior return.

@@ -17,7 +17,7 @@ export function revisionTime(revision: string) {
 }
 
 /** Compare the durable intent (including its indexed identity) independently of the provider receipt. */
-function intent(store: Store, job: TicketJob, key: string, target: StatusTarget, sibling = false) {
+export function intent(store: Store, job: TicketJob, key: string, target: StatusTarget, sibling = false) {
     const base = `harness:${job.id}:${key}`, id = activeEffectId(store, base);
     const rows = store.db.prepare('SELECT id,work_key,status,body FROM effects WHERE id=? OR instr(id,?)=1')
         .all(base, base + ':retry-') as { id: string; work_key: string; status: string; body: string }[];
@@ -37,7 +37,7 @@ function intent(store: Store, job: TicketJob, key: string, target: StatusTarget,
     return found;
 }
 
-function receipt(effect: EffectIntent | undefined, target: StatusTarget, sibling = false) {
+export function receipt(effect: EffectIntent | undefined, target: StatusTarget, sibling = false) {
     const value = effect?.receipt as { item?: string; option?: string; revision?: string } | undefined;
     if (effect?.status !== 'verified' || !effect.dispatchedAt || !effect.verifiedAt || value?.item !== target.item ||
         value.option !== target.option || !value.revision || sibling && !hasStatusWriteReceipt(value, target, effect.id))
