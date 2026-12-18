@@ -300,6 +300,8 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    /** A supervised request is valid only for this completed writer and recovery path. */
+    supervisedWriter?: { job: string; worker: string; stage: 'implement' | 'update-base'; recovery: 'settings' | 'stale-base' };
     /** Missing on historical reads. Completion alone is no observation. */
     observation?: ReadObservation;
     /** Identity of a stopped board write, distinct from a base writer's result recovery. */

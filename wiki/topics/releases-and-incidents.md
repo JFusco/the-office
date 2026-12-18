@@ -30,3 +30,7 @@ Incident evidence is redacted before anything keeps it. Where an edit to it begi
 
 - [Deployment](../../docs/deployment.md), [the incident ledger](../../docs/incidents.md) and [Office process](../../docs/office-process.md)
 - [Exact-commit builds](https://github.com/JFusco/the-office/pull/318), [deployment fence](https://github.com/JFusco/the-office/pull/338), [deploy controller](https://github.com/JFusco/the-office/pull/361), [incident ledger](https://github.com/JFusco/the-office/pull/364), and [resume verification](https://github.com/JFusco/the-office/pull/462)
+
+## Outside queue supervision
+
+Use the existing independent Overlord drive to examine cross-project stops and outboxes. The original investigation journal ties decisions to local receipts and later owner evidence. Keep the Office responsible for recovery admission and all provider writes. See the [first increment](../journal/2026-12-17-outside-supervision.md).

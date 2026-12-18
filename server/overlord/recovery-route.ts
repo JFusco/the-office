@@ -1,3 +1,7 @@
+import { followPolicy } from './follow-policy';
+import { decision } from './supervision/contract';
+import { supervisionInbox } from './supervision/inbox';
+import { intervene } from './supervision/decision';
 import { wake } from './investigation/wake';
 import { timingSafeEqual } from 'node:crypto';
 import { lstatSync } from 'node:fs';
@@ -30,7 +34,8 @@ const body = z.strictObject({
         id: z.string().regex(/^inc-[a-f0-9]{16}$/), revision: z.int().positive(),
         digests: z.array(hash).min(1).max(100),
     })).min(1).max(16),
-}).or(z.strictObject({ instance: z.string().min(1).max(128), commit: z.string().regex(/^[a-f0-9]{40}$/), investigate: z.literal(true) }));
+}).or(z.strictObject({ instance: z.string().min(1).max(128), commit: z.string().regex(/^[a-f0-9]{40}$/), investigate: z.literal(true) }))
+    .or(z.strictObject({ instance: z.string().min(1).max(128), commit: z.string().regex(/^[a-f0-9]{40}$/), supervision: decision }));
 const ownerMap = z.record(z.string().regex(/^inc-[a-f0-9]{16}$/), z.string().min(1));
 const exists = (path: string) => !!lstatSync(path, { throwIfNoEntry: false });
 type Context = Pick<ServiceContext, 'offices' | 'loadedRevision'>;
@@ -48,6 +53,10 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
     };
     const stores = offices.stores();
     if (req.method === 'GET' && !authentic()) return json({ error: 'Recovery is not authorized' }, 403);
+    if (req.method === 'GET' && url.searchParams.get('supervision') === '1') {
+        if (offices.fenced() || exists(join(dir, 'PAUSE'))) return json({ error: 'Supervision paused' }, 409);
+        return json(sanitizeObject(supervisionInbox(offices).packet));
+    }
     if (req.method === 'GET' && url.searchParams.has('nativeArchive')) {
         const key = hash.safeParse(url.searchParams.get('nativeArchive'));
         const store = stores.get('brain');
@@ -81,6 +90,15 @@ export async function recoveryRoute(req: Request, url: URL, context: Context, op
         ![join(dir, 'PAUSE'), lock, lock + '.reclaim', deployPaths(data).stop].some(exists);
     if (req.signal.aborted || !open()) return json({ error: 'Office recovery is paused or the release changed' }, 409);
 
+    if ('supervision' in batch) {
+        const policy = followPolicy(dir)?.policy;
+        if (!policy?.investigate || !policy.supervise) return json({ error: 'Supervision disabled' }, 409);
+        try {
+            const { choices } = supervisionInbox(offices);
+            if (open()) return json(intervene(choices, batch.supervision, batch.commit));
+        } catch { /* Changed or unavailable work is left to its original owner. */ }
+        return json({ error: 'Supervision decision no longer applies' }, 409);
+    }
     if ('investigate' in batch) return json({ investigation: wake(offices, data, batch.commit, open) });
     const cases = [];
     const hours: HoursReport[] = [];

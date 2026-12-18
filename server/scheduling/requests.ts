@@ -1,3 +1,4 @@
+import { assertSupervisedWriter } from '../overlord/supervision/writer';
 import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { readObservation, type ReadAttempt } from './read-observation';
@@ -126,6 +127,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     let deferred: QuotaHold | undefined;
     try {
         const delivery = new GitHubDelivery(store, engine, coordinator?.execute, coordinator?.sessionBridge);
+        assertSupervisedWriter(store, request);
         switch (request.action) {
             case 'retire-incomplete-history':
                 await retireIncompleteHistory(store, request, undefined, coordinator?.execute, ticket =>
@@ -170,6 +172,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 else {
                     const saved=delivery.jobs.find(j=>j.key===request.key&&j.status!=='cancelled');
                     if (await recoverCompletedQuota(delivery, request)) break;
+                    if (request.supervisedWriter) throw Error('Supervised implementation proof unavailable');
                     if(saved&&hasSavedPrerequisiteResult(store,saved,request.head))await handoffSavedPrerequisites(delivery,saved,request.head,ownership as any,request.id);
                     else await recoverImplementation(delivery, request.key, request.head, ownership as any);
                 }
@@ -253,12 +256,13 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
                 if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
                     throw new Error('The original board recovery cannot authorize this later stop');
-                if (!request.boardPreflightId) await recoverCompletedQuota(delivery, request);
+                const recovered = !request.boardPreflightId && await recoverCompletedQuota(delivery, request);
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));
                 else if (original && savedStaleBaseWriter(store, original)?.worker.id === request.head) {
                     if (!await resumeStaleBaseUpdate(delivery, request, original)) await delivery.reconcileBaseUpdate(request.key);
                 }
+                else if (request.supervisedWriter && !recovered) throw Error('Supervised base update proof unavailable');
                 else if (!await reconcileBoardPreflight(delivery,request,ownership)) await delivery.reconcileBaseUpdate(request.key);
                 break;
             }

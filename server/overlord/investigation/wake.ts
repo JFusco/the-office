@@ -16,12 +16,16 @@ import { investigate } from './session';
 import { investigationOwner, investigationStage, isInvestigationClaim } from './claim';
 import { leads, sourceFacts, type Lead } from './sources';
 
+export function adviceDigest(advice: string) {
+    return digest(withoutProviderOccurrence(advice).trim().replace(/\s+/g, ' '));
+}
+
 function deliverBrief(store: Store, entry: Entry) {
     const advice = entry.pendingAdvice;
     if (!advice || entry.owner !== 'clear' || store.state.paused || store.state.draining) return;
     const { follow, hold } = sourceFacts(store, entry.work, entry);
     if (!follow || hold) return;
-    const material = digest(withoutProviderOccurrence(advice).trim().replace(/\s+/g, ' '));
+    const material = adviceDigest(advice);
     if (!entry.referredAdvice?.includes(material)) {
         const handoffId = referInvestigation(store, follow, advice);
         if (!handoffId) return;
@@ -30,6 +34,7 @@ function deliverBrief(store: Store, entry: Entry) {
         store.save();
     }
     delete entry.pendingAdvice;
+    delete entry.pendingAdviceEvidence;
     return true;
 }
 
@@ -41,7 +46,8 @@ export function candidates(store: Store, read: () => Lead[], enabled = () => tru
         const last = history.get(lead.id);
         // A previous worker can finish after its reply was recorded. Recheck admission
         // without paying for a model turn. Changed evidence needs fresh judgment.
-        if (last?.state === 'waiting' && last.pendingAdvice && last.evidence === lead.evidence && enabled()) {
+        const pendingEvidence = last?.pendingAdviceEvidence ?? last?.evidence;
+        if (last?.state === 'waiting' && last.pendingAdvice && last.evidence === lead.evidence && pendingEvidence === lead.evidence && enabled()) {
             const delivered = store.transaction(() => {
                 if (!deliverBrief(store, last)) return false;
                 record(store, last);
@@ -49,7 +55,8 @@ export function candidates(store: Store, read: () => Lead[], enabled = () => tru
             });
             if (delivered) return [];
         }
-        return due(last, lead, store.clock.now()) ? [{ store, read, lead, last }] : [];
+        const reassess = last?.state === 'waiting' && last.pendingAdvice && pendingEvidence !== lead.evidence;
+        return reassess || due(last, lead, store.clock.now()) ? [{ store, read, lead, last }] : [];
     });
 }
 
@@ -61,12 +68,16 @@ export function reserve({ store, lead, last }: Candidate, release: string) {
         if (!claim) return;
         const now = store.clock.now().toISOString();
         const same = last?.episode === lead.episode;
+        const sameThread = last?.id === lead.id;
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
             at: now, nextAt: null, attempts: last?.evidence === lead.evidence ? last.attempts + 1 : 1,
             turn: same && last.release === release && last.turn ?
                 { ...last.turn, evidence: last.turn.evidence ?? last.evidence } : undefined,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
-            referredAdvice: same ? last.referredAdvice : undefined, pendingAdvice: same ? last.pendingAdvice : undefined,
+            ...(last?.intervention && { intervention: last.intervention }),
+            referredAdvice: sameThread ? last.referredAdvice : undefined,
+            pendingAdvice: sameThread ? last.pendingAdvice : undefined,
+            pendingAdviceEvidence: sameThread && last.pendingAdvice ? last.pendingAdviceEvidence ?? last.evidence : undefined,
             finding: last?.finding || '', next: last?.next || 'Investigate the original stop.' };
         record(store, entry);
         return entry;
@@ -93,6 +104,7 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
             const now = store.clock.now();
             if (result) {
                 entry.pendingAdvice = result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
+                entry.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
                 deliverBrief(store, entry);
             }
             entry.state = result ? 'waiting' : 'continue';
