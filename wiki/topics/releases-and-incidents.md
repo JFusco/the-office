@@ -40,3 +40,5 @@ After conflict updates, the accepted worker and current Lead can identify a new 
 For an interrupted handoff, identify which operation actually ran. Overlord can request a fresh assessment of a proven refusal before dispatch. The harness checks current authority and preserves uncertain effects. Harper separates publication, native completion and the evidence that survived in the Office. See [recovery after an interrupted handoff](../journal/2026-12-18-recovery-handoffs.md).
 
 When session coverage lapses, Overlord can continue reading an unchanged case. A team brief still requires the original evidence and clear ownership. Check the original job for completion even after delivery resumes. See [investigation continuity](../journal/2026-12-18-investigation-continuity.md).
+
+[Recovering an interrupted base update](../journal/2026-12-18-operator-base-recovery.md) describes the evidence needed for an expired writer refusal, a missed board transition and a wiki merge during the last allowed update. All three decisions apply to a single original attempt. The ordinary retry and merge rules remain in force.
