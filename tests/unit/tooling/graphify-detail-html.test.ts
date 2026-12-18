@@ -38,8 +38,10 @@ const hiddenCommunities = new Set();
 
 it('preserves graph data and connects search and inspection to the complete node index', () => {
     const html = detailHtml(template);
-    expect(html).toContain(String.raw`const RAW_NODES = [{"id":"file","label":"\u003cfile>"}];`);
-    expect(html).toContain('const RAW_EDGES = [{"from":"file","to":"symbol","confidence":"EXTRACTED"}];');
+    const source = /<script>([\s\S]+?)const detail =/.exec(html)![1];
+    const data = new Script(source + '[RAW_NODES, RAW_EDGES]').runInNewContext();
+    expect(data).toEqual([[{ id: 'file', label: '<file>' }], [{ from: 'file', to: 'symbol', confidence: 'EXTRACTED' }]]);
+    expect(html).not.toContain('<file>');
     expect(html).toContain('focusNode(n.id);');
     expect(html).toContain('detail.neighbors.get(nodeId)');
     expect(html).not.toContain('Select All');
@@ -50,4 +52,8 @@ it('refuses an aggregated graph or an incompatible exporter template', () => {
     expect(() => detailHtml(template.replace('EXTRACTED', 'AGGREGATED'))).toThrow('individual-node graph');
     expect(() => detailHtml(template.replace('"label": "<file>"', '"member_count": 1'))).toThrow('individual-node graph');
     expect(() => detailHtml(template.replace('const hiddenCommunities', 'const groups'))).toThrow('Unexpected Graphify HTML');
+});
+
+it('still rejects a final page over the dashboard byte limit', () => {
+    expect(() => detailHtml(template + 'é'.repeat(8 * 1024 * 1024))).toThrow('dashboard response limit');
 });
