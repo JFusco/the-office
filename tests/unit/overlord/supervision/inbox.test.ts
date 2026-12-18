@@ -337,7 +337,7 @@ test.each([
     expect(opportunities.map(o => o.summary)).toEqual(expectedResults.map(result => expect.stringContaining(result.finding)));
 
     const batch = store.state.knowledge!.pending.find(b => b.opportunities?.some(o => o.stage === 'recovery'))!;
-    const packet = appendLearningFacts(retrospectiveFacts(store, jobSubject(store, store.state.coordination!.jobs[0]), batch), batch);
+    const packet = appendLearningFacts(retrospectiveFacts(store, jobSubject(store, store.state.coordination!.jobs![0]), batch), batch);
     const details = opportunities.map(o => packet.catalog[o.evidence[0].ref].detail);
     expect(details.map(detail => JSON.parse(detail.slice(detail.indexOf('\n') + 1)))).toEqual(expectedResults);
     observe(store, latest(store), []);
