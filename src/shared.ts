@@ -374,6 +374,7 @@ export interface TicketJob {
         issueUpdatedAt: string;
         prUpdatedAt: string;
         baseSha: string;
+        publisherTarget?: { tip: string; merge: string };
         target: string;
         step: number;
     };

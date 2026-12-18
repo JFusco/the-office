@@ -1103,6 +1103,10 @@ The optional GitHub project setting `policy.npmPublisher` is `push` when pushes 
 
 Before an Office merge and during final preflight, the harness checks the current target and its Release runs. It waits through active publication. A semantic-release commit can use its parent's successful workflow when the published GitHub Release and tag identify that exact commit. Missing trigger evidence on a new commit gets a fifteen-minute window. Morgan investigates older gaps and incomplete reads. The normal merge observer checks again. This operation cannot publish a package or certify npm contents, and all prior merge approvals and Effect checks still apply.
 
+### Publisher readiness after the target advances
+
+GitHub sometimes records an older base on an open PR while its clean test merge already uses a newer branch tip. For npm publishers the Office keeps the recorded base and independently proves the current target for Lead review. It checks the exact same-repository PR, branch and candidate, a strict advance from the recorded base, the live test merge ref and its two ordered parents, then reads the PR and target again. A different target or test merge invalidates the saved review. The next Lead sees both commits. Release coverage must pass for that verified tip. The merge preflight repeats the proof before dispatch. Conflicts, unpublished drafts, changed ownership, attempted writes and unresolved evidence keep their existing safeguards.
+
 ### Release-marker check
 
 CMS release analysis drops every commit whose message contains `[skip release]`, so a marked commit

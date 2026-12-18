@@ -210,7 +210,10 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
     if (job.skippedStages)
         delete job.skippedStages[job.stage];
     if (job.stage === 'lead-pr' && reviewStart && result.commit === reviewStart.head.sha)
-        job.reviewContext = { head: result.commit, issueUpdatedAt: issue.updated_at || '', prUpdatedAt: reviewStart.updated_at || '', baseSha: reviewStart.base.sha || '', target: reviewStart.base.ref, step: job.steps.length - 1 };
+        job.reviewContext = { head: result.commit, issueUpdatedAt: issue.updated_at || '', prUpdatedAt: reviewStart.updated_at || '',
+            ...(reviewStart.publisherTarget && result.outcome === 'passed' && result.prId === job.pr && result.prId === reviewStart.number &&
+                result.branch === job.branch && result.branch === reviewStart.head.ref && result.commit === job.head && { publisherTarget: reviewStart.publisherTarget }),
+            baseSha: reviewStart.base.sha || '', target: reviewStart.base.ref, step: job.steps.length - 1 };
     if (job.stage === 'lead-pr') job.reviewInputSha256 = inputSha256;
     this.store.save();
     if (deliveryInputSha256(this.store, job.key) !== inputSha256) {

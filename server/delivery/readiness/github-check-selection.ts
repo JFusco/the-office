@@ -1,3 +1,4 @@
+import { publisherBase } from './publisher-target';
 import { publisherWait } from './publisher-wait';
 import { CurrentChecksFailed, completedCheckFailed, commitStatusFailed } from './current-checks-failed';
 import { actionsRunId } from './check-job-agreement';
@@ -102,20 +103,22 @@ export function checksFailed(selection:Awaited<ReturnType<typeof selectCurrentCh
  validateStatuses(statuses,head);return [...selection.effective,...selection.workflows].some(completedCheckFailed)||statuses.statuses.some(commitStatusFailed);
 }
 function validateStatuses(s:any,head:string){requireThat(s?.sha===head&&Number.isInteger(s.total_count)&&s.total_count>=0&&s.total_count<=100&&Array.isArray(s.statuses)&&s.statuses.length===s.total_count,'Complete current-head commit statuses required');}
-export async function currentMergeChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
+export async function currentHeadChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
  // An ordinary observer can apply a failure only while it still owns this job state.
  const jobSnapshot=digest(job);
  const checks=await delivery.api(`commits/${p.head.sha}/check-runs?per_page=100`),statuses=await delivery.api(`commits/${p.head.sha}/status`);
  requireThat(Array.isArray(statuses?.statuses)&&statuses.statuses.every((status:any)=>typeof status?.state==='string'),'Complete current-head commit statuses required');
  const selection=await selectCurrentChecks(delivery,job,checks,p,statuses);
- if(checksPassed(selection,statuses,p.head.sha)){
-  const wait=await publisherWait(delivery.store.project,p.base?.sha,path=>delivery.api(path),()=>delivery.store.clock.now());
-  if(wait)throw new CurrentChecksWait(wait);
-  return selection;
- }
+ if(checksPassed(selection,statuses,p.head.sha))return selection;
  if(checksPending(selection,statuses,p.head.sha))throw new CurrentChecksWait('Current-head checks are still running');
  if(checksFailed(selection,statuses,p.head.sha))throw new CurrentChecksFailed(p.head.sha,selection,statuses,jobSnapshot);
  throw new Error('Current-head checks have not all passed');
+}
+export async function currentMergeChecks(delivery:GitHubDelivery,job:TicketJob,p:any){
+ const selection=await currentHeadChecks(delivery,job,p);
+ const wait=await publisherWait(delivery.store.project,await publisherBase(delivery,job,p),path=>delivery.api(path),()=>delivery.store.clock.now());
+ if(wait)throw new CurrentChecksWait(wait);
+ return selection;
 }
 /** Observation queues only an unchanged, already accepted Lead assessment. Scheduler still owns all effects. */
 export async function resumeReviewedMerge(delivery:GitHubDelivery,job:TicketJob,p:any){
