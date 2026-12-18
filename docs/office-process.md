@@ -4742,6 +4742,8 @@ See [professional memory](knowledge-loop.md#professional-memory) for the records
 
 An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
 
+For a completed conflict writer, Overlord can request one fresh comparison after a single earlier unsupervised reconciliation stopped at the open PR or target read. The Office checks the original request, completed claims, admissions, timing and absence of unsettled writes. It binds the refusal and candidate to the request and verifies them again at dispatch. A second request consumes this opportunity even if it stops. Ownership must be clear and the normal conflict target and candidate checks still apply.
+
 For an eligible published metadata stop, Overlord may request reassessment of the original review. The decision records Overlord as the requester. A claimed Office pass checks the saved review, live scope, description ownership and card history again before returning any cards. Only the ordinary metadata assessment can propose a correction. Publication, read-back and a fresh independent Lead verdict remain mandatory.
 
 If the Office explicitly declines a missing offer before admission, a later checked drive may submit the same decision once when the offer returns. A new ownership check and the original model receipt are required. Uncertain results remain held for read-back.
