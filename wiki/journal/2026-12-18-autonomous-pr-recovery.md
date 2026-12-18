@@ -1,7 +1,13 @@
 ---
 topics: [releases-and-incidents]
 plans: [2026-12-18-autonomous-pr-recovery-and-learning-3974a66206.md]
-issues: ['https://github.com/jfusco/the-office/issues/2081', 'https://github.com/jfusco/the-office/issues/2082', 'https://github.com/jfusco/the-office/issues/2083']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/2081',
+    'https://github.com/jfusco/the-office/issues/2082',
+    'https://github.com/jfusco/the-office/issues/2083',
+  ]
+issue: 'https://github.com/jfusco/the-office/issues/2081'
 ---
 
 # Autonomous PR recovery and learning
