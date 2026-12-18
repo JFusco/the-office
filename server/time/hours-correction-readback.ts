@@ -79,6 +79,11 @@ export async function settleHoursCorrection(store: Store, publicationId: string,
         Object.assign(entry, { revision: covered.revision, seconds: covered.seconds, sourceIds: [...proof.sourceIds],
             status: 'posted', detail: publication.detail, url: store.project.githubProject!.url });
         clearUnsent(entry);
+        for (const day of ledger.entries) {
+            if (day.key !== proof.key || day.status !== 'pending' || !proof.covered.some(row => row.id === day.id)) continue;
+            Object.assign(day, { status: 'posted', detail: publication.detail, url: store.project.githubProject!.url });
+            clearUnsent(day);
+        }
         store.emit('time-reconciled', publication.detail, 'pm', proof.key);
         return true;
     });
