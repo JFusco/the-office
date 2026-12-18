@@ -3746,6 +3746,20 @@ target, unchanged checks and clear owners. It records a single return on the com
 request. The scheduler owns the card return and checks its receipt before dispatch.
 A repeated decision returns its original receipt. No extra automatic update is granted.
 
+If a writer stops before committing because the expected graph and tree disagree with
+the clean pending merge, leave the checkout untouched. Reproduce generation with the
+repository identity and exact parents in an isolated copy. Verify wiki integrity twice.
+The generated file and full index must match the original mechanical merge.
+
+An operator can submit `revalidate-wiki-base` at the same project endpoint with the issue
+`key` and `wikiRevalidation`. Bind the original `request`, blocked `worker`, current card
+`episode`, `stop` timestamp, digest of the saved resume as `binding`, and independently
+verified `tree` and `graphBlob`. The Office verifies the worker's original mismatch,
+unchanged index, claims, cards, owners, publication and target. The original request
+retains both proofs. The scheduled writer checks generation, parents and fresh results
+in the actual checkout. Changed files or target require new evidence. The automatic
+budget and independent review still apply.
+
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
 
 Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.

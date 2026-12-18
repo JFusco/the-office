@@ -308,6 +308,11 @@ export interface HarnessRequest {
         tree: string;
         originalChecks: string;
         binding: string;
+        /** The original decision stays intact. A later operator selection may only restore the clean merge tree. */
+        revalidation?: {
+            worker: string; episode: string; stop: string; binding: string; tree: string; graphBlob: string;
+            proof: string; at: string;
+        };
     };
     /** A supervised request is valid only for this completed writer and recovery path. */
     supervisedWriter?: { job: string; worker: string; stage: 'implement' | 'update-base'; recovery: 'settings' | 'stale-base'; refusedConflictSha256?: string };

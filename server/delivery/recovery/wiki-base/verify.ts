@@ -1,3 +1,4 @@
+import { stoppedWriter } from './stopped-writer';
 import { wikiOwnersClear, WikiOwnershipWait } from './ownership';
 import { isDeepStrictEqual } from 'node:util';
 import type { HarnessRequest, StageResult, TicketJob } from '../../../../src/shared';
@@ -74,7 +75,7 @@ function wikiDecision(delivery: GitHubDelivery, job: TicketJob, result: StageRes
         admitted.head !== wiki.selection.worker || admitted.key !== job.key || wiki.selection.job !== job.id ||
         wiki.selection.local !== resume.localHead || wiki.selection.published !== job.head || !/^[a-f0-9]{40}$/.test(result.commit))
         throw Error('The original wiki decision changed');
-    return {wiki, id:admitted.id};
+    return {wiki, id:admitted.id, admitted};
 }
 
 function assertWikiEvidence(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
@@ -83,7 +84,8 @@ function assertWikiEvidence(delivery: GitHubDelivery, job: TicketJob, result: St
     const {wiki,id} = decision;
     assertWikiOwners(delivery,job,job.id);
     settledWikiEffects(delivery.store,job,[id,currentAssignment()?.claim.id || '']);
-    if (originalWikiChecks(delivery.store,job,wiki.selection.local,result) !== wiki.originalChecks)
+    if (wiki.revalidation) stoppedWriter(delivery.store,job,decision.admitted,wiki.revalidation,result);
+    else if (originalWikiChecks(delivery.store,job,wiki.selection.local,result) !== wiki.originalChecks)
         throw Error('The original wiki checks changed during the update');
     return verifyWriterChecks(delivery.store,job,result);
 }
@@ -107,7 +109,7 @@ export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob,
     const {local,target} = wiki.selection;
     const actual = await delivery.execute('git',['show','-s','--format=%T %P',result.commit],
         {cwd:job.worktree,readOnly:true,env:{GIT_NO_REPLACE_OBJECTS:'1'}});
-    if (actual.trim() !== [wiki.tree,local,target].join(' ') || currentTarget !== target)
+    if (actual.trim() !== [wiki.revalidation?.tree ?? wiki.tree,local,target].join(' ') || currentTarget !== target)
         throw Error('The final merge must match the checked integration tree, saved merge and approved target');
     await delivery.engine.maintenance.verifyCandidate({ issue: Number(job.key.slice(3)), worktree: job.worktree,
         branch: job.branch, head: result.commit, summary: 'Read back the approved wiki merge' });

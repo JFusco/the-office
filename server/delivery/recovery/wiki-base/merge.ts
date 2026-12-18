@@ -25,7 +25,8 @@ function wikiOnly(raw: string) {
 }
 
 /** The worker may not have fetched the target. Fetch it only into disposable storage, never the checkout. */
-export async function wikiMergeTree(delivery: GitHubDelivery, job: TicketJob, {published, local, target, graphBlob}: Selection) {
+export async function wikiMergeTree(delivery: GitHubDelivery, job: TicketJob, {published, local, target, graphBlob}: Selection,
+    mechanical?: {tree: string; graphBlob: string}) {
     const { execute, store: {project} } = delivery;
     const env = { GIT_OPTIONAL_LOCKS:'0', GIT_NO_REPLACE_OBJECTS:'1', GIT_TERMINAL_PROMPT:'0' };
     const envRemove = inspectionOverrides();
@@ -57,6 +58,8 @@ export async function wikiMergeTree(delivery: GitHubDelivery, job: TicketJob, {p
         const oldBlob = /^100644 blob ([a-f0-9]{40})\t/.exec(entry)?.[1];
         if (!oldBlob || entry !== `100644 blob ${oldBlob}\t${graph}\0` || oldBlob === graphBlob)
             throw Error('Expected an existing regular graph file and a distinct approved graph blob');
+        if (mechanical && (mechanical.tree !== tree || mechanical.graphBlob !== oldBlob))
+            throw Error('Only the exact clean merge and its unmodified graph can supersede the original selection');
         await run('read-tree',tree);
         await run('update-index','--cacheinfo',`100644,${graphBlob},${graph}`);
         const approved = (await run('write-tree','--missing-ok')).trim();
