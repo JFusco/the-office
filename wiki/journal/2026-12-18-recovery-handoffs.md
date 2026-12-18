@@ -1,7 +1,15 @@
 ---
 topics: [releases-and-incidents]
 plans: [2026-12-18-keeping-the-office-moving-after-an-interrupted-handoff-948a8230c5.md]
-issues: ['https://github.com/jfusco/the-office/issues/2120', 'https://github.com/jfusco/the-office/issues/2121', 'https://github.com/jfusco/the-office/issues/2122', 'https://github.com/jfusco/the-office/issues/2123', 'https://github.com/jfusco/the-office/issues/2124']
+issues:
+  [
+    'https://github.com/jfusco/the-office/issues/2120',
+    'https://github.com/jfusco/the-office/issues/2121',
+    'https://github.com/jfusco/the-office/issues/2122',
+    'https://github.com/jfusco/the-office/issues/2123',
+    'https://github.com/jfusco/the-office/issues/2124',
+  ]
+issue: 'https://github.com/jfusco/the-office/issues/2120'
 ---
 
 # Recovery after an interrupted handoff
