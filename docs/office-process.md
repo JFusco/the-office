@@ -3663,6 +3663,31 @@ A stopped push publisher can reconcile an original failed release with an exact 
 
 When a completed conflict update is stopped because the target advanced, a reconciliation request bound to the exact original writer can start another update from the saved local merge. The Office checks the writer's completion, the unchanged published PR head, the clean local worktree, current ownership and settled writes. The Office retains that merge under a local ref and prepares the branch at its published head. The next writer fast-forwards locally to reuse the saved merge, then includes current main and runs fresh checks. The existing PR stays on its accepted head until the ordinary publication stage. The old attempt counts toward the conflict refresh limit.
 
+At the three-update limit, an operator may authorize one continuation of a completed, checked
+conflict merge overtaken by a direct wiki merge. Use `POST /api/commands?project=<project>`
+with action `resume-wiki-base`, the issue `key` and `wikiBase` containing the exact `job`,
+`worker`, stopped-card `episode`, `published` head, `local` merge, `target` commit and `graphBlob` Git object ID. Repeating
+the same selection returns the original request, including any refusal. The automatic limit
+and earlier steps stay intact.
+
+The local merge must have the published head and previous target as parents. The new target
+must be a two-parent merge directly onto that previous target. The Office compares both trees
+without rename detection, allowing only edits to existing journal Markdown files and the
+generated wiki graph, and computes a clean integration tree in disposable Git storage.
+Before approval the operator independently regenerates the wiki graph on that integration
+and confirms only `scripts/wiki/graph/data/graph.json` changes. The service computes the
+expected tree in a temporary Git index by replacing that one regular file with the approved
+blob ID, keeping its mode. The service never runs the repository generator. The writer
+merges without committing, runs the native generator, verifies the blob and staged tree,
+commits once and runs the repository checks on the new head.
+
+The claimed reconciliation rechecks owners, original work, writes, the Block card and live
+refs. The scheduler returns the card before the next writer can start. The new merge must
+match the checked tree, both selected parents and the current target, with fresh checks on
+that new head. A passed writer’s open PR metadata finding stays in history for harness
+publication and independent readiness review. Neither that finding nor the earlier review
+approves the new head. Other blocking findings still prevent recovery.
+
 For local preservation only, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate or publication.
 
 

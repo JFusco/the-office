@@ -1,3 +1,4 @@
+import { hasWikiContinuation, verifyWikiResult } from '../recovery/wiki-base/verify';
 import { readAttestedLeadResult } from '../publication/attested-lead-result';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { repeatRefusal, refusalOrigin, retainBlockedRefusal } from './blocked-implement-refusal';
@@ -348,7 +349,10 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         if (await dispatchLeadAssessment(this, job, result, root, metadata)) learn();
         return;
     }
-    if (await this.queueSourceRepair(job, result, root)) { learn(); return; }
+    if (hasWikiContinuation(this.store,job)) {
+        if (job.repairCycle || result.resolution?.kind === 'source-repair')
+            throw new Error('The approved wiki continuation cannot enter source repair');
+    } else if (await this.queueSourceRepair(job, result, root)) { learn(); return; }
     if (!discoveryReviewSatisfied(job, job.stage, result))
         throw new Error(recoveredFindingsError(recoveredFindingGaps(job, job.stage, result), 'Discovery continuation requires independent disposition of each original finding'));
     if (!recoveredFindingsResolved(job, job.stage, result)||!savedPrerequisiteFindingsResolved(job,job.stage,result))
@@ -397,7 +401,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
         return;
     }
     if (['implement', 'scope-repair', 'update-base'].includes(job.stage)) {
-        let recoveredBoard;
+        let recoveredBoard, currentTarget: string | undefined;
         if (['scope-repair', 'update-base'].includes(job.stage) && (result.prId !== (job.pr || 0) || result.worktree !== job.worktree || result.branch !== job.branch))
             throw new Error('Base update must preserve the owned candidate identity');
         if (job.stage === 'scope-repair') {
@@ -422,6 +426,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
                 const base = await this.api(`commits/${project.target}`);
                 if (!/^[a-f0-9]{40}$/.test(base.sha || ''))
                     throw new Error('Current main identity is unavailable');
+                currentTarget = base.sha;
                 await this.execute('git', ['merge-base', '--is-ancestor', base.sha, result.commit], { cwd: result.worktree, timeout: 10000 });
             }
         }
@@ -446,6 +451,7 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             });
             return;
         }
+        if (job.baseRefreshResume) await verifyWikiResult(this, job, result, currentTarget || '');
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
         if (job.stage === 'update-base' && job.repairReason === 'conflicts')
             acceptConflictRepair(job, result, handsOff(this.store), result.commit);

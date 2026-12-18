@@ -16,6 +16,11 @@ export function implementInstruction(project: OfficeProject, job: TicketJob, iss
 }
 
 export function conflictRefreshInstruction(project: OfficeProject, job: TicketJob, root: string, targetSha?: string): string {
+    const wiki = job.baseRefreshResume?.wikiBase;
+    if (wiki) {
+        const {local,target,graphBlob} = wiki.selection;
+        return `Read AGENTS.md first. In ${job.worktree} on ${job.branch}, verify the checkout is clean and HEAD is exactly ${job.head}. Fast-forward locally to the preserved merge ${local}. Fetch origin/${project.target} and verify the fetched head is exactly ${target}. Run git merge --no-commit --no-ff ${target}. Stop on conflict or any mismatch. Run node scripts/wiki/build-graph.cjs to regenerate only scripts/wiki/graph/data/graph.json. Make no other edits. Before committing, verify git hash-object scripts/wiki/graph/data/graph.json equals ${graphBlob}. Stage only that file in the pending merge. Verify git write-tree equals ${wiki.tree}, then commit the merge once with parents ${local} and ${target} in that order. Run node scripts/wiki/check.cjs and all required repository checks on the new HEAD. Save fresh output under ${root} using new files. Return prId=${job.pr}, this worktree and branch, the full new HEAD and evidence kind=checks on that head. On mismatch return outcome=blocked. Do not rebase, reset, push, edit the PR or release. The harness publishes and Sam reviews the new head.`;
+    }
     const target = targetSha ? `verify the fetched target is exactly ${targetSha}, then forward-merge that commit into this same branch. If the target moved, stop before editing`
         : 'forward-merge it into this same branch';
     const resume = job.baseRefreshResume ? ' Before fetching, fast-forward locally to the verified preserved merge ' + job.baseRefreshResume.localHead + '. This carries forward the prior conflict resolutions. Then run fresh checks after merging the current base.' : '';
