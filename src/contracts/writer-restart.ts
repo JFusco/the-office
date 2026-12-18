@@ -9,6 +9,8 @@ export interface WriterRestart {
     abandoned: string;
     /** Local ref holding the abandoned head plus any uncommitted work; empty when nothing differed. */
     ref: string;
+    /** Consumed operator decision for a reclassified, expired quota refusal. */
+    quotaDecision?: { proof: string; originalStop: import('./work').StopReason; claim: string; transcript: string; base: string; target: string };
 }
 
 /**
