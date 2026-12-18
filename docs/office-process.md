@@ -2835,6 +2835,11 @@ an answer that cannot have changed.
   running: the poll stamps an empty next check with its start and leaves a cleared one empty. An idle GitHub listener's
   read stays "Up to date" for 210 seconds instead of 150 while its saved next check lies the idle interval
   past the read (`server/office/listener-health.ts`).
+- **Read retention after a restart.** Each coordinator tick keeps the latest 25 completed requests for
+  each of `poll`, `refresh` and `observe-dependencies`, even on paused projects. It also keeps older reads
+  whose scheduler claim is still open or was interrupted. A handler can save its result before the
+  scheduler closes the claim. In that window the request itself accounts for the admission during a
+  restore drill. A missing request without a completed read claim still leaves the backup unverified.
 - **One GraphQL open-PR inventory per refresh.** The monitor reads the configured repository's open PRs
   newest created first through `gh api graphql --include` (`server/github/pr-observation-graphql.ts`): 10 PRs
   a root page, each with its first 10 reviews and, on its last commit, the head's statuses and its first 10
