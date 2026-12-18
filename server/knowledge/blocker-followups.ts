@@ -1,3 +1,4 @@
+import { RETROSPECTIVE_RETRY, RETROSPECTIVE_RETRY_LOST, RETROSPECTIVE_RESOLUTION_LOST, retrospectiveAttempt, savedRetry } from '../it/investigations/retrospective-retry';
 import { vendorReadbackAction, vendorReadbackInvestigation, vendorReadbackInvestigationAlias, requiresVendorReadback } from '../maintenance/vendor-readback-action';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
@@ -116,7 +117,11 @@ export function reconcileBlockerFollowups(store: Store): void {
         const closedFollowUp = !!proof && (investigatesFollowUp(store, entry) || movedOn);
         // Reconciliation can see the closure before the IT ledger and runs before retrospective scheduling.
         if (closedFollowUp) droppedLessons += dropPendingLessons(store, source);
-        const nothingToLearn = investigatesLimitRefusal(store, entry) || closedFollowUp;
+        // Losing a retry receipt changes the follow-up twice when Harper observes it ahead of the ledger.
+        const retryWithdrawal = !proof && (savedRetry(store, entry) ||
+            entry.lastError === RETROSPECTIVE_RETRY_LOST || entry.lastError === RETROSPECTIVE_RESOLUTION_LOST || retrospectiveAttempt(store, entry) &&
+            records.some(item => item.source.kind === 'investigation' && item.source.id === entry.id && item.disposition === 'superseded'));
+        const nothingToLearn = investigatesLimitRefusal(store, entry) || closedFollowUp || !!proof?.receipt.startsWith(RETROSPECTIVE_RETRY) || retryWithdrawal;
         const vendor = vendorReadbackInvestigation(store.state, entry);
         const item = observe(source, entry.source.ticket, recovered ? 'The provider that refused this run is working again; the refused run was not repeated.' : followUp ? 'This concerned a failed follow-up about another investigation, which keeps its own record.' : movedOn ? 'The follow-up this hand-off was sent for has moved on; the failed hand-off was not repeated.' : proof ? proof.kind === 'superseded' ? 'A verified replacement superseded this incident; original outcome remains unknown.' : 'Original source has verified resolution evidence.' : entry.lastError || entry.report?.summary || 'Ellis owns source diagnosis; wait for verified recovery.', proof?.kind || (entry.status === 'blocked' ? 'needs-input' : 'unresolved'), proof || { status: entry.status, attempts: entry.attempts }, { investigationId: entry.id, owner: proof ? 'Ellis' : entry.status === 'blocked' ? 'Morgan' : 'Ellis' }, !nothingToLearn, undefined, vendor ? vendorReadbackDetail(vendor) : undefined);
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));

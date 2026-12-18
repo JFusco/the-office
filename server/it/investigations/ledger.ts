@@ -1,3 +1,4 @@
+import { RETROSPECTIVE_RETRY, RETROSPECTIVE_RETRY_LOST, RETROSPECTIVE_RESOLUTION_LOST, retrospectiveAttempt, retrospectiveRetry, savedRetry } from './retrospective-retry';
 import { captureLearning } from '../../knowledge/learning-events';
 import { dropPendingLessons } from '../../knowledge/drop-pending-lessons';
 import { requeueInvestigationEvidence } from './requeue-evidence';
@@ -27,6 +28,8 @@ export function investigationResolution(store: Store, entry: ITInvestigation) {
         const replacement = original && supersedingDelivery(store.state, original);
         return replacement ? { sourceId: replacement.id, receipt: replacement.permalink, kind: 'superseded' as const } : undefined;
     }
+    // A same-ticket completion or another model call cannot prove acceptance of Harper's report.
+    if (retrospectiveAttempt(store, entry)) return retrospectiveRetry(store, entry) || providerLimitResolution(store, entry) || movedOnHandoffResolution(store, entry);
     // Delivery recovery alone does not prove the subprocess defect; only the known notify helper explains it.
     // Finished work and failed follow-ups about an investigation can be kept as history.
     if (entry.source.failureKind === 'surviving-subprocesses') return notifyHelperResolution(store, entry) || finishedSubjectResolution(store, entry) || followUpSourceResolution(store, entry) || movedOnHandoffResolution(store, entry);
@@ -58,18 +61,26 @@ export function syncInvestigations(store: Store, now = store.clock.now()): void 
             // What was queued to be learned from such a refusal is dropped, on every pass and whichever rule closed it,
             // before the resolution is saved.
             if (nothingToLearn) dropPendingLessons(store, { kind: 'investigation', id: entry.id });
+            // A changed receipt replaces only the proof. The same resolution is not another recovery.
+            if (entry.status === 'resolved' && retrospectiveAttempt(store, entry) &&
+                (entry.resolution?.receipt !== resolution.receipt || entry.resolution.sourceId !== resolution.sourceId)) {
+                entry.resolution = { ...resolution, at: now.toISOString() };
+                entry.updatedAt = now.toISOString();
+            }
             if (entry.status !== 'resolved') {
                 entry.status = 'resolved'; entry.nextAt = ''; entry.updatedAt = now.toISOString();
                 entry.resolution = { ...resolution, at: now.toISOString() };
                 // Closing with a finished subject verifies nothing and replaces nothing, so it is neither recorded as a lesson nor described as one.
                 const finished = /^(?:job|ticket):/.test(resolution.receipt), recovered = resolution.receipt.startsWith(PROVIDER_RECOVERED), followUp = resolution.receipt.startsWith(FOLLOW_UP_SOURCE);
                 // Nor does a source there is nothing to learn from, however the investigation closed.
-                if (!finished && !recovered && !nothingToLearn) captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'recovery', resolution.sourceId, resolution, 'Source-bound operational resolution verified.', 'work', true);
+                if (!finished && !recovered && !nothingToLearn && !resolution.receipt.startsWith(RETROSPECTIVE_RETRY)) captureLearning(store, { kind: 'investigation', id: entry.id }, entry.source.ticket, 'recovery', resolution.sourceId, resolution, 'Source-bound operational resolution verified.', 'work', true);
                 store.emit('it-investigation-resolved', finished ? 'Earlier warning kept as history: the work it concerned has finished. Its original outcome remains unknown.' : recovered ? 'Earlier warning kept as history: the provider that refused the run is working again. The refused run was not repeated.' : followUp ? 'Earlier warning kept as history: it concerned a failed follow-up about another investigation, which keeps its own record.' : movedOn ? 'Earlier warning kept as history: the follow-up this hand-off was sent for has moved on. The failed hand-off was not repeated.' : resolution.kind === 'superseded' ? 'Earlier warning closed by a verified replacement; original outcome remains unknown.' : 'Original operational failure reconciled against a verified receipt.', 'it', entry.source.ticket);
             }
         } else if (entry.status === 'resolved') {
             // A stale resolved flag cannot hide a reactivated source or lost receipt.
-            entry.status = 'blocked'; entry.resolution = undefined; entry.lastError = 'Resolution receipt no longer matches the original source; Morgan must reconcile it.';
+            if (retrospectiveAttempt(store, entry)) entry.lastError = savedRetry(store, entry) ? RETROSPECTIVE_RETRY_LOST : RETROSPECTIVE_RESOLUTION_LOST;
+            else entry.lastError = 'Resolution receipt no longer matches the original source; Morgan must reconcile it.';
+            entry.status = 'blocked'; entry.resolution = undefined;
         }
     }
 }
