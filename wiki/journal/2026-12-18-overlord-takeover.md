@@ -2,6 +2,7 @@
 topics: [releases-and-incidents]
 plans: [2026-12-18-overlord-takes-a-case-through-completion-d309c66d90.md]
 issues: ['https://github.com/jfusco/the-office/issues/2180']
+issue: 'https://github.com/jfusco/the-office/issues/2180'
 ---
 
 # Overlord follows the original work
