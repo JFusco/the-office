@@ -3703,6 +3703,35 @@ When a completed conflict update is stopped because the target advanced, a recon
 For local preservation or the operator-selected board-miss continuation described under Published base updates, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate except for that operator-selected board-miss continuation. Publication still requires its ordinary authority and checks.
 
 
+At the three-update limit, an operator may authorize one continuation of a completed, checked
+conflict merge overtaken by a direct wiki merge. Use `POST /api/commands?project=<project>`
+with action `resume-wiki-base`, the issue `key` and `wikiBase` containing the exact `job`,
+`worker`, stopped-card `episode`, `published` head, `local` merge, `target` commit and `graphBlob` Git object ID.
+Once admitted, repeating the same selection returns the original request, including any later refusal. The automatic limit
+and earlier steps stay intact.
+
+The local merge must have the published head and previous target as parents. The new target
+must be a two-parent merge directly onto that previous target. The Office compares both trees
+without rename detection, allowing only edits to existing journal Markdown files and the
+generated wiki graph, and computes a clean integration tree in disposable Git storage.
+Before approval the operator independently regenerates the wiki graph on that integration
+and confirms only `scripts/wiki/graph/data/graph.json` changes. The service computes the
+expected tree in a temporary Git index by replacing that one regular file with the approved
+blob ID, keeping its mode. The service never runs the repository generator. The writer
+merges without committing, runs the native generator, verifies the blob and staged tree,
+commits once and runs the repository checks on the new head.
+
+The claimed reconciliation rechecks owners, original work, writes, the Block card and live
+refs. The scheduler returns the card before the next writer can start. The new merge must
+match the checked tree, both selected parents and the current target, with fresh checks on
+that new head. The writer saves nonempty check logs in a new directory reserved for its
+delivery claim. During a quota hold this continuation waits for its assigned writer because
+the fallback writer requires a different evidence directory. The Office verifies the original
+step and its check files before dispatch and again before accepting the new result. It also
+checks the branch, clean checkout and new check logs again after refreshing ownership. A passed writer’s open PR metadata finding stays in history for harness
+publication and independent readiness review. Neither that finding nor the earlier review
+approves the new head. Other blocking findings still prevent recovery.
+
 Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
 
 Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.

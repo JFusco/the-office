@@ -300,6 +300,13 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    /** One operator decision for a completed conflict merge overtaken only by a direct wiki merge. */
+    wikiBase?: {
+        selection: { job: string; worker: string; published: string; local: string; target: string; episode: string; graphBlob: string };
+        tree: string;
+        originalChecks: string;
+        binding: string;
+    };
     /** A supervised request is valid only for this completed writer and recovery path. */
     supervisedWriter?: { job: string; worker: string; stage: 'implement' | 'update-base'; recovery: 'settings' | 'stale-base'; refusedConflictSha256?: string };
     /** Missing on historical reads. Completion alone is no observation. */
