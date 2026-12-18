@@ -1,3 +1,4 @@
+import { correctionHeads, validCorrectionHistory } from './correction-history';
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../../store/store';
 import { holdReason } from '../../office/project-holds';
@@ -27,12 +28,12 @@ export function metadataAdmissionRefusal(store: Store, job: TicketJob): string |
     const history = job.prMetadataRepairHistory ?? [];
     if (!Array.isArray(history)) return 'metadata repair history is invalid';
     if (!prior) return history.length ? 'metadata repair history has no current binding' : undefined;
-    if (prior.binding?.head === job.head || prior.refresh?.previous.head === job.head) return 'a metadata repair is already bound';
-    if (history.some(repair => repair?.binding?.head === job.head || repair?.refresh?.previous.head === job.head)) return 'a metadata repair already ran for this head';
+    if (prior.binding && correctionHeads(prior).includes(job.head)) return 'a metadata repair is already bound';
+    if (history.some(repair => repair?.binding && correctionHeads(repair).includes(job.head))) return 'a metadata repair already ran for this head';
     const completed = [...history, prior];
     if (completed.some((repair, index) => !settledEarlierMetadataRepair(store, job, repair, completed[index + 1])))
         return 'a prior metadata repair lacks verified publication or independent review';
-    const heads = completed.flatMap(repair => repair.refresh ? [repair.binding.head, repair.refresh.previous.head] : [repair.binding.head]);
+    const heads = completed.flatMap(correctionHeads);
     if (new Set(heads).size !== heads.length) return 'metadata repair history repeats a bound head';
 }
 
@@ -44,7 +45,7 @@ function settledEarlierMetadataRepair(store: Store, job: TicketJob, repair: PRMe
     if (!exact) return false;
     if (repair.correction) {
         const c = repair.correction;
-        return repair.origin === 'lead-pr' && !repair.original && !binding.attestation && !binding.publishedPark &&
+        return validCorrectionHistory(store, job, repair) && repair.origin === 'lead-pr' && !repair.original && !binding.attestation && !binding.publishedPark &&
             c.jobId === job.id && c.repairId === repair.id && /^[a-f0-9]{64}$/.test(c.contentSha256) &&
             /^[a-f0-9]{64}$/.test(c.scopeSha256) && repair.assessment?.outcome === 'repair' &&
             ![binding.beforeSha256, repair.assessment.proposalSha256].includes(c.contentSha256) &&
@@ -104,14 +105,7 @@ export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, 
         store.state.workLog?.some(w => w.requestId === job.id && ['running', 'stopping'].includes(w.status) &&
             !(w.stage === 'github-pr-metadata-assessment' && w.claimId === claimId)))
         throw new Error('Bound PR metadata identity, source gates, inputs or controls changed');
-    if (repair.refresh) {
-        const { previous, previousSha256, updateSha256 } = repair.refresh;
-        const update = job.steps[(repair.publishedAfterStep ?? -2) + 1];
-        if (!repair.correction || previous.head === job.head || digest(previous) !== previousSha256 ||
-            digest({ ...previous, head: job.head }) !== repair.bindingSha256 || update?.stage !== 'update-base' ||
-            update.result.commit !== job.head || digest(update) !== updateSha256)
-            throw Error('Conflict correction evidence changed');
-    }
+    if (!validCorrectionHistory(store, job, repair)) throw Error('Conflict correction evidence changed');
     if (b.attestation) assertAttestedSelection(store, job, repair);
 }
 

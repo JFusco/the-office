@@ -1993,7 +1993,10 @@ comments. Use the same operator command with the **new** commit and freshly meas
 on the stopped draft. The Office saves the original binding and selection, checks the previous
 published head and exact content, then uses the ordinary guarded branch update. It never patches
 the description here. The new head must pass metadata read-back and independent Lead review
-of the original findings. A changed scope or an unsettled write still stops the job.
+of the original findings. If another sibling merges before review, the same sequence requires a
+fresh operator selection. Every intervening conflict update, verified branch push, draft and
+preparation must match in order. The Office retains all selections and rejects a repeated head.
+A changed scope or an unsettled write still stops the job.
 
 A bound metadata park can be reconsidered when the saved conflict integration carried only the
 eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,

@@ -171,3 +171,66 @@ test('a settled refresh consumes both heads, including after a new admission arc
         expect(metadataAdmissionRefusal(store, job)).toBe('a metadata repair already ran for this head');
     }
 });
+
+async function consecutive() {
+    const f = stopped();
+    const { store, job, state, delivery, queue, publish, update, root } = f;
+    queue();
+    await publish();
+    job.steps.push({ stage: 'draft', result: { ...update } });
+    job.stage = 'prepare-pr';
+    const prepared = await claimedDelivery(store, job, () => harnessPrepare(delivery, job, root, true));
+    job.steps.push({ stage: 'prepare-pr', result: prepared! });
+    const next = 'd'.repeat(40);
+    const second = { ...update, commit: next, evidence: update.evidence.map(e => ({ ...e, commit: next })) };
+    job.steps.push({ stage: 'update-base', result: second });
+    job.head = state.local.head = next;
+    job.stage = 'draft';
+    job.status = 'blocked';
+    return { ...f, next, second };
+}
+
+test('consecutive sibling merges require separate selections and preserve the original review findings', async () => {
+    const { queue, job, next, second, publish, pushes, store, delivery, claim, root, nativeAssessment, previous, writes } = await consecutive();
+    const prior = structuredClone(job.prMetadataRepair!.refresh);
+    queue();
+    expect(job.prMetadataRepair!.refreshHistory).toEqual([prior]);
+    expect(job.prMetadataRepair!.refresh?.previous.head).toBe(HEAD);
+    expect(queue).toThrow();
+    await publish();
+    expect(pushes()).toEqual([HEAD, next].map(head => `git push origin ${head}:refs/heads/${job.branch}`));
+    expect(writes.patches).toBe(0);
+    job.stage = 'prepare-pr';
+    const prepared = await claimedDelivery(store, job, () => harnessPrepare(delivery, job, root, true));
+    job.steps.push({ stage: 'prepare-pr', result: prepared! });
+    job.stage = 'lead-pr';
+    job.status = 'working';
+    const lead = store.claimWork(claim.work, 'fresh', 'lead-pr')!;
+    const before = new Set(store.state.workLog!.map(w => w.id));
+    const review: StageResult = { ...second, findings: [{ ...finding, status: 'verified' }] };
+    nativeAssessment(review, { stage: 'github-lead-pr', claim: lead });
+    job.steps.push({ stage: 'lead-pr', result: review });
+    await withAssignment(lead, 'delivery', () => acceptMetadataReview(delivery, job, review, before));
+    store.finishClaim(lead.id, 'completed');
+    expect(job.prMetadataRepair!.phase).toBe('done');
+    for (const head of [previous, HEAD, next]) {
+        job.head = head;
+        expect(metadataAdmissionRefusal(store, job)).toBe('a metadata repair is already bound');
+    }
+});
+
+test.each(['receipt', 'gap', 'binding', 'prior update', 'old head', 'draft'])('refuse another refresh with invalid %s', async kind => {
+    const { job, previous, queue, store, pushId, pushes, second } = await consecutive();
+    if (kind === 'receipt') store.putEffect({ ...store.getEffect(pushId)!, receipt: { head: previous } });
+    if (kind === 'gap') job.steps.splice(-3, 1);
+    if (kind === 'binding') job.prMetadataRepair!.refresh!.previousSha256 = 'changed';
+    if (kind === 'prior update') job.steps.at(-4)!.result.summary = 'changed';
+    if (kind === 'old head') {
+        job.head = second.commit = previous;
+        second.evidence[0].commit = previous;
+    }
+    if (kind === 'draft') job.steps.at(-3)!.result.outcome = 'failed';
+    expect(queue).toThrow();
+    expect(job.status).toBe('blocked');
+    expect(pushes()).toHaveLength(1);
+});
