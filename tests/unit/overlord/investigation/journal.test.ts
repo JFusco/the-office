@@ -144,3 +144,36 @@ test('the original internal report needs a sealed owner answer and loses proof w
     expect(latest(store)[0].state).toBe('unconfirmed');
     expect(store.state.messages).toHaveLength(4);
 });
+
+test('a blocked delivery loses its progressing status before the next model turn and keeps the original receipt', () => {
+    const { store, blocked, commit } = stopped();
+    blocked[0].work.kind = 'delivery';
+    const job = { id: blocked[0].work.id, key: 'GH-12', status: 'blocked', steps: [] };
+    store.state.coordination = { jobs: [job] } as never;
+    const read = () => leads(store, blocked, [], () => 'clear');
+    const original = reserve(candidates(store, read)[0], commit)!;
+    const intervention = { episode: original.episode, action: 'reconcile' as const, receipt: 'original', revision: 'saved' };
+    store.finishClaim(original.claim, 'completed');
+    record(store, { ...original, intervention, state: 'waiting' });
+    job.status = 'queued';
+    observe(store, latest(store), []);
+    expect(latest(store)[0].state).toBe('progressing');
+    observe(store, latest(store), read());
+    expect(latest(store)[0].state).toBe('progressing');
+    job.status = 'blocked';
+    blocked[0].stage = 'lead-pr';
+    const again = leads(store, blocked, [], () => 'owned');
+    const [candidate] = candidates(store, () => again);
+    const saved = latest(store)[0];
+    expect(saved).toMatchObject({ state: 'interrupted', intervention, owner: 'owned', rows: [{ stage: 'lead-pr' }] });
+    expect(saved.next).toContain('blocked again');
+    expect(candidate.lead.id).toBe(original.id);
+    expect(store.activeClaims()).toHaveLength(0);
+    const count = () => store.db.prepare('SELECT COUNT(*) AS n FROM investigation_log').get()!.n;
+    const before = count();
+    observe(store, latest(store), again);
+    expect(count()).toBe(before);
+    job.status = 'completed';
+    observe(store, latest(store), []);
+    expect(latest(store)[0]).toMatchObject({ state: 'verified', intervention });
+});
