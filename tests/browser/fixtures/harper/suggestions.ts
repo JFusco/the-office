@@ -12,19 +12,6 @@ export type Example = Source & {
     proof?: Source & { independent: boolean; expected: string; observed: string };
 };
 
-// Synthetic closeouts only. A successful merge says nothing about a particular behavior.
-export function classify(example: Example) {
-    if (example.source !== 'engineering') return 'excluded';
-    if (example.coverage === 'covered') return 'covered';
-    if (example.coverage !== 'gap') return 'held';
-    const proof = example.proof;
-    if (!proof) return 'Proposed practice';
-    if (!proof.independent || !proof.expected.trim() || proof.expected !== proof.observed ||
-        proof.project !== example.project || proof.review !== example.review ||
-        proof.claim !== example.claim || proof.revision !== example.revision) return 'excluded';
-    return 'Verified outcome';
-}
-
 export const examples: Example[] = [
     {
         project: 'Accessibility Standards', review: 'Dialog focus', revision: 'a13', date: '2026-12-17',
@@ -69,7 +56,7 @@ export const examples: Example[] = [
         practice: 'Check the tag against the package version.', why: 'Mismatched tags confuse consumers.', check: 'Compare both values.',
     },
     {
-        project: 'Brain', review: 'Search paging', revision: 'g79', date: '2026-12-11',
+        project: 'Brain', review: 'Search paging', revision: 'a79', date: '2026-12-11',
         source: 'engineering', coverage: 'partial', claim: 'stable-sort',
         practice: 'Use a stable sort for pagination.', why: 'Tied results may jump between pages.', check: 'Compare tied results across pages.',
     },
