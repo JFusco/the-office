@@ -27,13 +27,13 @@ export function metadataAdmissionRefusal(store: Store, job: TicketJob): string |
     const history = job.prMetadataRepairHistory ?? [];
     if (!Array.isArray(history)) return 'metadata repair history is invalid';
     if (!prior) return history.length ? 'metadata repair history has no current binding' : undefined;
-    if (prior.binding?.head === job.head) return 'a metadata repair is already bound';
-    if (history.some(repair => repair?.binding?.head === job.head)) return 'a metadata repair already ran for this head';
+    if (prior.binding?.head === job.head || prior.refresh?.previous.head === job.head) return 'a metadata repair is already bound';
+    if (history.some(repair => repair?.binding?.head === job.head || repair?.refresh?.previous.head === job.head)) return 'a metadata repair already ran for this head';
     const completed = [...history, prior];
     if (completed.some((repair, index) => !settledEarlierMetadataRepair(store, job, repair, completed[index + 1])))
         return 'a prior metadata repair lacks verified publication or independent review';
-    const heads = new Set(completed.map(repair => repair.binding.head));
-    if (heads.size !== completed.length) return 'metadata repair history repeats a bound head';
+    const heads = completed.flatMap(repair => repair.refresh ? [repair.binding.head, repair.refresh.previous.head] : [repair.binding.head]);
+    if (new Set(heads).size !== heads.length) return 'metadata repair history repeats a bound head';
 }
 
 function settledEarlierMetadataRepair(store: Store, job: TicketJob, repair: PRMetadataRepair, successor?: PRMetadataRepair): boolean {
@@ -104,6 +104,14 @@ export function assertMetadataBinding(delivery: GitHubDelivery, job: TicketJob, 
         store.state.workLog?.some(w => w.requestId === job.id && ['running', 'stopping'].includes(w.status) &&
             !(w.stage === 'github-pr-metadata-assessment' && w.claimId === claimId)))
         throw new Error('Bound PR metadata identity, source gates, inputs or controls changed');
+    if (repair.refresh) {
+        const { previous, previousSha256, updateSha256 } = repair.refresh;
+        const update = job.steps[(repair.publishedAfterStep ?? -2) + 1];
+        if (!repair.correction || previous.head === job.head || digest(previous) !== previousSha256 ||
+            digest({ ...previous, head: job.head }) !== repair.bindingSha256 || update?.stage !== 'update-base' ||
+            update.result.commit !== job.head || digest(update) !== updateSha256)
+            throw Error('Conflict correction evidence changed');
+    }
     if (b.attestation) assertAttestedSelection(store, job, repair);
 }
 
