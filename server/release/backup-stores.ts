@@ -1,3 +1,5 @@
+import type { command } from '../workers/process';
+import { compressBackup } from './compress-backup';
 import { backupDependencies, type RecoveryDependency } from './backup-dependencies';
 import { restoreArtifacts, type ArtifactReference } from './restore-artifacts';
 import { createHash } from 'node:crypto';
@@ -41,6 +43,7 @@ export interface BackupInput {
     archives?: string[];
     /** Names of the databases that may not exist yet: a project whose store no service has opened. Any other missing database fails the backup. */
     mayBeMissing?: string[];
+    execute?: typeof command;
     copy?: (source: DatabaseSync, destination: string) => Promise<unknown>;
     now?: () => Date;
 }
@@ -105,6 +108,7 @@ export async function backupStores(input: BackupInput): Promise<{ directory: str
             }),
         };
         await backupDependencies(input, staging, inventory, artifacts, schemaOf);
+        if (input.execute) await compressBackup(staging, entries, input.execute);
         writeFileSync(resolve(staging, INVENTORY_FILE), `${JSON.stringify(inventory, null, 2)}\n`, { mode: 0o600 });
         renameSync(staging, directory);
         return { directory, inventory };

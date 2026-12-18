@@ -28,3 +28,17 @@ Joe must approve the saved review and its policy before the first cleanup. Keep 
 4. Inspect `backup-rotation/DIGEST.json` for the operation IDs, retained proofs and outcome. A repeated approval cannot remove another set. A `restored` or `partial` receipt ends that approval, so the same digest only returns the stored receipt and a new cleanup requires a fresh `backup-review` and a different digest separately approved by Joe. A changed policy needs a fresh review.
 
 After interruption, stop other cleanup attempts. Check the pending receipt, deployment lock and staged files. Use `pnpm office backup-recover` to undo outstanding moves. Recovery never resumes removal. A completed deletion stays recorded. A conflicting destination or an interrupted deletion remains pending for manual inspection. Preserve both copies and the receipt. A `partial` receipt lists the completed removals and what was restored. Recheck restored material with the isolated restore drill.
+
+## Storage on macOS
+
+A deployment controller that includes this change tries filesystem compression on staged SQLite
+copies of at least 1 MiB. It uses macOS `ditto` with cloning disabled, one file at a time, with
+eight seconds shared across commands. The volume needs room for the temporary copy and 64 MiB of
+headroom. The controller replaces a staged file only when the copy takes fewer blocks with the
+same permissions, owner, length and SHA-256. A failed command or unsupported volume leaves the
+ordinary SQLite backup available. A failed scratch cleanup stops publication of the incomplete set.
+
+The [controller pin](deployment.md) determines when deployments pick this up. No migration or
+special restore tool is needed. Use `du -sk` to check allocated blocks in KiB. Inventory sizes and
+retention reviews continue to report logical bytes. This operation leaves the retention policy,
+prior backup sets and approval procedure unchanged.
