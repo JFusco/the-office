@@ -46,6 +46,7 @@ import { cmsSourceCoverageProject } from '../../../src/contracts/cms-source-cove
 
 import { queueCorrectedMetadata } from '../../delivery/publication/corrected-metadata';
 
+import { admitWikiBase } from '../../delivery/recovery/wiki-base/admission';
 import { attemptedFiling } from '../../knowledge/attempted-filing';
 import { approvedGap } from '../../knowledge/filing-eligibility';
 import { recheckLessonCoverage } from '../../knowledge/scheduled-lesson-coverage';
@@ -319,6 +320,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'start-pilot': return json({ accepted: true, request: engine.requestDelivery(key, 'start-pilot', undefined, {operator: true}) }, 202);
             case 'resume-ticket': return json({ accepted: true, request: engine.requestDelivery(key, 'resume-ticket', undefined, {qaHandoff, operator: true}) }, 202);
             case 'refresh-azure': return json({ accepted: true, id: enqueueRequest(store, 'refresh').id }, 202);
+            case 'resume-wiki-base':
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator)
+                    throw Error('An exact project is required');
+                return json(await admitWikiBase(new GitHubDelivery(store,engine,coordinator.execute,coordinator.sessionBridge),
+                    key,parsed.wikiBase,enqueueRequest,() => offices.fenced()),202);
             case 'activate-nightly':
                 return json({ error: 'Scheduled ticket starts have retired. Use Automatic triage.' }, 400);
             default: return json({ error: 'Unknown office command' }, 400);

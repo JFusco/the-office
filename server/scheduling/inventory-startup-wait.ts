@@ -51,10 +51,10 @@ function stoppedReviewRepair(store: Store, request: Pick<HarnessRequest, 'action
     }
 }
 
-function stoppedBaseRefresh(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head'>): boolean {
+function stoppedBaseRefresh(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'wikiBase'>): boolean {
     if (request.action !== 'reconcile-base-update' || !request.head) return false;
     const jobs = store.state.coordination?.jobs?.filter(job => job.key === request.key && job.status !== 'cancelled') ?? [];
-    return jobs.length === 1 && savedStaleBaseWriter(store, jobs[0])?.worker.id === request.head;
+    return jobs.length === 1 && savedStaleBaseWriter(store, jobs[0], request.wikiBase?.selection)?.worker.id === request.head;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { assertSupervisedWriter } from '../overlord/supervision/writer';
 import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
+import { hasWikiContinuation } from '../delivery/recovery/wiki-base/verify';
 import { readObservation, type ReadAttempt } from './read-observation';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
@@ -258,6 +259,14 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
                 if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
                     throw new Error('The original board recovery cannot authorize this later stop');
+                if (request.wikiBase) {
+                    if (!original || request.boardPreflightId || request.supervisedWriter || request.repairResume)
+                        throw Error('The original operator wiki recovery is required');
+                    await resumeStaleBaseUpdate(delivery,request,original);
+                    break;
+                }
+                if (delivery.jobs.some(job => job.key === request.key && job.status !== 'cancelled' && hasWikiContinuation(store,job)))
+                    throw Error('The approved wiki merge must pass its original result acceptance before reconciliation');
                 const recovered = !request.boardPreflightId && await recoverCompletedQuota(delivery, request);
                 if (request.boardPreflightId) await reconcileBoardPreflight(delivery, request, ownership,
                     () => coordinator.sessionBridge?.forProject(store, request.key, request.id));

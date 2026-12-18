@@ -63,3 +63,29 @@ test('only a single terminal result from the expected provider stream qualifies'
     const mixed=new ClaudeStream();mixed.consume({type:'system',session_id:'other'});mixed.consume(result);expect(mixed.quotaTerminal('expected')).toBeNull();
     const malformed=new ClaudeStream();malformed.rejectQuotaStream();malformed.consume(result);expect(malformed.quotaTerminal('expected')).toBeNull();
 });
+
+test('a wiki continuation waits out the quota hold even with a configured base update fallback', async () => {
+    const f = fakeGitHub(), job = f.candidate({stage:'update-base',status:'queued',pr:42});
+    const original = policy.projectPolicy;
+    vi.spyOn(policy,'projectPolicy').mockImplementation((p,i) => ({...original(p,i),handsOff:true}));
+    LOCAL_BINDINGS.delivery={quotaRoutes:[{stage:'update-base',role:'developer',provider:'codex',model:'gpt-6-astra',effort:'high'}]};
+    const db = new DatabaseSync(':memory:');
+    try {
+        const observations = new QuotaObservations(db), now = new Date('2026-11-30T10:00:00Z');
+        const hold = {worker:crypto.randomUUID(),account:'a'.repeat(64),project:'origin',replaySafe:true,at:now.toISOString(),
+            until:'2026-11-30T11:00:00.000Z',window:'seven_day' as const,basis:'provider' as const};
+        observations.record(hold);
+        const routing = new QuotaRouting(observations,async()=>({key:hold.account,projects:'/fixture'}));
+        await routing.account(async()=>'','',now);
+        const local='c'.repeat(40);
+        job.baseRefreshResume={localHead:local,publishedHead:job.head,requestId:crypto.randomUUID()};
+        expect(quotaRoute(f.store,job.id,hold)).toMatchObject({stage:'update-base'});
+        expect(routing.wait(f.store,job,now)).toBeUndefined();
+        job.baseRefreshResume.wikiBase={tree:'e'.repeat(40),originalChecks:'f'.repeat(64),binding:'1'.repeat(64),
+            selection:{job:job.id,worker:crypto.randomUUID(),local,published:job.head,target:'d'.repeat(40),
+                episode:crypto.randomUUID(),graphBlob:'2'.repeat(40)}};
+        expect(quotaRoute(f.store,job.id,hold)).toBeUndefined();
+        expect(routing.wait(f.store,job,now)).toMatchObject({state:'waiting',writerQuotaWait:true});
+        expect(routing.wait(f.store,job,new Date(hold.until))).toBeUndefined();
+    } finally { db.close(); }
+});
