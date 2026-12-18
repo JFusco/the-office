@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { linkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { withAssignment } from '../../../../../server/workers/assignment-context';
-import { createWikiChecks, verifyWriterChecks } from '../../../../../server/delivery/recovery/wiki-base/checks';
+import { createWikiChecks, originalWikiChecks, verifyWriterChecks } from '../../../../../server/delivery/recovery/wiki-base/checks';
 import { conflictRefreshInstruction } from '../../../../../server/delivery/harness/stage-instructions';
 import { cleanupFakes } from '../../support/fake-github';
 import { fixture, NEW } from './fixture';
@@ -29,4 +29,16 @@ test('only the assigned writer can create the new directory once and supply fres
         linkSync(checks,log.path);
         expect(verify).toThrow('fresh nonempty');
     });
+});
+
+test.each(['worktree','branch','PR'])('the preserved result remains bound to its original %s',async fault=>{
+    const {f,job,admit,run,result}=fixture();
+    await admit();
+    await run(f.store.state.coordination!.requests![0]);
+    const verify=()=>originalWikiChecks(f.store,job,result.commit);
+    expect(verify()).toBe(job.baseRefreshResume!.wikiBase!.originalChecks);
+    if(fault==='worktree') job.worktree+='-another';
+    if(fault==='branch') job.branch+='-another';
+    if(fault==='PR') job.pr++;
+    expect(verify).toThrow('original checked wiki step changed');
 });

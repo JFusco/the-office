@@ -16,7 +16,7 @@ import { unsettledFor } from '../attempts/draft-retry';
 import { assertQuotaEffectsSettled } from '../attempts/quota/recover-completed';
 import { salvageWorktree } from '../attempts/salvage-worktree';
 import type { Store } from '../../store/store';
-import { assessDeliveryEligibility } from '../harness/delivery-authority';
+import { assessDeliveryEligibility, requireDeliveryAuthority } from '../harness/delivery-authority';
 import { retiredStageClaim } from '../harness/retired-stage-claim';
 import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { MAX_BASE_UPDATES } from '../repairs/refresh-conflicted';
@@ -94,6 +94,7 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
             !store.state.coordination?.requests?.includes(request) || !isDeepStrictEqual(snapshot, job) ||
             !assessDeliveryEligibility(store, job, { request }).eligible)
             throw new Error('The original base update changed or no longer owns its recovery request');
+        if (wiki) assertWikiOwners(delivery, job, request.id);
         const current = delivery.sessionBridge?.forProject(store, job.key, request.id);
         if (!current?.fresh || !current.complete || current.project !== store.project.id || current.key !== job.key || current.ownership.status !== 'clear')
             throw new Error('Fresh, clear original ticket ownership is required to resume the base update');
@@ -175,18 +176,28 @@ export async function verifyLocalBase(delivery: GitHubDelivery, job: TicketJob, 
 
 
 export async function verifyResumedBaseUpdate(delivery: GitHubDelivery, job: TicketJob) {
-    const resume = job.baseRefreshResume;
+    const resume = structuredClone(job.baseRefreshResume);
     if (!resume) return;
+    await verifyResume(delivery, job, resume, 'returned');
+    if (!resume.wikiBase) return;
+    // The normal lane move can advance the return revision. Check the same decision again after preparation.
+    return async () => {
+        await verifyResume(delivery, job, resume, 'result');
+        requireDeliveryAuthority(delivery.store, job);
+    };
+}
+
+async function verifyResume(delivery: GitHubDelivery, job: TicketJob, resume: NonNullable<TicketJob['baseRefreshResume']>,
+    phase: 'returned' | 'result') {
     const requests = delivery.store.state.coordination?.requests?.filter(r => r.id === resume.requestId) ?? [];
     const [admission] = requests;
     if (!isDeepStrictEqual(resume.wikiBase,admission?.wikiBase)) throw Error('The resumed wiki decision changed');
-    if (resume.wikiBase) await verifyWikiRefs(delivery,job,resume.wikiBase.selection,'returned',job.id);
+    if (resume.wikiBase) await verifyWikiRefs(delivery,job,resume.wikiBase.selection,phase,job.id);
     if (resume.publishedHead !== job.head || requests.length !== 1 ||
         admission.action !== 'reconcile-base-update' || admission.status !== 'completed' || admission.key !== job.key ||
         !job.steps.some(s => s.stage === 'update-base' && s.result.commit === resume.localHead))
         throw new Error('The resumed base update lost its original local result, published head or recovery request');
     await delivery.sessionBridge?.refresh();
-    if (resume.wikiBase) assertWikiOwners(delivery,job,job.id);
     const owner = delivery.sessionBridge?.forProject(delivery.store, job.key, job.id);
     if (!owner?.fresh || !owner.complete || owner.project !== delivery.store.project.id ||
         owner.key !== job.key || owner.ownership.status !== 'clear')
@@ -197,6 +208,11 @@ export async function verifyResumedBaseUpdate(delivery: GitHubDelivery, job: Tic
     });
     if (preserved.trim() !== resume.localHead) throw new Error('The preserved local merge changed');
     if (resume.wikiBase) {
+        assertWikiOwners(delivery,job,job.id);
+        if (!isDeepStrictEqual(job.baseRefreshResume,resume) || !isDeepStrictEqual(admission.wikiBase,resume.wikiBase) ||
+            !delivery.store.state.coordination?.requests?.includes(admission) || admission.status !== 'completed' ||
+            admission.head !== resume.wikiBase.selection.worker || job.head !== resume.publishedHead)
+            throw Error('The resumed wiki decision changed');
         if (originalWikiChecks(delivery.store,job,resume.localHead) !== resume.wikiBase.originalChecks)
             throw Error('The original wiki checks changed before dispatch');
         settledWikiEffects(delivery.store,job,[admission.id,currentAssignment()?.claim.id || '']);

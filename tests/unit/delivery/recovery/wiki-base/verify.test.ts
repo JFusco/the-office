@@ -203,3 +203,37 @@ test.each(['claim','pause','human input','original file','empty original','origi
         fault==='pause' ? /paused/i : fault==='human input' ? 'Human delivery inputs changed' : /original wiki checks/);
     expect(job).toMatchObject({head:HEAD,status:'blocked',stage:'update-base',baseRefreshResume:saved});
 });
+
+test.each([
+    ['branch','Candidate changed before wiki adoption'],
+    ['dirty','Candidate changed before wiki adoption'],
+    ['writer file','new wiki writer checks changed'],
+    ['original file','original wiki checks changed'],
+    ['effect','subject writes must be settled'],
+    ['decision','original wiki decision changed'],
+])('refuses %s drift at the last checkout observation',async (fault,reason)=>{
+    const {f,job,accept,checks,fresh,uncertainPush}=await resumed();
+    f.state.local.head=NEW;
+    const refresh=f.delivery.sessionBridge!.refresh,execute=f.delivery.execute;
+    let refreshed=false,observed=false;
+    f.delivery.sessionBridge!.refresh=async()=>{
+        refreshed=true;
+        if(fault==='branch') f.state.local.branch='codex/other';
+        if(fault==='dirty') f.state.local.dirty=true;
+        if(fault==='writer file') writeFileSync(fresh.evidence[0].path,'Different nonempty output');
+        return refresh();
+    };
+    f.delivery.execute=async(program,args,options)=>{
+        if(refreshed && program==='git' && args.includes('--porcelain=v2')){
+            observed=true;
+            if(fault==='original file') writeFileSync(checks,'changed');
+            if(fault==='effect') uncertainPush();
+            if(fault==='decision') f.store.state.coordination!.requests![0].status='blocked';
+        }
+        return execute(program,args,options);
+    };
+    await expect(accept()).rejects.toThrow(reason);
+    expect(observed).toBe(true);
+    expect(job).toMatchObject({head:HEAD,status:'blocked',stage:'update-base'});
+    expect(job.baseRefreshResume?.wikiBase).toBeDefined();
+});

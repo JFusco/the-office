@@ -56,8 +56,16 @@ export async function revalidateWriterAdoption(owner: Owner & { jobs: TicketJob[
             throw new Error('Human delivery inputs changed during release-marker classification; nothing was adopted');
     };
     current();
-    const head = (await owner.execute('git', ['rev-parse', 'HEAD'], { cwd: result.worktree, timeout: 10000, readOnly: true })).trim();
-    if (head !== result.commit) throw new Error('The candidate checkout moved during release-marker classification; nothing was adopted');
+    const options = { cwd: result.worktree, timeout: 10000, readOnly: true };
+    if (job.baseRefreshResume?.wikiBase) {
+        const status = await owner.execute('git', ['status', '--porcelain=v2', '--branch', '--untracked-files=all', '--ignore-submodules=none'], options);
+        const lines = status.trimEnd().split('\n');
+        if (!lines.includes('# branch.oid ' + result.commit) || !lines.includes('# branch.head ' + result.branch) ||
+            lines.some(line => !line.startsWith('# '))) throw Error('Candidate changed before wiki adoption');
+    } else {
+        const head = (await owner.execute('git', ['rev-parse', 'HEAD'], options)).trim();
+        if (head !== result.commit) throw new Error('The candidate checkout moved during release-marker classification; nothing was adopted');
+    }
     current();
 }
 

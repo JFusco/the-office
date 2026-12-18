@@ -1,4 +1,4 @@
-import { hasWikiContinuation, verifyWikiResult } from '../recovery/wiki-base/verify';
+import { captureWikiAdoption, hasWikiContinuation, verifyWikiResult } from '../recovery/wiki-base/verify';
 import { readAttestedLeadResult } from '../publication/attested-lead-result';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { repeatRefusal, refusalOrigin, retainBlockedRefusal } from './blocked-implement-refusal';
@@ -76,6 +76,7 @@ const openFindingsStop = (blocking: StageResult['findings']) => new Error(`${OPE
 /** Validates and applies one stage result: identity fences, proofs, parking, repairs, gates and the next stage. */
 export async function acceptStageResult(this: GitHubDelivery, context: StageContext): Promise<void | 'observed' | 'retained'> {
     const { job, result, project, root, issue, role, continuation, reviewStart, inputSha256, beforeWorkers, candidateAtStart, technicalPhase } = context;
+    const assertWikiAdoption = captureWikiAdoption(this,job,result);
     if (await repeatRefusal(this, this.jobs.find(current => current.id === job.id) || job, context.refusalOrigin, result)) return 'observed';
     const originalStage = job.stage;
     const subject = { kind: 'job', id: job.id } as const;
@@ -451,8 +452,11 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             });
             return;
         }
-        if (job.baseRefreshResume && await verifyWikiResult(this, job, result, currentTarget || ''))
+        if (assertWikiAdoption || hasWikiContinuation(this.store,job)) {
+            if (!assertWikiAdoption || !await verifyWikiResult(this, job, result, currentTarget || '')) throw Error('The original wiki decision changed');
             await revalidateWriterAdoption(this, context);
+            assertWikiAdoption();
+        }
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
         if (job.stage === 'update-base' && job.repairReason === 'conflicts')
             acceptConflictRepair(job, result, handsOff(this.store), result.commit);

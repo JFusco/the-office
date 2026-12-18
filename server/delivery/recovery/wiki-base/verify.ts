@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { HarnessRequest, StageResult, TicketJob } from '../../../../src/shared';
 import { originalWikiChecks, verifyWriterChecks } from './checks';
+import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { subjectEffects } from '../../harness/subject-effects';
@@ -66,8 +67,7 @@ export function assertWikiOwners({store,sessionBridge}: GitHubDelivery, job: Tic
     }
 }
 
-/** Protect the selected tree and both parents even if the writer returns a different valid-looking merge. */
-export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob, result: StageResult, currentTarget: string) {
+function wikiDecision(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
     const resume = job.baseRefreshResume;
     if (!resume) return;
     const admitted = delivery.store.state.coordination?.requests?.find(r => r.id === resume.requestId);
@@ -77,6 +77,36 @@ export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob,
         admitted.head !== wiki.selection.worker || admitted.key !== job.key || wiki.selection.job !== job.id ||
         wiki.selection.local !== resume.localHead || wiki.selection.published !== job.head || !/^[a-f0-9]{40}$/.test(result.commit))
         throw Error('The original wiki decision changed');
+    return {wiki, id:admitted.id};
+}
+
+function assertWikiEvidence(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
+    const decision = wikiDecision(delivery,job,result);
+    if (!decision) throw Error('The original wiki decision changed');
+    const {wiki,id} = decision;
+    assertWikiOwners(delivery,job,job.id);
+    settledWikiEffects(delivery.store,job,[id,currentAssignment()?.claim.id || '']);
+    if (originalWikiChecks(delivery.store,job,wiki.selection.local,result) !== wiki.originalChecks)
+        throw Error('The original wiki checks changed during the update');
+    return verifyWriterChecks(delivery.store,job,result);
+}
+
+/** Bind the returned files before the first await. Check live authority and evidence after the final checkout read. */
+export function captureWikiAdoption(delivery: GitHubDelivery, job: TicketJob, result: StageResult) {
+    if (result.outcome !== 'passed' || !hasWikiContinuation(delivery.store,job)) return;
+    const decision = digest(job.baseRefreshResume);
+    const checks = verifyWriterChecks(delivery.store,job,result);
+    return () => {
+        if (digest(job.baseRefreshResume ?? null) !== decision) throw Error('The original wiki decision changed');
+        if (assertWikiEvidence(delivery,job,result) !== checks) throw Error('The new wiki writer checks changed during adoption');
+    };
+}
+
+/** Protect the selected tree and both parents even if the writer returns a different valid-looking merge. */
+export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob, result: StageResult, currentTarget: string) {
+    const decision = wikiDecision(delivery,job,result);
+    if (!decision) return;
+    const {wiki} = decision;
     const {local,target} = wiki.selection;
     const actual = await delivery.execute('git',['show','-s','--format=%T %P',result.commit],
         {cwd:job.worktree,readOnly:true,env:{GIT_NO_REPLACE_OBJECTS:'1'}});
@@ -85,9 +115,6 @@ export async function verifyWikiResult(delivery: GitHubDelivery, job: TicketJob,
     await delivery.engine.maintenance.verifyCandidate({ issue: Number(job.key.slice(3)), worktree: job.worktree,
         branch: job.branch, head: result.commit, summary: 'Read back the approved wiki merge' });
     await verifyWikiRefs(delivery,job,wiki.selection,'result',job.id);
-    settledWikiEffects(delivery.store,job,[admitted.id,currentAssignment()?.claim.id || '']);
-    if (originalWikiChecks(delivery.store,job,local,result) !== wiki.originalChecks)
-        throw Error('The original wiki checks changed during the update');
-    verifyWriterChecks(delivery.store,job,result);
+    assertWikiEvidence(delivery,job,result);
     return true;
 }

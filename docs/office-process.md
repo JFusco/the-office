@@ -3688,8 +3688,10 @@ The claimed reconciliation rechecks owners, original work, writes, the Block car
 refs. The scheduler returns the card before the next writer can start. The new merge must
 match the checked tree, both selected parents and the current target, with fresh checks on
 that new head. The writer saves nonempty check logs in a new directory reserved for its
-delivery claim. The Office verifies the original step and its check files before dispatch
-and again before accepting the new result. A passed writer’s open PR metadata finding stays in history for harness
+delivery claim. During a quota hold this continuation waits for its assigned writer because
+the fallback writer requires a different evidence directory. The Office verifies the original
+step and its check files before dispatch and again before accepting the new result. It also
+checks the branch, clean checkout and new check logs again after refreshing ownership. A passed writer’s open PR metadata finding stays in history for harness
 publication and independent readiness review. Neither that finding nor the earlier review
 approves the new head. Other blocking findings still prevent recovery.
 

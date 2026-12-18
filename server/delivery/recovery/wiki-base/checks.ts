@@ -10,7 +10,8 @@ const ticketRoot = (store: Store, job: TicketJob) => resolve(store.dataRoot,'tic
 /** The original checked step stays immediately before the resumed result, which acceptance appends before validation. */
 export function originalWikiChecks(store: Store, job: TicketJob, local: string, appended?: StageResult) {
     const step = job.steps.at(appended && job.steps.at(-1)?.result === appended ? -2 : -1);
-    if (!step || step.stage !== 'update-base' || step.result.outcome !== 'passed' || step.result.commit !== local)
+    if (!step || step.stage !== 'update-base' || step.result.outcome !== 'passed' || step.result.commit !== local ||
+        step.result.worktree !== job.worktree || step.result.branch !== job.branch || step.result.prId !== job.pr)
         throw Error('The original checked wiki step changed');
     const root = ticketRoot(store,job);
     ownedPath(store,root);
@@ -41,9 +42,12 @@ export function verifyWriterChecks(store: Store, job: TicketJob, result: StageRe
     ownedPath(store,dir);
     const created = lstatSync(dir).birthtimeMs;
     const files = result.evidence.filter(e => e.kind === 'checks' && e.commit === result.commit && e.path);
-    if (result.outcome !== 'passed' || !files.length || files.some(e => {
-        if (!e.path.startsWith(dir+sep) || !(Date.parse(e.observedAt) >= start)) return true;
+    const invalid = () => Error('The new head requires fresh nonempty developer checks from this writer claim');
+    if (result.outcome !== 'passed' || !files.length) throw invalid();
+    return digest(files.map(e => {
+        if (!e.path.startsWith(dir+sep) || !(Date.parse(e.observedAt) >= start)) throw invalid();
         const file = rootArtifact(dir,e.path), stat = lstatSync(file.path);
-        return file.sha256 === sha('') || stat.nlink !== 1 || stat.birthtimeMs < created;
-    })) throw Error('The new head requires fresh nonempty developer checks from this writer claim');
+        if (file.sha256 === sha('') || stat.nlink !== 1 || stat.birthtimeMs < created) throw invalid();
+        return [e,file];
+    }));
 }
