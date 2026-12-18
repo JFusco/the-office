@@ -1,3 +1,5 @@
+import { validTicket } from '../../office/ticket-key';
+import { interruption, missingCoverage, sameResearch } from './continuity';
 import { join } from 'node:path';
 import { workKey } from '../../../src/contracts/work';
 import type { DailyCheckpoint, MaintenanceRun } from '../../../src/shared';
@@ -49,19 +51,22 @@ export function candidates(store: Store, read: () => Lead[], enabled = () => tru
         const pendingEvidence = last?.pendingAdviceEvidence ?? last?.evidence;
         if (last?.state === 'waiting' && last.pendingAdvice && last.evidence === lead.evidence && pendingEvidence === lead.evidence && enabled()) {
             const delivered = store.transaction(() => {
-                if (!deliverBrief(store, last)) return false;
+                const live = read().find(item => item.id === last.id);
+                if (live?.owner !== 'clear' || live.evidence !== pendingEvidence || !deliverBrief(store, last)) return false;
                 record(store, last);
                 return true;
             });
             if (delivered) return [];
         }
-        const reassess = last?.state === 'waiting' && last.pendingAdvice && pendingEvidence !== lead.evidence;
-        return reassess || due(last, lead, store.clock.now()) ? [{ store, read, lead, last }] : [];
+        const reassess = last?.state === 'waiting' && last.pendingAdvice && pendingEvidence !== lead.evidence &&
+            !(lead.owner !== 'clear' && sameResearch(last, lead) && pendingEvidence === last.evidence);
+        return reassess || due(last, lead, store.clock.now())
+            ? [{ store, read, lead, last, continuing: last && sameResearch(last, lead) }] : [];
     });
 }
 
-type Candidate = ReturnType<typeof candidates>[number];
-export function reserve({ store, lead, last }: Candidate, release: string) {
+type Candidate = { store: Store; read: () => Lead[]; lead: Lead; last?: Entry; continuing?: boolean };
+export function reserve({ store, lead, last, continuing }: Candidate, release: string) {
     return store.transaction(() => {
         const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: investigationStage },
             investigationOwner, investigationStage, 'operations');
@@ -70,7 +75,9 @@ export function reserve({ store, lead, last }: Candidate, release: string) {
         const same = last?.episode === lead.episode;
         const sameThread = last?.id === lead.id;
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
-            at: now, nextAt: null, attempts: last?.evidence === lead.evidence ? last.attempts + 1 : 1,
+            at: now, nextAt: null, attempts: last && (continuing ?? last.evidence === lead.evidence) ? last.attempts + 1 : 1,
+            previouslyOwned: continuing && lead.owner === 'unknown' &&
+                (last?.owner === 'owned' || last?.coverage === 'positive' || last?.previouslyOwned),
             turn: same && last.release === release && last.turn ?
                 { ...last.turn, evidence: last.turn.evidence ?? last.evidence } : undefined,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
@@ -87,9 +94,22 @@ export function reserve({ store, lead, last }: Candidate, release: string) {
 export async function runInvestigation(candidate: Candidate, entry: Entry, enabled: () => boolean,
     run: (current: () => boolean, checkpoint: () => void) => ReturnType<typeof investigate>) {
     const { read, store } = candidate;
-    const current = () => enabled() && !store.state.paused && !store.state.draining &&
-        store.activeClaims().some(c => c.id === entry.claim && c.status === 'running' && isInvestigationClaim(c, store.project.id)) &&
-        read().some(l => l.id === entry.id && l.evidence === entry.evidence);
+    let reason: string | undefined, exact = false;
+    const current = () => {
+        if (reason) return false;
+        if (!enabled()) reason = 'Investigation gate closed.';
+        else if (store.state.paused || store.state.draining) reason = 'Project paused or draining.';
+        else if (!store.activeClaims().some(c => c.id === entry.claim && c.status === 'running' && isInvestigationClaim(c, store.project.id)))
+            reason = 'Investigation claim lost.';
+        else {
+            const live = read().find(l => l.id === entry.id);
+            if (!live) reason = 'Lead missing.';
+            else if (!sameResearch(entry, live)) reason = entry.continuity && live.continuity === entry.continuity
+                ? 'Ownership changed.' : 'Case evidence changed.';
+            else exact = live.owner === 'clear' && live.evidence === entry.evidence;
+        }
+        return !reason;
+    };
     let finished = false;
     const completed = new Set<string>();
     try {
@@ -99,13 +119,13 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
             for (const tool of Object.values(entry.turn?.tools ?? {}))
                 if (tool.status === 'completed' && tool.result) completed.add(tool.result);
         });
-        if (!current()) return;
-        store.transaction(() => {
+        finished = store.transaction(() => {
+            if (!current()) return false;
             const now = store.clock.now();
             if (result) {
                 entry.pendingAdvice = result.briefTeam ? entry.finding + '\n' + entry.next : undefined;
                 entry.pendingAdviceEvidence = entry.pendingAdvice ? entry.evidence : undefined;
-                deliverBrief(store, entry);
+                if (exact) deliverBrief(store, entry);
             }
             entry.state = result ? 'waiting' : 'continue';
             const delay = result ? result.revisitMinutes : 1;
@@ -114,15 +134,13 @@ export async function runInvestigation(candidate: Candidate, entry: Entry, enabl
             entry.at = now.toISOString();
             record(store, entry);
             store.finishClaim(entry.claim, 'completed');
+            return true;
         });
-        finished = true;
     } finally {
         if (!finished) store.transaction(() => {
             const now = store.clock.now();
             record(store, { ...entry, state: 'interrupted', at: now.toISOString(),
-                next: completed.size
-                    ? `Saved ${completed.size} completed tool result${completed.size === 1 ? '' : 's'} this wake. Inspect saved evidence and reconcile missing results before continuing.`
-                    : 'Recheck evidence, policy and worker availability before continuing from the saved turn.',
+                next: interruption(reason, completed.size),
                 nextAt: new Date(now.getTime() + Math.min(1440, 5 * 2 ** Math.min(9, entry.attempts)) * 60000).toISOString() });
             store.finishClaim(entry.claim, 'interrupted');
         });
@@ -152,10 +170,12 @@ function maintenanceOwner(store: Store, sessions: ProjectRead['sessions'], run: 
         workers.some(worker => worker.status === 'running' || worker.status === 'stopping')) return 'owned';
 
     const inventory = sessions.forProject(store);
-    if (!inventory.fresh || !inventory.complete || inventory.project !== store.project.id) return 'unknown';
+    if (inventory.project !== store.project.id) return 'unknown';
     const workerSessions = new Set(workers.map(worker => worker.sessionId).filter(Boolean));
     const matches = inventory.sessions.filter(session => workerSessions.has(session.id) || !!session.requestId && ids.has(session.requestId));
-    if (matches.some(session => session.status === 'active' || session.status === 'waiting')) return 'owned';
+    const active = matches.some(session => session.status === 'active' || session.status === 'waiting');
+    if (!inventory.fresh || !inventory.complete) return missingCoverage(inventory.fresh, active);
+    if (active) return 'owned';
     return matches.some(session => session.status === 'loaded') ? 'unknown' : 'clear';
 }
 
@@ -169,8 +189,14 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
         }
         return rows;
     });
-    return leads(store, progress, offices.incidents.current(),
-        (key, run, checkpoint, hold) => run ? maintenanceOwner(store, offices.sessions, run, checkpoint, hold) : owner(key))
+    return leads(store, progress, offices.incidents.current(), (key, run, checkpoint, hold) => {
+        if (run) return maintenanceOwner(store, offices.sessions, run, checkpoint, hold);
+        const status = owner(key);
+        if (status !== 'unknown' || !key || !validTicket(store.project, key)) return status;
+        const seen = offices.sessions?.forProject(store, key);
+        if (!seen || seen.project !== store.project.id || seen.key !== key || seen.fresh && seen.complete) return status;
+        return missingCoverage(seen.fresh, seen.ownership.status === 'owned');
+    })
         .map(lead => ({ ...lead, deliveryLane: lead.rows.some(row => delivery.has(workKey(row.work))) }));
 }
 
@@ -178,7 +204,7 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
  * Timed follow-ups with no new facts share the ordinary queue with other lanes. */
 export function nextInvestigation(queue: Candidate[]) {
     const currentDelivery = ({ lead, last }: Candidate) => lead.deliveryLane &&
-        (last?.state !== 'waiting' || last.evidence !== lead.evidence);
+        (last?.state !== 'waiting' || !sameResearch(last, lead));
     return [...queue].sort((a, b) => Number(!!currentDelivery(b)) - Number(!!currentDelivery(a)) ||
         (a.last?.at || '').localeCompare(b.last?.at || '') ||
         b.lead.rows.length - a.lead.rows.length)[0];

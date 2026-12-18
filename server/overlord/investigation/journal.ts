@@ -1,3 +1,4 @@
+import { sameResearch } from './continuity';
 import type { Store } from '../../store/store';
 import type { Tool } from './read-plan';
 import type { Lead } from './sources';
@@ -12,6 +13,7 @@ export type Entry = Lead & {
     finding: string; next: string; turns: number; attempts: number; folder: string; session?: string;
     handoffId?: string; pendingAdvice?: string; pendingAdviceEvidence?: string;
     referredAdvice?: string[];
+    previouslyOwned?: boolean;
     intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'reassess' | 'wait'; receipt: string; revision: string };
     /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
     turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<Tool,
@@ -25,7 +27,7 @@ export function record(store: Store, entry: Entry) {
     store.db.prepare('INSERT INTO investigation_log(thread,body) VALUES (?,?)').run(entry.id, JSON.stringify(entry));
 }
 export function due(previous: Entry | undefined, lead: Lead, now: Date) {
-    if (!previous || previous.evidence !== lead.evidence || ['verified','progressing','unconfirmed'].includes(previous.state)) return true;
+    if (!previous || !sameResearch(previous, lead) || ['verified','progressing','unconfirmed'].includes(previous.state)) return true;
     return !!previous.nextAt && Date.parse(previous.nextAt) <= now.getTime();
 }
 
