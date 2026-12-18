@@ -1,3 +1,4 @@
+import { publisherReviewStart } from '../readiness/publisher-target';
 import { verifyResumedBaseUpdate } from '../recovery/stale-base-update';
 import { deliveryHints } from '../../knowledge/delivery-hints';
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
@@ -87,7 +88,6 @@ import { approveMerge } from '../readiness/approve-merge';
 import { observe } from './observe-prs';
 import { jobMayRun, runtimeOnly } from '../../triage/work-authority';
 import { queueConflictRepair, queueCIRepair, recoverMergeCI, queueSourceRepair } from '../repairs/queue-repairs';
-import { trackAdoptedReview } from '../readiness/track-adopted-review';
 import { continuationGuard } from '../recovery/implementation/continuation-guard';
 import { preparationChecksPending } from '../readiness/preparation-checks';
 import type { BasePreflightBoardRetry } from '../attempts/base-preflight-board';
@@ -321,15 +321,12 @@ export class GitHubDelivery {
                 await new ProjectProgress(this.store, this.execute).reviewStarted(job);
             }
             const continuation = job.implementationContinuation && (!job.pr || technicalPhase) && ['review', 'scope-repair', 'validate'].includes(job.stage) ? await this.continuationGuard(job) : undefined;
-            const reviewStart = job.stage === 'lead-pr' ? await this.verifyPR(job) : undefined;
-            if (reviewStart && currentAttestedRecheck(job) && (reviewStart.mergeable === false || reviewStart.head.sha !== job.head))
-                throw new Error('The exact operator-selected head changed or now conflicts with its target');
-            if (reviewStart) trackAdoptedReview(this.store, this.jobs, job, reviewStart);
+            const reviewStart = job.stage === 'lead-pr' ? await publisherReviewStart(this, job) : undefined;
             let policyInstruction = '';
             if (reviewStart) {
                 const policy = await this.readinessPolicy(reviewStart.head.sha), path = resolve(root, `github-policy-${crypto.randomUUID()}.json`);
                 writeFileSync(path, JSON.stringify(policy, null, 2));
-                policyInstruction = `VERIFIED NATIVE GITHUB POLICY: ${JSON.stringify(policy)}. Saved at ${path}. These successful reads use the Office's existing gh authentication and include every repository/inherited ruleset page. When protectionDetailRequired=false, GitHub reports an unprotected target with no rulesets: the administrative /branches/{branch}/protection endpoint is unnecessary and MUST NOT be called. Preserve earlier connector denials as diagnostics for that unused operation; do not repeat the denied call or request broader permissions. This packet resolves only policy discovery, not source acceptance, required checks, review threads, holds or merge readiness. If protectionDetailRequired=true, inspect all applicable rules using permitted native reads; missing required policy evidence remains blocking. Prefer the configured native gh reader for GitHub readiness rather than mixing connector credentials. Reuse the saved source review and checks for the unchanged head; reassess only the remaining live readiness gates.`;
+                policyInstruction = (reviewStart.publisherTarget ? `Review against live target ${reviewStart.publisherTarget.tip} and GitHub test merge ${reviewStart.publisherTarget.merge}. The recorded PR base ${reviewStart.base.sha} is historical. ` : '') + `VERIFIED NATIVE GITHUB POLICY: ${JSON.stringify(policy)}. Saved at ${path}. These successful reads use the Office's existing gh authentication and include every repository/inherited ruleset page. When protectionDetailRequired=false, GitHub reports an unprotected target with no rulesets: the administrative /branches/{branch}/protection endpoint is unnecessary and MUST NOT be called. Preserve earlier connector denials as diagnostics for that unused operation; do not repeat the denied call or request broader permissions. This packet resolves only policy discovery, not source acceptance, required checks, review threads, holds or merge readiness. If protectionDetailRequired=true, inspect all applicable rules using permitted native reads; missing required policy evidence remains blocking. Prefer the configured native gh reader for GitHub readiness rather than mixing connector credentials. Reuse the saved source review and checks for the unchanged head; reassess only the remaining live readiness gates.`;
             }
             const role: Role = stageRole(job.stage);
             if (job.stage === 'prepare-pr') {
