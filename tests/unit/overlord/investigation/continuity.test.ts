@@ -4,8 +4,8 @@ import { investigate } from '../../../../server/overlord/investigation/session';
 import { expect, test, vi } from 'vitest';
 import { planningOwner } from '../../../../server/incidents/action-planning';
 import { SessionBridge } from '../../../../server/workers/session-bridge';
-import { candidates, projectLeads, reserve, runInvestigation } from '../../../../server/overlord/investigation/wake';
-import { latest, observe } from '../../../../server/overlord/investigation/journal';
+import { candidates, nextInvestigation, projectLeads, reserve, runInvestigation } from '../../../../server/overlord/investigation/wake';
+import { latest, observe, record } from '../../../../server/overlord/investigation/journal';
 import { sameResearch } from '../../../../server/overlord/investigation/continuity';
 import { stopped } from '../recovery-fixture';
 
@@ -28,12 +28,13 @@ function setup(startUnknown = false) {
     fresh();
     if (startUnknown) expire();
     const owner = planningOwner(new Map([[store.project.id, store]]), sessions);
-    const offices = { projection: (_: unknown, lane: string) => lane === 'delivery' ? blocked : [],
+    const operations: typeof blocked = [];
+    const offices = { projection: (_: unknown, lane: string) => lane === 'delivery' ? blocked : lane === 'operations' ? operations : [],
         incidents: { current: () => [] }, sessions };
     const read = () => projectLeads(offices as never, { store } as never, key => owner(store.project.id, key));
     const candidate = candidates(store, read)[0], entry = reserve(candidate, commit)!;
     expect(entry.owner).toBe(startUnknown ? 'unknown' : 'clear');
-    return { dir, store, blocked, job, commit, sessions, expire, fresh, read, candidate, entry };
+    return { dir, store, blocked, operations, job, commit, sessions, expire, fresh, read, candidate, entry };
 }
 
 test.each(['expired', 'incomplete'])('%s inventory preserves research but defers the brief until fresh read-back', async loss => {
@@ -144,6 +145,26 @@ test('historical entries and holds require exact evidence', () => {
     expect(sameResearch(entry, { ...unknown, owner: 'held' })).toBe(false);
 });
 
+test('a historical unknown wait becomes due when a previously unseen owner is visible', async () => {
+    const { store, entry, candidate, read, sessions, job } = setup(true);
+    await runInvestigation(candidate, entry, () => true, async () => ({ ...answer, briefTeam: false }));
+    const legacy = latest(store)[0];
+    expect(legacy).toMatchObject({ state: 'waiting', nextAt: null });
+    delete legacy.continuity;
+    delete legacy.coverage;
+    record(store, legacy);
+    expect(read()[0].coverage).toBe('expired');
+    expect(sameResearch(legacy, read()[0])).toBe(true);
+    expect(candidates(store, read)).toHaveLength(0);
+
+    sessions.current.sessions.push({ id: 'other', project: store.project.id, cwd: store.project.repo,
+        ticket: job.key, status: 'active' } as never);
+    const live = read()[0];
+    expect(live).toMatchObject({ owner: 'unknown', coverage: 'positive', evidence: legacy.evidence });
+    expect(sameResearch(legacy, live)).toBe(false);
+    expect(candidates(store, read)).toHaveLength(1);
+});
+
 test('an inventory lapse between model turns preserves the tool receipt without repeating the command', async () => {
     const { dir, store, entry, candidate, commit, expire, fresh } = setup();
     const data = realpathSync(dir);
@@ -170,17 +191,35 @@ test('an inventory lapse between model turns preserves the tool receipt without 
     expect(store.state.messages.filter(m => m.body?.includes(answer.finding))).toHaveLength(1);
 });
 
-test('a turn started without ownership visibility cannot turn its own result into a clear referral', async () => {
-    const { store, entry, candidate, fresh, read } = setup(true);
+test.each([0, 5])('a turn started without ownership visibility cannot turn its own result into a clear referral (revisit %i)', async revisitMinutes => {
+    const { store, entry, candidate, fresh, read, blocked, operations } = setup(true);
     await runInvestigation(candidate, entry, () => true, async current => {
         fresh();
         expect(current()).toBe(true);
         entry.finding = answer.finding;
-        return answer;
+        return { ...answer, revisitMinutes };
     });
     expect(latest(store)[0]).toMatchObject({ state: 'waiting', pendingAdviceEvidence: entry.evidence });
     expect(candidates(store, read)).toHaveLength(1);
     expect(store.state.messages).toHaveLength(1);
+    operations.push({ ...blocked[0], stage: 'poll', work: { ...blocked[0].work, kind: 'reconciliation', id: 'new-operation' } });
+    const queue = candidates(store, read);
+    expect(queue).toHaveLength(2);
+    const delivery = queue.find(item => item.lead.id === entry.id)!;
+    const operation = queue.find(item => !item.lead.deliveryLane)!;
+    expect(operation.last).toBeUndefined();
+    expect(nextInvestigation([operation, delivery])).toBe(delivery);
+    expect(nextInvestigation([delivery, operation])).toBe(delivery);
+});
+
+test('a wait for changed evidence is due when ownership clears even without a pending brief', async () => {
+    const { store, entry, candidate, fresh, read } = setup(true);
+    await runInvestigation(candidate, entry, () => true, async () => ({ ...answer, briefTeam: false, revisitMinutes: 0 }));
+    expect(latest(store)[0]).toMatchObject({ state: 'waiting', nextAt: null });
+    expect(latest(store)[0].pendingAdvice).toBeUndefined();
+    expect(candidates(store, read)).toHaveLength(0);
+    fresh();
+    expect(candidates(store, read)).toHaveLength(1);
 });
 
 test('fresh ownership with changed guidance requires a new assessment of a deferred brief', async () => {
@@ -281,4 +320,47 @@ test('the same owner returning during a retry preserves the deadline even with p
     const third = reserve(due, commit)!;
     expect(third.attempts).toBe(3);
     await runInvestigation(due, third, () => true, async () => undefined);
+});
+
+test.each(['clear', 'owned'])('changed guidance during an incomplete inventory retains known ownership when it returns %s', async returning => {
+    const { store, candidate, entry, sessions, read, job, fresh, commit } = setup();
+    const owned = () => {
+        fresh();
+        sessions.current.sessions.push({ id: 'other', project: store.project.id, cwd: store.project.repo,
+            ticket: job.key, status: 'active' } as never);
+    };
+    owned();
+    await runInvestigation(candidate, entry, () => true, async () => answer);
+    const first = candidates(store, read)[0], previous = reserve(first, commit)!;
+    expect(previous.owner).toBe('owned');
+    await runInvestigation(first, previous, () => true, async () => undefined);
+
+    fresh();
+    sessions.current.complete = false;
+    const now = vi.spyOn(store.clock, 'now').mockReturnValue(new Date(latest(store)[0].at));
+    expect(candidates(store, read)).toHaveLength(0);
+    store.state.knowledge!.followups![0].nextAction = 'New guidance';
+    const retry = candidates(store, read)[0];
+    expect(retry.lead).toMatchObject({ id: previous.id, episode: previous.episode, key: previous.key,
+        owner: 'unknown', coverage: 'incomplete' });
+    expect(retry.continuing).toBe(false);
+    const next = reserve(retry, commit)!;
+    expect(next).toMatchObject({ attempts: 1, previouslyOwned: true });
+
+    await runInvestigation(retry, next, () => true, async current => {
+        if (returning === 'clear') fresh();
+        else owned();
+        expect(current()).toBe(returning === 'owned');
+        return { ...answer, briefTeam: false, revisitMinutes: 5 };
+    });
+    if (returning === 'clear') {
+        expect(latest(store)[0]).toMatchObject({ state: 'interrupted' });
+    } else {
+        const deadline = latest(store)[0].nextAt!;
+        expect(latest(store)[0]).toMatchObject({ state: 'waiting', attempts: 1,
+            nextAt: new Date(store.clock.now().getTime() + 300_000).toISOString() });
+        expect(candidates(store, read)).toHaveLength(0);
+        now.mockReturnValue(new Date(deadline));
+        expect(candidates(store, read)).toHaveLength(1);
+    }
 });

@@ -11,9 +11,10 @@ export function missingCoverage(fresh: boolean, positive: boolean): { owner: str
 /** Read-only comparison. Never use this to admit a referral or action. */
 export function sameResearch(last: Entry, live: Lead) {
     if (last.id !== live.id || last.episode !== live.episode) return false;
+    const owned = last.owner === 'owned' || last.coverage === 'positive' || last.previouslyOwned;
+    if (last.owner === 'unknown' && live.owner === 'unknown' && live.coverage === 'positive' && !owned) return false;
     if (!last.continuity || !live.continuity) return last.evidence === live.evidence;
     if (last.continuity !== live.continuity) return false;
-    const owned = last.owner === 'owned' || last.coverage === 'positive' || last.previouslyOwned;
     if (live.owner === 'unknown' && live.coverage === 'positive') return !!owned;
     if (live.owner === 'owned' && last.owner === 'unknown') return !!owned;
     if (last.evidence === live.evidence) return true;

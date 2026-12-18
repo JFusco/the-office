@@ -28,6 +28,7 @@ export function record(store: Store, entry: Entry) {
 }
 export function due(previous: Entry | undefined, lead: Lead, now: Date) {
     if (!previous || !sameResearch(previous, lead) || ['verified','progressing','unconfirmed'].includes(previous.state)) return true;
+    if (previous.state === 'waiting' && !previous.nextAt && lead.owner === 'clear' && previous.evidence !== lead.evidence) return true;
     return !!previous.nextAt && Date.parse(previous.nextAt) <= now.getTime();
 }
 

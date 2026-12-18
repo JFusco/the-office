@@ -76,8 +76,9 @@ export function reserve({ store, lead, last, continuing }: Candidate, release: s
         const sameThread = last?.id === lead.id;
         const entry: Entry = { ...lead, claim: claim.id, release, state: 'working', first: last?.first || now,
             at: now, nextAt: null, attempts: last && (continuing ?? last.evidence === lead.evidence) ? last.attempts + 1 : 1,
-            previouslyOwned: continuing && lead.owner === 'unknown' &&
-                (last?.owner === 'owned' || last?.coverage === 'positive' || last?.previouslyOwned),
+            previouslyOwned: continuing === undefined ? undefined :
+                same && sameThread && last.key === lead.key && lead.owner === 'unknown' && (continuing || !!lead.coverage) &&
+                (last.owner === 'owned' || last.coverage === 'positive' || last.previouslyOwned),
             turn: same && last.release === release && last.turn ?
                 { ...last.turn, evidence: last.turn.evidence ?? last.evidence } : undefined,
             folder: digest([lead.episode, release]), turns: same ? last.turns : 0, handoffId: same ? last.handoffId : undefined,
@@ -204,7 +205,9 @@ export function projectLeads(offices: ProjectRead, item: Parameters<Offices['pro
  * Timed follow-ups with no new facts share the ordinary queue with other lanes. */
 export function nextInvestigation(queue: Candidate[]) {
     const currentDelivery = ({ lead, last }: Candidate) => lead.deliveryLane &&
-        (last?.state !== 'waiting' || !sameResearch(last, lead));
+        (last?.state !== 'waiting' || !sameResearch(last, lead) || lead.owner === 'clear' &&
+            (!last.nextAt && last.evidence !== lead.evidence ||
+                !!last.pendingAdvice && (last.pendingAdviceEvidence ?? last.evidence) !== lead.evidence));
     return [...queue].sort((a, b) => Number(!!currentDelivery(b)) - Number(!!currentDelivery(a)) ||
         (a.last?.at || '').localeCompare(b.last?.at || '') ||
         b.lead.rows.length - a.lead.rows.length)[0];
