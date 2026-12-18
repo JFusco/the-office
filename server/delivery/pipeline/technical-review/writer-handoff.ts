@@ -33,14 +33,36 @@ export function claimOwnsReview(store: Store, job: TicketJob, claim: WorkClaim, 
 
 export class WriterHandoffDisplaced extends Error {}
 
-function sealInput(store: Store, root: string, dir: string, input: ReviewInput, index: number): ReviewInput {
+class RecoveryHandoffArtifactError extends Error {}
+
+/** A rolled-back recovery may have already sealed these exact bytes. */
+function sealBytes(store: Store, path: string, content: Buffer | string, recovery: boolean) {
+    if (!recovery) return storeReviewBytes(store.dataRoot, path, content);
+    try {
+        return storeReviewBytes(store.dataRoot, path, content);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            try {
+                const expected = Buffer.isBuffer(content) ? content : Buffer.from(content);
+                const bytes = readReviewBytes(store.dataRoot, path);
+                if (bytes.equals(expected)) return { path, bytes: bytes.length, sha256: byteDigest(bytes) };
+            } catch (cause) {
+                throw new RecoveryHandoffArtifactError('Cannot reuse retained review artifact: ' + path, { cause });
+            }
+        }
+        throw new RecoveryHandoffArtifactError('Cannot seal or reuse retained review artifact: ' + path, { cause: error });
+    }
+}
+
+function sealInput(store: Store, root: string, dir: string, input: ReviewInput, index: number, recovery: boolean): ReviewInput {
     if (input.gap || !input.producer || !pathWithin(root, input.locator))
         return { ...input, gap: input.gap ?? 'unowned' };
     try {
         const bytes = readReviewBytes(store.dataRoot, input.locator);
         if (input.expectedSha256 && input.expectedSha256 !== byteDigest(bytes)) return { ...input, gap: 'altered' };
-        return { ...input, artifact: storeReviewBytes(store.dataRoot, resolve(dir, `input-${index}`), bytes) };
+        return { ...input, artifact: sealBytes(store, resolve(dir, `input-${index}`), bytes, recovery) };
     } catch (error) {
+        if (error instanceof RecoveryHandoffArtifactError) throw error;
         return { ...input, gap: error instanceof RangeError ? 'oversized' :
             (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unowned' };
     }
@@ -56,7 +78,7 @@ export function writerEvidenceRoot(store: Store, job: TicketJob, worker: WorkTim
     return verifiedBound ? boundDir : resolve(root, `review-writer-${worker.id}`);
 }
 
-function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: StageResult, dir: string): ReviewInput[] {
+function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: StageResult, dir: string, recovery: boolean): ReviewInput[] {
     const root = resolve(store.dataRoot, 'ticket-work', job.id);
     const saved = JSON.parse(readReviewBytes(store.dataRoot, resolve(dir, 'result.json')).toString('utf8'));
     const leaf = writerEvidenceRoot(store, job, worker, dir);
@@ -66,7 +88,7 @@ function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: St
         return { id: `writer-evidence-${index + 1}`, locator: item.path, suppliedBy: worker.id, producer: owned ? worker.id : null,
             required: item.kind === 'checks' && item.commit === result.commit, expectedSha256: sealed?.file.sha256 ?? null, artifact: null, gap: null };
     });
-    const sealed = inputs.map((input, index) => sealInput(store, root, dir, input, index));
+    const sealed = inputs.map((input, index) => sealInput(store, root, dir, input, index, recovery));
     const declarations = (result.expectedReviewInputs ?? []).map((item, index): ReviewInput => {
         const input: ReviewInput = { id: `comparison-${index + 1}:${item.id}`, locator: item.locator, suppliedBy: worker.id,
             producer: item.producer, expectedSha256: item.expectedSha256, required: true, artifact: null,
@@ -74,12 +96,15 @@ function writerInputs(store: Store, job: TicketJob, worker: WorkTime, result: St
         if (item.coverage === 'partial' && item.path && pathWithin(leaf, item.path)) {
             try {
                 const partial = readReviewBytes(store.dataRoot, item.path);
-                return { ...input, artifact: storeReviewBytes(store.dataRoot, resolve(dir, `input-${inputs.length + index}`), partial) };
-            } catch { return input; }
+                return { ...input, artifact: sealBytes(store, resolve(dir, `input-${inputs.length + index}`), partial, recovery) };
+            } catch (error) {
+                if (error instanceof RecoveryHandoffArtifactError) throw error;
+                return input;
+            }
         }
         if (!item.path || !pathWithin(leaf, item.path) || !input.expectedSha256)
             return { ...input, gap: input.gap ?? 'unowned' };
-        const captured = sealInput(store, root, dir, { ...input, locator: item.path }, inputs.length + index);
+        const captured = sealInput(store, root, dir, { ...input, locator: item.path }, inputs.length + index, recovery);
         return { ...captured, locator: item.locator };
     });
     if (!sealed.some(input => input.required))
@@ -112,10 +137,17 @@ export async function prepareWriterHandoff(delivery: GitHubDelivery, job: Ticket
             throw new WriterHandoffDisplaced('Writer handoff authority or inputs changed before adoption');
     };
     assertCurrent();
+    return { binding: sealWriterHandoff(store, job, worker, result, step, candidate), assertCurrent };
+}
+
+/** The caller verifies the active writer or the original retired claim before sealing. */
+export function sealWriterHandoff(store: Store, job: TicketJob, worker: WorkTime, result: StageResult, step: number,
+    candidate: WriterHandoff['candidate'], recovery = false): WriterHandoff {
+    const resultSha256 = digest(result);
     const dir = resolve(store.dataRoot, 'sessions', worker.id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const savedResult = storeReviewBytes(store.dataRoot, resolve(dir, 'review-accepted-writer.json'), JSON.stringify(result));
-    const binding: WriterHandoff = { step, resultSha256, attempt: worker.id, claim: claim.id, candidate,
-        savedResult, inputs: writerInputs(store, job, worker, result, dir) };
-    return { binding, assertCurrent };
+    const savedResult = sealBytes(store, resolve(dir, 'review-accepted-writer.json'), JSON.stringify(result), recovery);
+    const binding: WriterHandoff = { step, resultSha256, attempt: worker.id, claim: worker.claimId!, candidate,
+        savedResult, inputs: writerInputs(store, job, worker, result, dir, recovery) };
+    return binding;
 }

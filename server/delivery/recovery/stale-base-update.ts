@@ -1,3 +1,5 @@
+import { QuotaWriterProof } from '../../workers/quota/writer-proof';
+import { digest } from '../../store/readback-evidence';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { currentAssignment } from '../../workers/assignment-context';
@@ -5,6 +7,7 @@ import { completedExecution } from '../../workers/worker-completion';
 import { containedFile } from '../../jira-azure/workflow';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import { unsettledFor } from '../attempts/draft-retry';
+import { assertQuotaEffectsSettled } from '../attempts/quota/recover-completed';
 import { salvageWorktree } from '../attempts/salvage-worktree';
 import type { Store } from '../../store/store';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
@@ -24,7 +27,9 @@ export function savedStaleBaseWriter(store: Store, job: TicketJob) {
     if (job.stage !== 'update-base' || !['blocked', 'interrupted'].includes(job.status) || job.repairReason !== 'conflicts' ||
         !job.pr || !job.worktree || !job.branch || !job.stop || job.parked || job.mergeAttempt || job.mergeCommit ||
         job.repairCycle || job.baseBoardPreflight || job.baseRefreshResume ||
-        conflictRefreshesUsed(job) >= MAX_BASE_UPDATES || !worker || worker.quotaWriter ||
+        conflictRefreshesUsed(job) >= MAX_BASE_UPDATES || !worker ||
+        worker.quotaWriter && (!step?.quotaWriter || step.workerId !== worker.id || !worker.quotaSettingsSha256 ||
+            !worker.writerRouteSha256 || step.boundWriterSha256 !== worker.writerRouteSha256 || step.nativeResultSha256 !== digest(result)) ||
         worker.role !== 'developer' || worker.status !== 'completed' || !completedExecution(store, worker) ||
         step?.stage !== 'update-base' || step.workerId && step.workerId !== worker.id || result?.outcome !== 'passed' ||
         !sha.test(result.commit) || result.commit === job.head || result.prId !== job.pr ||
@@ -33,7 +38,7 @@ export function savedStaleBaseWriter(store: Store, job: TicketJob) {
     return { worker, result };
 }
 
-function candidate(delivery: GitHubDelivery, job: TicketJob, workerId: string) {
+async function candidate(delivery: GitHubDelivery, job: TicketJob, workerId: string) {
     const { store } = delivery;
     const savedCandidate = savedStaleBaseWriter(store, job);
     if (!savedCandidate || savedCandidate.worker.id !== workerId)
@@ -48,13 +53,16 @@ function candidate(delivery: GitHubDelivery, job: TicketJob, workerId: string) {
     if (result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge' && f.advisory !== true))
         throw new Error('Resolve the prior result’s blocking findings before another base refresh');
     retiredStageClaim(store, job, 'update-base', worker.claimId);
-    const proof = continuationWorkerProof(store, job, worker, false, job.worktree);
+    const scope = worker.quotaWriter ? await QuotaWriterProof.read(worker, delivery.engine.agents.quota?.observations) : undefined;
+    const proof = continuationWorkerProof(store, job, worker, false, job.worktree, 'delivery', scope);
+    if (scope && (proof.assignment.writerBinding.head !== job.head || !isDeepStrictEqual(proof.result, result)))
+        throw Error('Original sealed quota writer or published head differs');
     const saved = proof.result as typeof result;
     if (saved.outcome !== 'passed' || saved.commit !== result.commit || saved.worktree !== result.worktree ||
         saved.branch !== result.branch || saved.prId !== result.prId || !isDeepStrictEqual(saved.evidence, result.evidence) ||
         !isDeepStrictEqual(saved.receipts, result.receipts))
         throw new Error('The saved result disagrees with the completed writer');
-    return { proof, head: result.commit };
+    return { proof, scope, head: result.commit };
 }
 
 /** Resume on the original local merge. The published head remains the reference for all provider reads. */
@@ -64,7 +72,7 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
         claim.work.id !== request.id || claim.stage !== 'reconcile-base-update' || claim.status !== 'running' ||
         claim.lane !== 'delivery' || request.lane !== 'delivery' || request.key !== job.key || request.action !== claim.stage)
         throw new Error('An exact scheduler claim for the original base update is required');
-    const { proof, head } = candidate(delivery, job, request.head);
+    const { proof, scope, head } = await candidate(delivery, job, request.head);
     const guard = () => {
         if (!isDeepStrictEqual(currentAssignment()?.claim, claim) ||
             !store.activeClaims().some(c => isDeepStrictEqual(c, claim)) || request.status !== 'working' ||
@@ -76,13 +84,20 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
             throw new Error('Fresh, clear original ticket ownership is required to resume the base update');
         if (!completedExecution(store, proof.worker)) throw new Error('Original worker completion changed');
         assertContinuationWorker(store, proof, job);
+        if (scope) {
+            const worker = store.state.workLog!.find(w => w.id === proof.worker.id)!;
+            assertQuotaEffectsSettled(delivery, job, worker);
+            if (!isDeepStrictEqual(continuationWorkerProof(store, job, worker, false, job.worktree, 'delivery', scope), proof))
+                throw Error('Original sealed quota writer proof changed');
+        }
     };
     await delivery.sessionBridge?.refresh();
     guard();
     const pr = await delivery.verifyPR(job, true);
     const target = await delivery.api('commits/' + store.project.target);
     if (pr.state !== 'open' || pr.draft || pr.merged_at || pr.head?.sha !== job.head ||
-        pr.head?.ref !== job.branch || pr.base?.ref !== store.project.target || pr.base?.sha !== target.sha ||
+        pr.head?.ref !== job.branch || scope && pr.head?.repo?.full_name !== store.project.repository ||
+        pr.base?.ref !== store.project.target || pr.base?.sha !== target.sha ||
         !sha.test(target.sha || ''))
         throw new Error('The open PR or its target changed during read-back');
     const read = async (...args: string[]) => (await delivery.execute('git', args, {
@@ -105,7 +120,8 @@ export async function resumeStaleBaseUpdate(delivery: GitHubDelivery, request: H
     await delivery.sessionBridge?.refresh();
     const end = await delivery.verifyPR(job, true);
     if (end.state !== pr.state || end.draft !== pr.draft || end.head?.sha !== pr.head.sha ||
-        end.head?.ref !== pr.head.ref || end.base?.sha !== target.sha || end.base?.ref !== pr.base.ref)
+        end.head?.ref !== pr.head.ref || scope && end.head?.repo?.full_name !== store.project.repository ||
+        end.base?.sha !== target.sha || end.base?.ref !== pr.base.ref)
         throw new Error('The published head or current target changed during recovery');
     await verifyLocalBase(delivery, job, checkedHead);
     guard();

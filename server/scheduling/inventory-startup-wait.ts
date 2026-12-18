@@ -2,6 +2,7 @@ import { priorMove } from '../delivery/stopped-card/board-write';
 import { historicalRepairRefusal } from '../delivery/pipeline/technical-review/assignment';
 import { readReviewAttempt } from '../delivery/pipeline/technical-review/receipt-store';
 import { savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
+import { pendingQuotaBaseRecovery } from '../delivery/attempts/quota/recover-completed';
 import { boardPreflightCandidate } from '../delivery/recovery/board-preflight';
 import type { Store } from '../store/store';
 import type { SessionBridge } from '../workers/session-bridge';
@@ -57,13 +58,13 @@ function stoppedBaseRefresh(store: Store, request: Pick<HarnessRequest, 'action'
 
 /**
  * A queued request that reads the shared session inventory waits until that inventory has been complete once since the
- * Office started. A saved review repair or completed stale base update also needs clear ownership before claim, including when the bridge
- * is unavailable.
+ * Office started. A saved review repair, stale base update or pending quota base recovery also needs clear ownership
+ * before claim, including when the bridge is unavailable.
  */
 export function inventoryStartupWait(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'status' | 'boardPreflightId'> &
     Partial<Pick<HarnessRequest, 'id'>>, bridge?: Pick<SessionBridge, 'firstCompleteAt'> & Partial<Pick<SessionBridge, 'forProject'>>): WorkEligibility | null {
     if (request.status !== 'queued') return null;
-    const reviewRepair = stoppedReviewRepair(store, request), baseRefresh = stoppedBaseRefresh(store, request);
+    const reviewRepair = stoppedReviewRepair(store, request), baseRefresh = pendingQuotaBaseRecovery(store, request) || stoppedBaseRefresh(store, request);
     if (reviewRepair || baseRefresh ? !bridge?.firstCompleteAt : bridge?.firstCompleteAt === '' && readsInventory(store, request))
         return { state: 'waiting', reason: STARTUP_WAIT_REASON, owner: 'Office', nextCheckAt: null };
     if (reviewRepair || baseRefresh) {

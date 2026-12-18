@@ -10,6 +10,15 @@ import type { QuotaObservations } from './observations';
 /** Match the immutable launch witness and the billed writer to the completed assignment. */
 export class QuotaWriterProof {
     private constructor(private native: QuotaAttribution, private observations: QuotaObservations) {}
+    /** Missing settings can only be installed with the complete bound result in one recovery transaction. */
+    static async missing(worker: WorkTime, observations: QuotaObservations | undefined) {
+        if (!observations || worker.quotaSettingsSha256 !== undefined || worker.observedModel != null || worker.observedEffort != null)
+            throw Error('Only a wholly missing quota settings receipt can be reconstructed');
+        const native = await QuotaAttribution.read(worker);
+        return { proof: new QuotaWriterProof(native, observations), settings: { quotaSettingsSha256: digest(native.receipt),
+            observedModel: native.receipt.model, observedEffort: native.receipt.effort } };
+    }
+    matchesResult(result: StageResult) { return this.native.matchesResult(result); }
     static async read(worker: WorkTime, observations: QuotaObservations | undefined) {
         if (!observations) throw new Error('Quota observation store unavailable for writer read-back');
         const native = await QuotaAttribution.read(worker);
