@@ -17,6 +17,7 @@ import type { PRMetadataRepair, StaleDescriptionProof } from '../../../src/contr
 /** Verified metadata on an older source head remains history, never a new attempt or source acceptance. */
 export function metadataAppliesToHead(store: Store, job: TicketJob): boolean {
     const r = job.prMetadataRepair;
+    if (r?.correction && r.binding.head !== job.head && settledEarlierMetadataRepair(store, job, r)) return false;
     return !!r && (r.binding.head === job.head || !['review', 'done'].includes(r.phase) || dispatchedMetadataEffect(store, job, r)?.status !== 'verified');
 }
 
@@ -41,6 +42,14 @@ function settledEarlierMetadataRepair(store: Store, job: TicketJob, repair: PRMe
         binding.key === job.key && binding.pr === job.pr && binding.url === job.prUrl && binding.branch === job.branch &&
         binding.base === store.project.target && /^[a-f0-9]{40}$/.test(binding.head) && digest(binding) === repair.bindingSha256;
     if (!exact) return false;
+    if (repair.correction) {
+        const c = repair.correction;
+        return repair.origin === 'lead-pr' && !repair.original && !binding.attestation && !binding.publishedPark &&
+            c.jobId === job.id && c.repairId === repair.id && /^[a-f0-9]{64}$/.test(c.contentSha256) &&
+            /^[a-f0-9]{64}$/.test(c.scopeSha256) && repair.assessment?.outcome === 'repair' &&
+            ![binding.beforeSha256, repair.assessment.proposalSha256].includes(c.contentSha256) &&
+            !store.getEffect('harness:' + job.id + ':pr-metadata:' + repair.id) && !!savedMetadataReview(job, repair);
+    }
     const effect = dispatchedMetadataEffect(store, job, repair);
     if (effect?.status !== 'verified') return false;
     if (savedMetadataReview(job, repair)) return true;

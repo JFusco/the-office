@@ -41,6 +41,8 @@ import { cmsHandoffAction, cmsHandoffSelection } from '../../maintenance/cms-han
 import { verifyCmsHandoff } from '../../maintenance/cms-handoff/verify';
 import { cmsSourceCoverageProject } from '../../../src/contracts/cms-source-coverage';
 
+import { queueCorrectedMetadata } from '../../delivery/publication/corrected-metadata';
+
 /** POST /api/commands: operator and harness commands for one project. */
 export async function commandRoute(req: Request, url: URL, context: ServiceContext & RequestContext): Promise<Response | undefined> {
     const { offices, serviceHealth, itSpecialist, vite, project, store, engine, conversations, coordinator } = context;
@@ -220,6 +222,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             }
             case 'reconcile-closeout': return json({ accepted: true, id: enqueueCloseoutReconciliation(store, key, head || '', closeoutSupervisionProof).id }, 202);
             case 'prepare-pr':
+                if (parsed.correction !== undefined) {
+                    if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator || offices.fenced())
+                        throw Error('An exact project and open deployment fence are required');
+                    queueCorrectedMetadata(new GitHubDelivery(store, engine, coordinator.execute), key, head, parsed.correction);
+                    return json({ accepted: true, outcome: 'queued' }, 202);
+                }
                 coordinator!.preparePR(key);
                 break;
             case 'repair-pr-conflicts': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);

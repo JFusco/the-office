@@ -1967,6 +1967,15 @@ is returned to a lane a review starts from, when a fresh review still applies. A
 needs every recorded card and the enabled pickup lane named in its original instruction. Jobs the harness
 does not deliver, source resolutions, incomplete prior metadata bindings, and replayed conflict assessments
 keep the reconciliation stop.
+When a Lead proposal fails repository lint before publication, an operator who reviewed the live
+correction can POST `prepare-pr` to `/api/commands?project=<id>` with the issue key, exact head and
+`correction` containing `jobId`, `repairId`, `contentSha256` and `scopeSha256`. Use the Office digest
+of the current `{title, body}` and of the complete `readMetadataScope` result, including comments.
+The claimed preparation reproduces the lint rejection, checks the corrected ready PR, native issue
+link, owner, candidate and settled writes, then requests independent Lead review. It never publishes
+the draft or promotes a PR. Review and merge recheck the selection. The original assessment remains
+in history. A scope change requires another decision.
+
 A bound metadata park can be reconsidered when the saved conflict integration carried only the
 eligible advisories beside `pr-metadata`. The claimed readiness pass verifies the original review,
 exact live description, current inputs, issue ownership, board route and Office authorship. An

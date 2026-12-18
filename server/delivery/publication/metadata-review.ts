@@ -7,6 +7,7 @@ import { currentAssignment } from '../../workers/assignment-context';
 import { assertMetadataBinding, metadataAppliesToHead } from './metadata-context';
 import { metadataProvider, metadataOwnership } from './metadata-provider';
 import { savedMetadataAssessment } from './metadata-assessment';
+import { readCorrection } from './corrected-metadata';
 import { savedMetadataReview } from './metadata-review-proof';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { assertAttestedSelection, currentAttestedRecheck } from './attested-metadata-state';
@@ -62,7 +63,12 @@ export async function acceptMetadataReview(delivery: GitHubDelivery, job: Ticket
 }
 
 async function currentMetadata(delivery: GitHubDelivery, job: TicketJob): Promise<void> {
-    const selected = savedMetadataAssessment(delivery, job).selected!, pr = await metadataProvider(delivery, job);
+    const selected = savedMetadataAssessment(delivery, job).selected!;
+    if (job.prMetadataRepair!.correction) {
+        await readCorrection(delivery, job);
+        return;
+    }
+    const pr = await metadataProvider(delivery, job);
     if (pr.title !== selected.title || pr.body !== selected.body) throw new Error('Reviewed metadata changed');
     await metadataOwnership(delivery, job, false);
     const repair = job.prMetadataRepair!;
