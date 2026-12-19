@@ -1,7 +1,9 @@
 ---
-pr: pending
+pr: 'https://github.com/jfusco/the-office/pull/2206'
 topics: [delivery-and-recovery]
 plans: [2026-12-18-keep-recovery-and-lessons-with-their-owners-0f97f425df.md]
+issue: 'https://github.com/jfusco/the-office/issues/2205'
+issues: ['https://github.com/jfusco/the-office/issues/2205']
 ---
 
 # Project recovery and learning

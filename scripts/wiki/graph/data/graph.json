@@ -21020,8 +21020,21 @@
       "label": "Project recovery and learning",
       "type": "journal",
       "aliases": [],
-      "githubRefs": [],
-      "bytes": 800,
+      "githubRefs": [
+        {
+          "repository": "jfusco/the-office",
+          "kind": "issue",
+          "number": 2205,
+          "url": "https://github.com/jfusco/the-office/issues/2205"
+        },
+        {
+          "repository": "jfusco/the-office",
+          "kind": "pull-request",
+          "number": 2206,
+          "url": "https://github.com/jfusco/the-office/pull/2206"
+        }
+      ],
+      "bytes": 960,
       "degree": 3,
       "x": 0.541049,
       "y": -0.840991,
