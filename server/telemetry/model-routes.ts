@@ -9,7 +9,7 @@ import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from '../workers/claude';
  * runs Codex; until now those inherited `~/.codex/config.toml`, so the defaults below reproduce
  * what ran (gpt-6-astra / high). Retained QA Team runs keep their lead policy; routine Office QA uses this role route directly.
  */
-export interface ModelRoute { provider: 'claude' | 'codex'; model: string; effort: string; source: 'default' | 'config' | 'qa-policy' | 'repair-policy' }
+export interface ModelRoute { provider: 'claude' | 'codex'; model: string; effort: string; source: 'default' | 'config' | 'qa-policy' }
 export type ModelOverrides = Partial<Record<Role, { model: string; effort: string }>>;
 
 export const CODEX_DEFAULT_MODEL = 'gpt-6-astra';

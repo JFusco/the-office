@@ -78,8 +78,6 @@ export function findPassingRun({ repository, current, event, payload, api, deadl
       pull.base.ref !== 'main' || !Number.isSafeInteger(pull.number)) return null;
 
   const branch = pull.head.ref;
-  // Overlord verifies the newest PR attempt's actual build and test jobs even when a draft was already green.
-  if (event === 'pull_request' && /^codex\/[1-9]\d{0,15}-repair-[a-f0-9]{12}$/.test(branch)) return null;
   const runs = api('actions/workflows/quality.yml/runs?status=success&per_page=15&branch=' +
     encodeURIComponent(branch)).workflow_runs;
   for (const run of runs) {

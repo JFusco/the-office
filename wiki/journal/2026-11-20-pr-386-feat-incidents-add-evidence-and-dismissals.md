@@ -21,7 +21,6 @@ draft: github-reconciliation
 
 - `AGENTS.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/incidents/canonical-json.ts`
 - `server/incidents/cited-sources.ts`
 - `server/incidents/dismissal-validity.ts`

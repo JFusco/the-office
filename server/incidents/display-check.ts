@@ -31,7 +31,6 @@ const summary = defineDisplay({
     title: 'shows historical failures after stops with no recorded cause',
     args: [DISPLAY_INPUT], expected: DISPLAY_EXPECTED, observed: DISPLAY_REVERSED,
     evidence: `Office selector ${DISPLAY_FILE}, fixed input failed=1, unclassified=1, all others zero. Expected “${DISPLAY_EXPECTED}”. Observed “${DISPLAY_REVERSED}”.`,
-    instruction: 'swap only the two adjacent LABELS entries so unclassified precedes failed.',
     render: () => blockedSummary(DISPLAY_INPUT),
 });
 

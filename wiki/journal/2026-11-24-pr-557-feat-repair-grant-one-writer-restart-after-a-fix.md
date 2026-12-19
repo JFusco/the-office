@@ -26,7 +26,6 @@ draft: github-reconciliation
 
 - `AGENTS.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/delivery/attempts/restart-stopped-writers.ts`
 - `server/delivery/attempts/restart-writer.ts`
 - `server/delivery/attempts/salvage-worktree.ts`

@@ -5,7 +5,7 @@ evidence: ["tests/unit/scheduling/deferred-observation.test.ts and tests/unit/gi
 source_tool: "repository"
 source: "/Users/joe.fusco/.codex/review-runs/885c1685-2d53-438f-892e-3123c462b248/final.md"
 topics: ["office-ui-and-telemetry"]
-digest: "009e7089209dc51268a9e941d27a8e0b12e8faeccbc97ab8c5a8b643ad687f7d"
+digest: "b67080fc5514d97b006c3e8b506524a17f515b0c262aed5ca3259f260aea0b78"
 ---
 
 # Issue 672. Keep the board refusal visible through the quota hold
@@ -31,4 +31,4 @@ digest: "009e7089209dc51268a9e941d27a8e0b12e8faeccbc97ab8c5a8b643ad687f7d"
 
 - [ ] Run `pnpm exec tsc --noEmit`, then `pnpm exec vitest run tests/unit/github tests/unit/scheduling tests/unit/it tests/unit/delivery/board/github-board.test.ts`. The direct board suite covers pagination, retained cards, and repository issue publication on a clear-quota permission failure. Hosted Quality supplies the full build and unit gate.
 - [ ] Complete `/review-implementation` against the issue diff before opening the PR, resolve accepted findings, and repeat affected checks. Archive the executed plan and add its journal entry per `wiki/MECHANICS.md`. Open the repository-template PR with `Closes #672` and record the review and verification.
-- [ ] After hosted Quality and all required checks pass, merge under the repository delivery flow and synchronize `main`. Verify the merged head and clean worktree before removing the issue worktree and its local and remaining remote branches. Keep issue 533’s measurement on its current release through 15:55:42 UTC on 2026-11-26. Deployment belongs to the Overseer after that hold.
+- [ ] After hosted Quality and all required checks pass, merge under the repository delivery flow and synchronize `main`. Verify the merged head and clean worktree before removing the issue worktree and its local and remaining remote branches. Keep issue 533’s measurement on its current release through 15:55:42 UTC on 2026-11-26. Defer deployment until after that hold.

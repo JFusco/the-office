@@ -20,22 +20,11 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overlord.md`
 - `server/github/identity/write-inventory.ts`
-- `server/overlord/check-incidents.ts`
-- `server/overlord/drive-office.ts`
-- `server/overlord/hours-approval.ts`
-- `server/overlord/incident-action.ts`
-- `server/overlord/investigate-hours.ts`
-- `server/overlord/recovery-cases.ts`
-- `server/overlord/recovery-route.ts`
 - `server/time/hours-correction-readback.ts`
-- `server/time/hours-correction.ts`
 - `server/time/hours-history.ts`
 - `server/time/hours-measurement.ts`
 - `server/time/hours-proof.ts`
 - `server/time/time-ledger.ts`
 - `server/time/time-readback.ts`
 - `tests/unit/github/identity/write-inventory.test.ts`
-- `tests/unit/overlord/hours-approval.test.ts`
-- `tests/unit/overlord/investigate-hours.test.ts`

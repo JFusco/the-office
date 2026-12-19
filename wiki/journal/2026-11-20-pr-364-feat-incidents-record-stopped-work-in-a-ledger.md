@@ -21,7 +21,6 @@ draft: github-reconciliation
 
 - `AGENTS.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/incidents/attributed-records.ts`
 - `server/incidents/bounded-evidence.ts`
 - `server/incidents/candidates.ts`

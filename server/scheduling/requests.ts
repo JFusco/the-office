@@ -1,4 +1,4 @@
-import { assertSupervisedWriter } from '../overlord/supervision/writer';
+import { assertSupervisedWriter } from './saved-writer';
 import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { hasWikiContinuation } from '../delivery/recovery/wiki-base/verify';

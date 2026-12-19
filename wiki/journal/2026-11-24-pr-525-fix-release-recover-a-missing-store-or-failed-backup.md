@@ -21,7 +21,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/release/admission-snapshot.ts`
 - `server/release/backup-stores.ts`
 - `server/release/deploy-facts.ts`

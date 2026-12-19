@@ -32,7 +32,6 @@ export class InstallationTokens {
     private cache = new Map<string, InstallationToken>();
     private pending = new Map<string, Promise<InstallationToken>>();
     constructor(private appId: number, private source: AppKeySource, private transport: HttpsTransport, private now: () => number = () => Date.now()) { }
-    forApp(id: number) { return this.appId === id; }
 
     async token(request: TokenRequest): Promise<InstallationToken> {
         const cacheKey = `${request.installationId}:${request.repositoryId}:${canonicalJson(normalized(request.permissions))}`;

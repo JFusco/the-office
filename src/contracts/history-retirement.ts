@@ -1,4 +1,4 @@
-/** Exact Overlord hold plus the result of a fresh read-only check. */
+/** Exact historical recovery hold plus the result of a fresh read-only check. */
 export interface FailedNativeProof {
     caseKey: string;
     evidence: string;

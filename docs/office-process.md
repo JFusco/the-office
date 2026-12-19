@@ -602,20 +602,6 @@ A later team summary cannot grant authority the user withheld. Planning retains 
 current source baseline, brief, review decisions and approval evidence when settled updates
 drop out. Prior messages and references do not authorize a new write.
 
-Each Overlord wake allows six model turns and six reads. A turn can group
-independent named reads. They run in order, with a current claim and matching
-evidence checked around each read. Each read spends one slot, even on failure.
-Saved pages are read individually. A group cannot also run a command.
-The Office saves the request and each outcome separately. If interrupted
-between them, the next investigator sees an unknown outcome and must reconcile it before
-relying on the result. A fresh investigator can look up unresolved requests and page large
-results even after their turns leave the prompt. Saved reads require the same investigation,
-evidence and release under the current claim. A reused workspace retains snapshot identities
-and outstanding-operation warnings when evidence changes. If the final append was cut
-short, the current claim can preserve its bytes separately and resume from the complete
-records once all committed references are accounted for. A missing or changed record
-cannot prove success. Recovery does not replay a command.
-
 ### Worker request compatibility
 
 The worker checks the emitted object schema for its adapter. Codex keeps its strict required
@@ -717,16 +703,6 @@ The unfinished handoff cannot schedule a source-review retry, move a stopped car
 post a stop comment. Existing writes still receive read-back. A sealed result reporting
 an unverified write keeps its receipt for reconciliation. Failed pre-work checks keep
 the original stop reason and cannot establish fault.
-
-Overlord may return a rejected, unowned proposal to the Lead once per delivery job.
-The original completed delivery claim, assignment and sealed developer result must
-show only advisory open findings. A missing stop summary can be checked against that
-result. A missing result, parked card, competing worker, changed base or published
-candidate keeps the stop. Office checks the issue, linked PRs, ticket branches,
-original In progress card where configured, clean checkout, session inventory and
-write ledger before queuing. The same checks protect review and first implementation.
-The local recovery receipt and the original stop on the plan step commit together.
-Recovery never restores a missing checkout, moves a card or grants approval to write.
 
 ### GitHub technical review receipts
 
@@ -1269,31 +1245,6 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
-### Selecting a worker for an Office harness repair
-
-The repair policy is separate from normal Office role settings. It leaves GitHub quota
-writers, Codex-only proof and retained QA policy intact. The repair owner supplies the
-allowed providers, the proof requirement and any provider, model or effort pin. A conflict
-stops selection. A health check, known wait or unchanged receipt needs no model.
-
-An investigation prefers GPT-6.2 Sol at medium effort. An isolated edit prefers Opus 5.5 at
-medium effort. Work across stages or a failed validation raises effort to high. Sensitive
-work prefers GPT-6.2 Astra at high effort. Reserve xhigh for an unresolved complex repair.
-Review uses a fresh read-only session at high effort on the other provider. The same
-provider needs explicit permission for a separate session. Recheck the head before
-accepting the review. These choices grant no write or release authority.
-
-The caller must qualify each exact route under the service identity and check its current
-account and holds. Bind dispatch to the qualified executable's physical path and file
-identity. Bind review to the matching new session receipt and prelaunch inventory.
-Only a confirmed prelaunch unavailability permits the other eligible
-provider. The claim owner saves separate attempt IDs together before starting a worker,
-and checks the decision and head in that same transaction. A missing receipt, an uncertain
-or started run, or a refusal after dispatch requires reconciliation of the process, saved
-result, worktree and Effects. Disabling a route affects the next selection only.
-Keep requested settings separate from observed usage. Claude effort remains unknown.
-An unpriced run retains its usage. No route is activated by installing this policy.
-
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.
@@ -1417,61 +1368,10 @@ such jobs before a rollback.
 
 ## Recovery and human involvement — shared across roles
 
-The [Overlord](./overlord.md) runs outside the service. Its passive check has no write authority. It reads the verified release,
-current incident subjects and repair ownership. The Office supplies the local evidence for each
-open subject, bound to the incident revision and the digest of that stop. The observer reports
-an owner, the missing proof and the next check. A historical interruption stays visible until
-the Office reconciles the original operation. A linked recovery keeps its owner. An uncertain
-write still needs read-back. Harper can help a worker learn from a stop while it remains open.
-
-Only a group whose open subjects all have evidence of a current harness failure can be
-selected for diagnosis. Holds, conflicting work, stale ownership and missing evidence prevent
-selection. The observer cannot publish, dispatch a worker, change an incident or resume a job.
-
-With recovery enabled, the Overlord owns follow-through on eligible stops. Its independent
-`drive` wake supplies the incident revision and exact subject digests to the running Office.
-The service checks the release, switch, fence, ownership, holds and evidence again. It groups
-blocked checkpoints with their maintenance run, claims bounded checks in the owning project
-and records the outcome and next check in SQLite. The same stop cannot initiate a second
-concurrent check. Pause or remove the private recovery key to stop new checks.
-
-A failed internal reader can be reconciled from its matching verified assignment and answer.
-A stopped native checkpoint requires accepted completion by its original owner. An exhausted
-reader stays on hold for the missing evidence. Related source scans can share one new
-read-only comparison. Only complete verified evidence can supersede the specific failures.
-Keep the failed records, original statuses and proofs. Record verified changes once for Harper
-through the existing learning queue. For a shared source read, Harper receives the verified
-comparison identity, issue count and up to twelve issue numbers with known baseline gaps
-along with the count omitted. Every run must match the shared receipt. Keep the source
-review outstanding. A new observation cannot establish a historical write.
-For a rejected implementation plan, the Overlord requires fresh, clear ticket ownership.
-A verified worker mistake with blocking findings can go to Harper for guidance while the job stays
-held. A sealed original advisory-only result can support one independent Lead review through
-[reviewed planning](#reviewed-planning-requests-during-github-implementation).
-The saved counts may be absent. Any retained counts must match the sealed result.
-Other cases stay held, and Office continues to check for
-[external completion](#an-issue-closed-as-completed-retires-its-job).
-
-The [recovery status](./overlord.md#following-blocked-work) separates these decisions from
-the delivery and deployment authority below.
-
-The separate decision in `server/overlord/authorize-repair.ts` accepts trusted harness observations
-and returns one proposed step. It has no transport or live switch. A private claim covers one
-cause and the exact open stops. Search Office issues, pull requests and branches before filing.
-Follow other owners and reconcile unsettled Effects first. Only a reproduced display defect with
-the same isolated test failing on main and passing on the candidate, fresh independent approval
-of the complete change and a passing merge result can reach a merge proposal. Sensitive changes
-and incomplete proof go to the operator. The App publisher must independently qualify each write.
-
-Use the ledger's revision and original event ID for an interrupted command. Bind the confirmed
-merge to the original repair once, even after main advances, with one boundary the Office can
-evaluate or an explicit reason per subject. A recorded binding still in `fixing` waits for ledger
-reconciliation. The controller owns deployment. The [generated update check](deployment.md#generated-updates-after-a-repair)
-allows a short, independently verified history of automatic wiki and map updates
-on main while the approved repair merge remains the only deployment target.
-The Office recognizes the release and controls
-each resume. The Overlord reads individual outcomes, preserves recorded verification during an
-admission pause and escalates recurrence without attempting a second resume.
+The owning project keeps each blocked ticket in its queue. Harper follows up with Morgan
+and records verified outcomes for future lessons. Only the relevant harness operation,
+with its own evidence and ownership checks, can resume a delivery or reconcile a write.
+See [the incident ledger](#incident-ledger) for repair waits and resume decisions.
 
 ### An issue closed as completed retires its job
 
@@ -1514,7 +1414,6 @@ ownership, local edits, a competing job, a published ref or missing proof stop c
 The outbox reports pending cleanup. Old cancellations alone grant no removal authority.
 Reopening the issue does not start the job again under triage because the cancelled job used its
 Ready promotion. Moving the card back to Backlog does.
-
 
 | Observation | Next action | Boundary |
 |---|---|---|
@@ -1879,7 +1778,7 @@ original shape.
 
 When a published metadata decision returns through pickup, the Office retains the original review and description fingerprint. A fresh passing Lead review records the fingerprint of the title and body it read. At verified closeout, the Office compares that review with the merged PR. If the text changed from the original finding and the Lead explicitly verified the correction, Harper receives a separate observation with the symptom, proof, outcome and a check to apply after future base updates.
 
-The observation distinguishes a verified Office publication, an operator selection and an observed edit with unknown authorship. A card move alone establishes no edit. Missing historical fingerprints, changed content and incomplete reviews provide no correction credit. This preserves the intervention independently of Overlord’s polling interval. Harper reviews the evidence through the normal learning queue.
+The observation distinguishes a verified Office publication, an operator selection and an observed edit with unknown authorship. A card move alone establishes no edit. Missing historical fingerprints, changed content and incomplete reviews provide no correction credit. Harper reviews the evidence through the normal learning queue.
 
 The stale own-description route (`server/delivery/publication/stale-own-description.ts`) reads all
 open companions. Each must be an advisory the passed review or validation of the current head left
@@ -2504,7 +2403,7 @@ Morgan or Joe:
   head (`server/maintenance/brain/published-cleanup.ts`). The worker's follow-up notes have no
   fixed format and are never parsed by that legacy path.
 - An operator can archive one failed native attempt after three exhausted reads.
-  The [archive procedure](overlord.md#archive-a-failed-native-attempt) checks the exact Overlord
+  The archive checks the exact historical recovery
   hold, native failure, inactive work and unchanged provider evidence again at execution.
   The catalog issue needs fresh, complete session ownership coverage. Competing work,
   unsettled writes and an outstanding diagnosis or retrospective hold the archive.
@@ -2746,7 +2645,6 @@ A Slack send is confirmed from its own send receipt when the receipt is a cohere
 
 For Slack read-back, the harness compares the message's own text from its saved channel and timestamp. A connector may return a link preview as a separate field. If detailed history or a thread combines the two, the reader requests concise history in a narrow window around the timestamp and checks the exact entry. For a DM it addresses history with the verified user ID and checks the observed conversation ID. A flattened or changed body that fails comparison keeps the original delivery uncertain. Recovery reads the same delivery without sending again.
 
-
 Harper supplies advisory guidance across roles; exposure is not proof of use or
 improvement. Delivery results use the `knowledgeCitations` array for exact
 references from supplied lessons or recorded excerpts and a brief explanation of
@@ -2781,19 +2679,9 @@ five minutes up to six hours and no last try; it stays visible until it posts, a
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
 
-After two confirmed misses, the Overlord can independently compare each GitHub
-hours outbox item with the board and the Office work log. The Office checks the
-card, field, owner, last verified publication, both misses, unchanged field timestamp,
-original revisions and confirmed intervals. Later confirmed work can increase only
-the held day's total. A later pending day may join the absolute total only if it has never been
-attempted and its exact seconds and complete sources agree with a fresh measurement. The approval
-covers all those revisions together. Only verified read-back posts the included days.
-The [hours correction procedure](overlord.md#github-hours-corrections)
-requires a separate short-lived approval for one proposal. A fresh preflight
-precedes a single absolute update through Effects. The Office credits the day
-only after an independent read-back and preserves both misses. A lost response
-leaves read-back in charge even after a restart. Other outbox items, estimates,
-worklogs, and ticket state remain outside this authority.
+After two confirmed misses, the ticket stays visible for Joe. Previously dispatched
+corrections retain their original proof and are reconciled by read-back. A missing
+receipt does not grant permission to repeat a write.
 
 Board estimated cost (`Est. Cost (USD)`) is an absolute total as well. A cost write whose
 outcome is unknown is read back every five minutes. The attempted value on the board
@@ -3298,61 +3186,6 @@ as the Office GitHub App, never by a model's choice.
   activation checks must not run with an activated route: keep publication paused for a rollback to such a
   build. The workflow-owned `BOT_TOKEN` stays outside this rollout.
 
-#### Overlord repair publisher
-
-The private repair checkpoint needs its own committed App activation for each
-operation. The trusted owner binds the Store, App, bot account ID and login,
-installation, repository, token issuer and current repair claim. The publisher
-checks every mutation's trial and actor-bearing read-back again before dispatch.
-It cannot promote, revoke or fall back to the operator. Rollback holds new sends.
-Read-back uses the original writer. Turning publication off keeps observation on.
-
-Use the [supervised trial command](./overlord-app.md) to qualify and promote
-one operation at a time on one approved Office change. Each operation requires
-its own approval, durable Effect ID and verified bot record in the private
-checkpoint. A confirmed revocation can retire an unsent prepared trial. An
-attempted write still requires read-back. Earlier comment trials in other stores
-grant no repair authority. The publisher inventory distinguishes the specific
-private Store and its bound runtime from service projects, where direct worker
-publication and journal writers still prevent promotion of shared routes.
-No trial runs on a timer. Promotion grants neither worker access nor permission
-to start, merge or deploy a repair. The observer remains read-only.
-
-The separate [repair policy](./overlord-repair.md) lets the private drive wake follow
-one current incident, independently of routine receipt reconciliation. The model
-supplies a diagnosis or a proposed change. A worker-contract failure requires a
-human decision. A learning suggestion goes to review and confers no repair authority.
-The opt-in [display checks](overlord-display.md) cover health summary order,
-expired Slack receipt wording and future-dated build observations. Each owns a
-separate Office subject. For Slack and build timing the service verifies fixed
-control readings as well as the failure. The investigator and both independent
-reviewers receive the verified comparison and original selector. Each review
-rechecks the current episode. The private checkpoint keeps a bounded review
-result separate from any later failure. Prior decisions stay recorded.
-One check at a time can qualify for a repair. Switching
-checks preserves unresolved observations and cannot transfer a grant. Each fix
-can request only a repeat of its own check. Office may verify Slack expiry or
-build timing in a later activation after confirming merge ancestry, the installed
-selector and regression hashes, the original episode and a fresh passing control
-and result. The ledger retains the merge and actual activation separately.
-The Overlord can finish that private case in diagnosis mode by reading back the
-original reviews, App receipts and Office verdict. This grants no new launch,
-publication or ticket retry. Delivery requires its own exact grant, isolated reproduction, independent review, local
-verification of the build and UI suite, active App routes and the full hosted suite
-on the reviewed tree. Delivery defaults to separate providers and a verified
-operator checklist edit on the exact PR and head. An explicitly configured
-isolated display repair can use distinct qualified models with fresh review
-sessions. The Overlord checks reviewer eligibility for the actual proposal
-writer and before any first issue dispatch, including after a restart.
-Creating a valid reserved repair branch triggers full hosted build and macOS
-tests in both checklist modes. The branch-proof opt-in requires those checks to
-pass on the App's exact push before drafting. The Overlord records the run and
-attempt in the original draft and refuses edits. Both modes require a separate
-full PR run on the exact merge result. The private owner requires all five App
-activations for a new binding or controller launch, reserves a launch once and
-releases the backup lock before deployment.
-The existing Office ledger owns recognition, resumes and per-subject verification.
-
 ### Deployment fence and admission journal
 
 A deployment holds the Office-wide deployment fence (`server/office/deployment-fence.ts`) while it
@@ -3421,8 +3254,8 @@ reconfigures the service on its own; the deployment controller below sequences t
   an inventory of sizes, digests and schema. Version 2 also records the controller snapshot at
   `recovery/deployments/controller.sqlite` or reports a gap if it could not be captured. It records the
   journal prefix, release identities and hashes of the required archive prefixes and evidence.
-  The observer uses a separate wake lock. Under that lock the backup captures its SQLite checkpoint
-  and any history prefixes. An overlapping wake or incomplete export leaves a recovery gap.
+  Where a historical checkpoint exists, the backup captures its SQLite database
+  and archive prefixes under the existing lock. An incomplete export leaves a recovery gap.
   The backup receipt binds the inventory digest. The [isolated restore drill](deployment.md#check-a-backup)
   reports missing proof and never writes back to service files. A configured project whose store file does not exist is listed under `absent` with
   the path looked up, and is not copied. Only a lookup that reports no file (`ENOENT`) counts as
@@ -3546,22 +3379,6 @@ If the intended state cannot be established, retain both original representation
 backup and keep all affected writers stopped.
 
 ### Deployment
-
-Before controller dispatch, a bound repair can wait up to two minutes per
-local idle check while ordinary polling finishes. A busy reading discards
-the incident read. A fresh pair of idle readings must enclose the replacement
-read. Authority loss, changed evidence and expiry stop the check. This wait
-never repeats a provider operation, build or controller launch.
-
-An unattended repair uses the pinned controller's separate `deploy-repair` verb.
-The caller owns independent review and CI evidence. The controller restricts the first
-rollout to a single reviewed display commit with UI tests, based directly on the
-running release. Under the deploy lock and again before the fence is sent, it checks
-the release floor, both merge parents, the whole tree, all changed paths and file
-modes, current pin and idle source instance. If the running release already contains
-the merge, the caller checks recovery without deploying. Other differences require
-an operator. The ordinary fence, backup, start, verification and rollback steps apply.
-Only an operator can change the controller pin. The repair route has no floor override.
 
 `pnpm office deploy COMMIT` replaces the running release with a verified one. The command only
 launches the controller and reports; the controller (`server/release/deploy.ts`) runs from the
@@ -3702,7 +3519,6 @@ When a completed conflict update is stopped because the target advanced, a recon
 
 For local preservation or the operator-selected board-miss continuation described under Published base updates, a conflicting PR may still record an older base. Before and after checking the local merge the Office must confirm the same open conflict, repositories, branch names, published head and recorded base. The recorded base must be a strict ancestor of the target. The PR’s live base reference and the repository branch must independently agree with the target commit. A mismatch stops recovery. This proof never admits ordinary reconciliation of a current candidate except for that operator-selected board-miss continuation. Publication still requires its ordinary authority and checks.
 
-
 At the three-update limit, an operator may authorize one continuation of a completed, checked
 conflict merge overtaken by a direct wiki merge. Use `POST /api/commands?project=<project>`
 with action `resume-wiki-base`, the issue `key` and `wikiBase` containing the exact `job`,
@@ -3759,14 +3575,6 @@ unchanged index, claims, cards, owners, publication and target. The original req
 retains both proofs. The scheduled writer checks generation, parents and fresh results
 in the actual checkout. Changed files or target require new evidence. The automatic
 budget and independent review still apply.
-
-Overlord's [optional investigation session](overlord.md#investigating-unfamiliar-stops) can start alongside Harper, Ellis and the existing recovery handlers. A cause, repair route or publication grant is unnecessary for investigation. The agent decides which evidence to request and how to experiment in its own workspace. The service checks the source and owner again before each turn and before asking Harper to send evidence to Morgan for independent read-back. The existing harness retains responsibility for all provider changes. The read-only investigation claim can coexist with a delivery. Delivery still checks its own claim and Effects. A draft that already stopped on this claim can use the ordinary bounded publication retry after the Office verifies the original claim and its Effects.
-
-Across projects, new, changed and unfinished investigations of blocked deliveries go first. When a completed investigation is due for another look and the evidence is unchanged, it takes its turn with the other lanes and open incidents.
-
-A temporary loss of session visibility can leave an investigation running when the rest of the evidence matches. Only read-only research and its retry schedule use this comparison. Harper still needs a fresh, clear ownership reading and the exact evidence for the advice. Supervision and delivery keep their own checks.
-
-Every normal drive follows the original work, including after an IT request finishes. A changed stop or answer returns to the investigator. An active delivery is progressing, a missing record has an unconfirmed outcome, and only the owning record can confirm completion. The project health view shows the investigator's findings and next step.
 
 ### Incident ledger
 
@@ -4456,7 +4264,7 @@ identity is verified and GitHub reports the fix commit in the history of the rel
 `fix-deployed` event is recorded, the fix carries the release (commit, hash, deployment, activation
 time) and the incident becomes `deployed`. Marking a display fix in a later release requires a
 controlled probe, matching installed selector and regression pins, a fresh passing reading and
-a verified descendant comparison (see [Verify a display repair](overlord-display.md)).
+a verified descendant comparison.
 A release that does not hold the fix records nothing and the incident stays `shipped`. When the
 identity is unknown, one `release-identity-unknown` event per incident, fix and loaded hash
 explains why. If the Office withdrew the fix because its release identity was unknown, the key also
@@ -4854,19 +4662,3 @@ On a GitHub project, **Accept and send to Harper** atomically saves the owner de
 At most one active recommendation per project may enter the existing improvement intake. An unchanged project, proposal, grant and source revision must support the improvement. Publication uses the existing Effects and provider read-back. The harness reads the remote branch before issuing a new ticket and checks the fetched base again before creating a candidate. If authority ends during a draft card move, a bound recovery may still verify the original Effect under its saved identity. An unrelated pending write or human hold blocks this recovery. Small documentation changes, added tests and narrow single-module fixes need a full technical review and independent validation. A bug also needs a reproducible assertion that fails against the original module and passes against the candidate with identical new tests. Unsupported test environments stop the candidate. Changes outside the approved paths, existing test edits, policy changes and new product capabilities do not qualify. Declining a delivery stops new authorized work and leaves prior receipts intact. A closed ticket alone cannot count as a verified outcome.
 
 See [professional memory](knowledge-loop.md#professional-memory) for the records shown in the graph.
-
-### Outside queue supervision
-
-An optional [Overlord session](overlord.md#supervising-the-queue-from-outside) compares the PM queue and outboxes across projects on the existing drive. The Office alone admits the selected local action after rechecking its evidence and ownership. The investigation journal tracks the receipt through later observations. Harper can receive a brief for Morgan or an evidenced outcome. The original delivery harness owns writer reconciliation, review and every provider effect.
-
-Under supervision the working session reads PM stops and outbox work even when there is no matching incident or suggested action. The drive starts that session before trying short supervision. Overlord decides what to investigate and how to correct the problem. The Office checks the current project, case, owner, evidence and action scope at admission. Each subsequent wake compares the original outcome and preceding request. An observation alone cannot close a delivery.
-
-For a scoped source repair, Overlord develops a proposed patch against isolated project history. The existing writer checks the proposal against the same head, repair round and original findings. Repair limits, stopped-card returns, review and final provider verification still apply. Only delivery holds the branch and publishes through Effects. A pause prevents further interventions and preserves outstanding work for read-back. Harper receives the verified outcome with evidence of the operation and any recorded operator assistance.
-
-The Overlord drawer beside PM queue links the same case from its queue and outbox entries. A claim starts the takeover notice. History distinguishes observations, judgments, operations and verification. Office Brain links the original retrospective, lesson delivery and any later observed use. Harper curates guidance and checks existing coverage before proposing a harness change.
-
-For a completed conflict writer, Overlord can request one fresh comparison after a single earlier unsupervised reconciliation stopped at the open PR or target read. The Office checks the original request, completed claims, admissions, timing and absence of unsettled writes. It binds the refusal and candidate to the request and verifies them again at dispatch. A second request consumes this opportunity even if it stops. Ownership must be clear and the normal conflict target and candidate checks still apply.
-
-For an eligible published metadata stop, Overlord may request reassessment of the original review. The decision records Overlord as the requester. A claimed Office pass checks the saved review, live scope, description ownership and card history again before returning any cards. A supervised investigator may supply a replacement body and cite the saved checks for an unchanged Office publication. The harness validates the draft against the live publication and existing review evidence before the independent assessment. Publication, read-back and a fresh independent Lead verdict remain mandatory.
-
-If the Office explicitly declines a missing offer before admission, a later checked drive may submit the same decision once when the offer returns. A new ownership check and the original model receipt are required. Uncertain results remain held for read-back.

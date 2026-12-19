@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TimePublication } from '../../src/contracts/timing';
+import { operatorRollbackCredential } from '../github/identity/child-credentials';
+import { withWriteCredential } from '../github/identity/write-credential-scope';
 import { reconcileGitHubWrite } from '../github/identity/write-boundary';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 import { boundHoursCorrection, exactHoursReceipt, hoursCorrectionId } from './hours-history';
 import { proofStillCurrent, readHoursBoard, type HoursProof } from './hours-proof';
 import { clearUnsent } from './unsent-time';
-
-export { hoursCorrectionId } from './hours-history';
 
 /** A dispatched correction owns this publication even on restart or when it could not be verified. */
 export function correctionAttempted(store: Store, publicationId: string): boolean {
@@ -31,19 +31,23 @@ function retainCorrectionHold(store: Store, publicationId: string, entryId: stri
 }
 
 /** Read under the original writer. Neither this path nor the ordinary scheduler can resend this correction. */
-export async function settleHoursCorrection(store: Store, publicationId: string, execute: typeof command, freshReceipt?: unknown): Promise<boolean> {
+export async function settleHoursCorrection(store: Store, publicationId: string, execute: typeof command): Promise<boolean> {
     const id = hoursCorrectionId(store, publicationId), intent = store.getEffect<HoursProof>(id);
     if (!intent?.dispatchedAt) return false;
     const hold = (reason: string) => retainCorrectionHold(store, publicationId, intent.payload?.entryId, reason);
     if (intent.payload?.publicationId !== publicationId || intent.payload.projectId !== store.project.id ||
         !boundHoursCorrection(intent, intent.payload)) return hold('The saved correction evidence could not be validated.');
-    const proof = intent.payload;
+    const proof = intent.payload, grant = intent.writer!.grant;
+    // The retired adapter no longer has a write route. Respect its saved rollback on every read.
+    const readBoard = () => readHoursBoard(store, proof, execute).catch(() => null);
+    const readReceipt = () => grant.kind === 'operator' && grant.revokes
+        ? withWriteCredential(operatorRollbackCredential(), readBoard) : readBoard();
     if (intent.status === 'verified') {
         // Restart between Effect verification and ledger commit. A later edit, even to the same value, holds the day.
         const posted = store.state.coordination?.time?.publications?.some(row => row.id === id);
-        if (!posted && !isDeepStrictEqual(freshReceipt, intent.receipt)) {
+        if (!posted) {
             if (!proofStillCurrent(store, proof)) return hold(localConflict);
-            const receipt = await readHoursBoard(store, proof, execute).catch(() => null);
+            const receipt = await readReceipt();
             if (!isDeepStrictEqual(receipt, intent.receipt))
                 return hold(proofStillCurrent(store, proof) ? receiptUnconfirmed : localConflict);
         }
@@ -51,7 +55,7 @@ export async function settleHoursCorrection(store: Store, publicationId: string,
         if (!proofStillCurrent(store, proof)) return hold(localConflict);
         const verified = await reconcileGitHubWrite(store, id, async saved => {
             if (!isDeepStrictEqual(saved, intent)) return { receipt: null, verified: false };
-            const receipt = await readHoursBoard(store, proof, execute).catch(() => null);
+            const receipt = await readReceipt();
             return { receipt, verified: exactHoursReceipt(proof, receipt, saved.dispatchedAt), requireUnchangedIntent: true };
         });
         if (!verified) return hold(proofStillCurrent(store, proof) ? receiptUnconfirmed : localConflict);

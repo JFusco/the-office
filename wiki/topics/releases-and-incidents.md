@@ -2,8 +2,6 @@
 
 The [deployment backup preview](../journal/2026-12-12-preview-deployment-backups.md) keeps both sides of a schema or membership change, including the last successful backup of a retired store. Any cleanup still needs a verified restore and a first operator review of the exact list and policy.
 
-The Overseer, a repair runner outside the Office service, is removed with everything built only for it: the runner, its launcher and guest VM, the sandbox runtime dependency, the Office's runner routes, incident notices and stale-state settlement. It only ever observed. The incident ledger, repair waits, resume after a fix and the deploy controller stay as they were, and the Office again has one runtime with no exception. [The Overseer is removed](../journal/2026-12-10-overseer-removed.md)
-
 An investigation of a leftover helper process that closed because its work finished stays closed on later passes; the rule waits only while the investigation is queued or being worked. [A closed leftover-helper investigation stays closed](../journal/2026-12-07-closed-leftover-helper-investigation-stays-closed.md)
 
 An investigation of a failed hand-off Harper sent for a follow-up is kept as history once that follow-up has moved on from needing input; nothing else could settle it, and no lesson is recorded. [A failed hand-off is kept as history once its follow-up has moved on](../journal/2026-12-06-failed-hand-off-kept-as-history-once-its-follow-up-moved-on.md)
@@ -31,22 +29,14 @@ Incident evidence is redacted before anything keeps it. Where an edit to it begi
 - [Deployment](../../docs/deployment.md), [the incident ledger](../../docs/incidents.md) and [Office process](../../docs/office-process.md)
 - [Exact-commit builds](https://github.com/JFusco/the-office/pull/318), [deployment fence](https://github.com/JFusco/the-office/pull/338), [deploy controller](https://github.com/JFusco/the-office/pull/361), [incident ledger](https://github.com/JFusco/the-office/pull/364), and [resume verification](https://github.com/JFusco/the-office/pull/462)
 
-## Outside queue supervision
+## Evidence for recovery and learning
 
-Use the existing independent Overlord drive to examine cross-project stops and outboxes. The original investigation journal ties decisions to local receipts and later owner evidence. Keep the Office responsible for recovery admission and all provider writes. See the [first increment](../journal/2026-12-17-outside-supervision.md).
+After conflict updates, the accepted worker and current Lead can identify a new advisory that the earlier review could not see. The Office owns publication and independent review. At verified closeout, Harper receives the evidence of the correction even when an operator intervened between observations. See [PR recovery and learning](../journal/2026-12-18-autonomous-pr-recovery.md).
 
-After conflict updates, the accepted worker and current Lead can identify a new advisory that the earlier review could not see. Overlord can request guarded reassessment of a published metadata stop. The Office owns the actual publication and independent review. At verified closeout, Harper receives the evidence of the correction even when an operator intervened between observations. See [autonomous PR recovery](../journal/2026-12-18-autonomous-pr-recovery.md).
-
-For an interrupted handoff, identify which operation actually ran. Overlord can request a fresh assessment of a proven refusal before dispatch. The harness checks current authority and preserves uncertain effects. Harper separates publication, native completion and the evidence that survived in the Office. See [recovery after an interrupted handoff](../journal/2026-12-18-recovery-handoffs.md).
-
-When session coverage lapses, Overlord can continue reading an unchanged case. A team brief still requires the original evidence and clear ownership. Check the original job for completion even after delivery resumes. See [investigation continuity](../journal/2026-12-18-investigation-continuity.md).
+For an interrupted handoff, identify which operation actually ran. The harness checks current authority and preserves uncertain effects. Harper separates publication, native completion and the evidence that survived in the Office. See [recovery after an interrupted handoff](../journal/2026-12-18-recovery-handoffs.md).
 
 [Recovering an interrupted base update](../journal/2026-12-18-operator-base-recovery.md) describes the evidence needed for an expired writer refusal, a missed board transition and a wiki merge during the last allowed update. All three decisions apply to a single original attempt. The ordinary retry and merge rules remain in force.
 
 [Generated graph identity](../journal/2026-12-18-revalidate-preserved-merge.md) records why an unchanged mechanical merge can be correct when the rehearsal lacked repository identity.
 
-[Overlord follows the original work](../journal/2026-12-18-overlord-takeover.md) describes how case ownership continues after an intervention, through verification and Harper’s review.
-
 [Ownership before a preserved writer starts](../journal/2026-12-18-wiki-owner-wait.md) explains how the scheduler keeps a temporary ownership gap from creating another Block episode and how to verify a prior return.
-
-[Independent case work](../journal/2026-12-18-independent-operator.md) gives the working session first choice of remedy. A verified operation, a verified original outcome and evidence that a lesson helped are separate observations.

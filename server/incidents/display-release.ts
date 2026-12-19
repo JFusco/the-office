@@ -6,7 +6,7 @@ import { readBoundedBytesNoFollowSync } from '../store/owned-artifact';
 import { DISPLAY_PROBE, displaySpec, knownDisplay, type DisplayReading } from './display-check';
 import type { DisplaySpec } from './display-spec';
 
-/** The writer, activation check and historical reader share the same literal regression. */
+/** The incident endpoint, activation check and historical reader share the same literal regression. */
 export function regression(spec: DisplaySpec) {
     const args = spec.args.map(value => value === undefined ? 'undefined' : JSON.stringify(value)).join(', ');
     const matcher = spec.probe === DISPLAY_PROBE ? 'toBe' : 'toStrictEqual';
@@ -21,7 +21,7 @@ export function regression(spec: DisplaySpec) {
     ].join('\n') };
 }
 
-export function displayPins(spec: DisplaySpec) {
+function displayPins(spec: DisplaySpec) {
     return { file: spec.file, selector: spec.after, test: spec.test,
         regression: createHash('sha256').update(regression(spec).text).digest('hex') };
 }

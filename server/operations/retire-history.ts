@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { digest } from '../store/readback-evidence';
 import { isDeepStrictEqual } from 'node:util';
 import { maintenanceBlockedId } from '../knowledge/maintenance-triggers';
-import { checkFailedNative, failedNativeScope, type FailedNativeOwnership } from '../overlord/failed-native-archive';
+import { checkFailedNative, failedNativeScope, type FailedNativeOwnership } from './failed-native-archive';
 import { processGroupAlive, type command } from '../workers/process';
 import { holdReason } from '../office/project-holds';
 import type { Store } from '../store/store';

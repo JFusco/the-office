@@ -20,7 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/incidents/repair/admit-repair-waits.ts`
 - `server/incidents/repair/dispatch-resume.ts`
 - `server/incidents/repair/repair-wait.ts`

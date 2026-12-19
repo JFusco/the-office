@@ -13,18 +13,20 @@ import { scheduledRetrospectives } from '../../../server/knowledge/scheduled-ret
 import { supersedablePriorRuns } from '../../../server/maintenance/unverified-prior-runs';
 import { projectById } from '../../../server/office/projects';
 import { enqueueHistoryRetirement, historicalRecordDigest, retireIncompleteHistory } from '../../../server/operations/retire-history';
-import { checkFailedNative } from '../../../server/overlord/failed-native-archive';
-import { verifyFailedCatalog } from '../../../server/overlord/failed-native-provider';
-import { finishCases, priorCase, reserveCases } from '../../../server/overlord/recovery-journal';
-import { digest } from '../../../server/overlord/repair-case';
+import { checkFailedNative } from '../../../server/operations/failed-native-archive';
+import { verifyFailedCatalog } from '../../../server/operations/failed-native-provider';
+import { digest } from '../../../server/store/readback-evidence';
 import { coordination } from '../../../server/scheduling/coordination';
 import { Store } from '../../../server/store/store';
 import { SessionBridge, type LiveSession } from '../../../server/workers/session-bridge';
 import { job, maintenanceRun } from '../knowledge/knowledge-fixture';
-import { failedNativeFilesFixture } from '../overlord/failed-native-fixture';
+import { failedNativeFilesFixture } from './failed-native-fixture';
 
-vi.mock('../../../server/overlord/failed-native-provider', () => ({ verifyFailedCatalog: vi.fn(async () => 'e'.repeat(64)) }));
+vi.mock('../../../server/operations/failed-native-provider', () => ({ verifyFailedCatalog: vi.fn(async () => 'e'.repeat(64)) }));
 const stopped = () => false;
+const priorCase = (store: Store, key: string) =>
+    store.db.prepare('SELECT * FROM overlord_recoveries WHERE case_key=? ORDER BY sequence DESC').all(key);
+
 async function fixture() {
     const repo = mkdtempSync(join(realpathSync(tmpdir()), 'office-native-archive-'));
     const store = new Store(':memory:', { ...projectById('brain'), repo }, repo);
@@ -57,9 +59,14 @@ async function fixture() {
     run.steps = authors.map(({ stage }, index) => ({ stage, at: endedAt,
         result: { outcome: 'blocked', candidates: [], receipts: index ? [] : receipts } })) as unknown as MaintenanceRun['steps'];
     const key = digest([projectId, 'maintenance', run.id, endedAt]);
-    const reserved = reserveCases(store, [{ key, projectId, id: run.id, route: 'native', evidence: 'a'.repeat(64),
-        rows: [{ projectId, kind: 'checkpoint', id: point.id }, { projectId, kind: 'maintenance', id: run.id }], incidents: [] }], 'b'.repeat(40));
-    finishCases(store, reserved, { state: 'held', reason: 'Incomplete failure' });
+    store.db.exec('CREATE TABLE IF NOT EXISTS overlord_recoveries (sequence INTEGER PRIMARY KEY, case_key TEXT NOT NULL, updated_at TEXT NOT NULL, body TEXT NOT NULL)');
+    const claim = store.claimWork({ projectId, kind: 'reconciliation', id: 'overlord-recovery' }, 'Overlord', 'overlord-recovery', 'operations')!;
+    store.finishClaim(claim.id, 'completed');
+    const held = { key, projectId, id: run.id, route: 'native', evidence: 'a'.repeat(64),
+        rows: [{ projectId, kind: 'checkpoint', id: point.id }, { projectId, kind: 'maintenance', id: run.id }],
+        incidents: [], owner: 'Overlord', state: 'held', claim: claim.id, nextAt: null, attempt: 1, at: endedAt,
+        reason: 'Incomplete failure', release: 'b'.repeat(40) };
+    store.db.prepare('INSERT INTO overlord_recoveries(case_key,updated_at,body) VALUES(?,?,?)').run(key, endedAt, JSON.stringify(held));
     const sessions = new SessionBridge(() => [store]);
     sessions.current = { observedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
         sessions: [], sources: [], complete: true };
@@ -86,6 +93,14 @@ test('retires once, preserving the exhausted failure, claim, prior hold, checkpo
     expect(enqueue().id).toBe(request.id);
     expect(supersedablePriorRuns(store, [run], true)).toEqual([run.id]);
     expect(store.activeClaims()).toEqual([]);
+});
+
+test('a missing historical ledger or superseding row cannot authorize retirement', async () => {
+    const { store, key, enqueue } = await fixture();
+    store.db.prepare('INSERT INTO overlord_recoveries(case_key,updated_at,body) VALUES(?,?,?)').run(key, 'later', '{}');
+    expect(enqueue).toThrow(/lacks independent evidence/);
+    store.db.exec('DROP TABLE overlord_recoveries');
+    expect(enqueue).toThrow(/lacks independent evidence/);
 });
 
 test.each(['no-approval', 'active', 'claim', 'uncertain', 'receipt', 'wrong-hold', 'link', 'owner', 'live-group'])(

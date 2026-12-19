@@ -170,6 +170,14 @@ function mergeIssueEvidence(text, issues) {
   return setFrontmatterField(updated, 'issues', renderFlowList('issues', urls));
 }
 
+const withdrawn = new Set([
+  621, 642, 659, 687, 696, 704, 713, 718, 721, 733, 738, 783,
+  786, 790, 800, 804, 809, 812, 1154, 1525, 1724, 1743, 1747, 1758,
+  1762, 1785, 1793, 1818, 1823, 1827, 1840, 1841, 1846, 1853, 1874, 1883,
+  1893, 1919, 1957, 1967, 1973, 1993, 2060, 2068, 2073, 2086, 2125, 2151,
+  2154, 2187, 2198,
+]);
+
 function reconcile(context, root) {
   if (
     !context ||
@@ -245,6 +253,8 @@ function reconcile(context, root) {
     throw new Error(
       'merge context URL must match its repository and pull request number',
     );
+  // Deliberately withdrawn journal entries stay absent on both scheduled and manual replay.
+  if (repository.toLowerCase() === 'jfusco/the-office' && withdrawn.has(number)) return [];
   const pullUrl = expected.url;
   const issues = closingIssues(context.body || '', repository);
   if (fs.existsSync(journalDir)) {

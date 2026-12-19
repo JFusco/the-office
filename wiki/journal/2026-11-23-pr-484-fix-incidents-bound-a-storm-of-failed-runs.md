@@ -20,7 +20,6 @@ draft: github-reconciliation
 
 ## Files
 
-- `docs/overseer.md`
 - `server/incidents/candidates.ts`
 - `server/incidents/sources/worker-failures.ts`
 - `src/contracts/incidents.ts`

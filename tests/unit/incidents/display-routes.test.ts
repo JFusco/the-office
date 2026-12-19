@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { displayBinding, displaySpec, DISPLAY_PROBE, DISPLAY_REVERSED } from '../../../server/incidents/display-check';
 import { incidentsRoute, type IncidentsRouteContext } from '../../../server/incidents/routes';
 import { repairSubject } from '../../../server/incidents/subject-digest';
-import { displayProposalPrompt } from '../../../server/overlord/display-proposal';
+import { regression } from '../../../server/incidents/display-release';
 import { check, displayOffice, installation, loaded, merge, source } from './display-fixture';
 import { displaySources } from './display-sources';
 import { commitCall, compareCall, fakeGitHub, issueCall, REPO } from './github-fake';
@@ -85,7 +85,6 @@ test.each([DISPLAY_PROBE, 'build-observation-skew-v1', 'slack-activity-expiry-v2
         reference, bindings: [displayBinding(repairSubject(fixing.subjects[0]))] });
 
     const { before, after } = displaySources(spec);
-    const { regression } = JSON.parse(displayProposalPrompt(probe).trimEnd().split('\n').at(-1)!);
     const selectorBlob = '1'.repeat(40), testBlob = '2'.repeat(40), other = 'c'.repeat(40);
     const contents = (path: string, commit: string) => `api repos/${REPO}/contents/${path}?ref=${commit}`;
     const file = (path: string, sha: string, text: string) =>
@@ -97,7 +96,7 @@ test.each([DISPLAY_PROBE, 'build-observation-skew-v1', 'slack-activity-expiry-v2
         [commitCall(merge)]: { sha: merge, parents, files },
         [contents(spec.file, source)]: file(spec.file, '3'.repeat(40), before),
         [contents(spec.file, merge)]: file(spec.file, selectorBlob, after),
-        [contents(spec.test, merge)]: file(spec.test, testBlob, regression.text),
+        [contents(spec.test, merge)]: file(spec.test, testBlob, regression(spec).text),
     };
     for (const [reference, answers] of [
         [other, { [compareCall(other)]: { status: 'ahead' }, [commitCall(other)]: { sha: other, parents, files: [] } }],

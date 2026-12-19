@@ -1,18 +1,18 @@
 ---
 status: "implemented"
 executed: true
-evidence: ["server/overlord/investigation/read-plan.ts and tests/unit/overlord/investigation/read-plan.test.ts"]
+evidence: ["https://github.com/JFusco/the-office/pull/2027"]
 source_tool: "Codex"
 source: "Office harness audit, Phase 8"
 topics: ["session-evidence"]
-digest: "50afcd29689d65fe217613d3e77334cb3f5bac1cf01b42284dfa39d02777ac07"
+digest: "55713c67bfea4469ae492301db15b02c84d2c072452ac687f95d1ce57c1066db"
 ---
 
 # Make delegation, budgets and approvals fit the task
 
 **Priorities 8 through 10.** Let one owner finish ordinary discussions and invite help for missing evidence, authority or required independent judgment. Keep an open IT request visible after an acknowledgment. Let code account for unchanged CTO goals. Measure project and role queue waits before changing concurrency.
 
-Expose remaining time, retries and stop rules to workers. Allow Overlord to group independent authorized reads within the existing limits. Check for useful progress at timeout before increasing budgets. Allow private feature drafts when project policy permits and material decisions are settled. Preserve manual mode, holds and permission for publication, paid work and release.
+Expose remaining time, retries and stop rules to workers. Check for useful progress at timeout before increasing budgets. Allow private feature drafts when project policy permits and material decisions are settled. Preserve manual mode, holds and permission for publication, paid work and release.
 
 **Exit condition.** A multi-step investigation retains its evidence within the known budget. A private draft can progress without creating tickets or starting delivery. The original owner returns a supported answer or names the remaining blocker and owner.
 

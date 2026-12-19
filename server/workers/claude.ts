@@ -1,5 +1,3 @@
-import type { RepairRoute } from '../telemetry/repair-routes';
-
 export const DEVELOPER_MODEL='claude-opus-5-5';
 export const DEVELOPER_EFFORT='medium';
 export function claudeArguments(schema:object,sessionId:string,readOnly:boolean,dirs:string[],resumeSession='') {
@@ -10,11 +8,6 @@ export function claudeArguments(schema:object,sessionId:string,readOnly:boolean,
   return args;
 }
 
-/** A fresh session in the authorized checkout. Readers cannot ask for shell or editor tools. */
-export function claudeRepairArguments(route: RepairRoute, schema: object, attemptId: string) {
-  if(route.provider!=='claude'||route.model!==DEVELOPER_MODEL) throw new Error('Unexpected Claude repair model');
-  return invocation(schema,attemptId,route.readOnly,route.effort,route.readOnly?'Read,Glob,Grep':'Read,Glob,Grep,Bash,Edit,Write');
-}
 function invocation(schema:object,sessionId:string,readOnly:boolean,effort:string,tools:string) {
   return ['--print','--model',DEVELOPER_MODEL,'--effort',effort,'--output-format','stream-json','--verbose','--json-schema',JSON.stringify(schema),'--session-id',sessionId,
     '--safe-mode','--restricted','--strict-mcp-config','--no-chrome','--settings','{"disableAllHooks":true}',

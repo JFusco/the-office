@@ -21,7 +21,6 @@ draft: github-reconciliation
 
 - `AGENTS.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/cli.ts`
 - `server/incidents/fix-identity.ts`
 - `server/incidents/incident-command.ts`

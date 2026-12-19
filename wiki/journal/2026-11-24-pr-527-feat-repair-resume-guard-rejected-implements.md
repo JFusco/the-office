@@ -20,7 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/delivery/pipeline/approach.ts`
 - `server/delivery/pipeline/stop-reason.ts`
 - `server/delivery/recovery/implementation/requeue-waited-implement.ts`

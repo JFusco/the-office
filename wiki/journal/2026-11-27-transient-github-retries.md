@@ -49,7 +49,6 @@ in fact landed.
 
 - **Outbox:** the stop is kept out of the outbox.
 - **Incident ledger:** reads it as an expected retry.
-- **Overseer:** told about the resulting relabels.
 
 ## Evidence
 

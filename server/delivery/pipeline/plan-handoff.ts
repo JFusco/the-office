@@ -85,11 +85,6 @@ export async function planBinding(delivery: GitHubDelivery, job: TicketJob, issu
     return binding;
 }
 
-/** A recovery can only read this proof. It never borrows the scheduler's delivery authority. */
-export function rejectedPlanBinding(delivery: GitHubDelivery, job: TicketJob, issue: StageContext['issue'], proposal: StageResult) {
-    return readPlanBinding(delivery, job, issue, proposal, true, true);
-}
-
 async function readPlanBinding(delivery: GitHubDelivery, job: TicketJob, issue: StageContext['issue'], proposal: StageResult,
     dispatch: boolean, recovered: boolean) {
     const { store, sessionBridge } = delivery;

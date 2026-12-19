@@ -26,7 +26,7 @@ export interface MetadataParkBinding {
     inputSha256: string;
     /** The pull request the review read, with a digest of its title and body. */
     pr: { number: number; url: string; head: string; branch: string; contentSha256: string };
-    /** Retained only when safe to send to the independent session. Older records have only the digest. */
+    /** Historical review bytes can be part of the saved park digest. New parks store only the hash. */
     reviewed?: { title: string; body: string };
     route: MetadataParkRoute;
     /** `job.boardUpdates.length` when the park was recorded: only the updates after it are this park's. */
@@ -35,7 +35,7 @@ export interface MetadataParkBinding {
     observed: string[];
     /** Every required card, read back in Block before the decision comment was first sent. */
     verified?: { items: string[]; at: string };
-    /** Who requested reassessment of this published park and head. */
+    /** Only operators can request a new recheck. Keep existing receipt-bound requests readable. */
     recheck?: { head: string; parkSha256: string; requestedAt: string } &
         ({ actor: 'operator' } | { actor: 'overlord'; receipt: string; suggestion?: { body: string; evidence: string[] } });
 }

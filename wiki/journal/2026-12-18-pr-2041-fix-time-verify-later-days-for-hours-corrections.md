@@ -20,8 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overlord.md`
 - `server/time/hours-correction-readback.ts`
 - `server/time/hours-history.ts`
 - `server/time/hours-measurement.ts`
-- `tests/unit/time/hours-correction.test.ts`

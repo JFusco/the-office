@@ -5,7 +5,7 @@ evidence: ["JFusco/the-office#853 covers the board cost field and tests/unit/git
 source_tool: "codex"
 source: "review-plan 03146073-27e6-41c0-a397-90b91f6232cb"
 topics: ["office-ui-and-telemetry"]
-digest: "2230338aa66f3b4ecf8a4f2d801b92a8b13e04416991a4b78662b4ff0d173ff5"
+digest: "63825194539983c1e3e0755b4270ab2e2e4c1ebe832515bd729e2612608a07bd"
 ---
 
 # JFusco/the-office #656 — recurring GitHub polling cost
@@ -91,7 +91,7 @@ For C, carrying over the inferred 18.83 seconds of overhead gives `q = 3,600 / 1
 | 5 / 5 | 2,683 | 1,848 | 1,682 | 1,306 | 1,613 |
 | 3 / 7 | 2,518 | 1,738 | 1,593 | 1,067 | 1,374 |
 
-Ten active projects exceed the 1,700 in-scope target by about **205 pages** in the full-window scenario. With zero issue hits, the projection is **2,123 in scope and 2,430 including notices**. At one charged core request per modelled page, 2,211 leaves about 2,289 before the reference 4,500 hold threshold on a 5,000 limit. Confirmations, delivery, opaque calls, the Overseer and other account traffic draw on actual principal/resource windows. The notice assumption also gives about 153 opaque invocations at ten projects. [RES-003, RES-019]
+Ten active projects exceed the 1,700 in-scope target by about **205 pages** in the full-window scenario. With zero issue hits, the projection is **2,123 in scope and 2,430 including notices**. At one charged core request per modelled page, 2,211 leaves about 2,289 before the reference 4,500 hold threshold on a 5,000 limit. Confirmations, delivery, opaque calls and other account traffic draw on actual principal/resource windows. The notice assumption also gives about 153 opaque invocations at ten projects. [RES-003, RES-019]
 
 **GraphQL projection.** For mean board depth `b` and board hits `h`, active board pages are `(m + p − h) × b`, plus PR roots and child pages for the monitor inventory. If board hits achieve the same full-window assumption, active board traversals fall from 103.17 to 81.28 per hour. With depth one to three and one PR root per refresh, ten active projects project to 1,607–3,670 direct pages before B and 1,388–3,014 after B. Quiet projects use about `25.93 × b` board pages and 12.97 PR roots each under the pairing assumptions. One opaque discovery call per open PR per poll would give about 457 invocations for ten active projects with one PR each. Use measured points and unknown-cost counts from A0 before concluding that the GraphQL budget suffices.
 

@@ -258,7 +258,7 @@ A verified executable refusal can establish that the Office capture stopped befo
 launch. The original worker's own tool effects and workflow failure cause remain
 separate questions. [Prelaunch refusal read-back](../journal/2026-12-05-workflow-log-prelaunch-refusal.md)
 
-An unresolved stop can reach Overlord for isolated investigation even when its cause has no automatic remedy. The team keeps authority over delivery. An IT check, a command result and the disappearance of a blocked row do not prove that the original objective was met. See the [investigation journal](../journal/2026-12-14-blocked-work-investigations.md).
+Keep stopped work in the PM queue and retain its original outbox item when follow-up is needed. Verify the outcome against the original ticket or maintenance run. A successful IT check, an accepted command or the disappearance of a blocked row alone cannot establish completion.
 
 ## Slack merge recipient identity
 
@@ -267,3 +267,5 @@ The Office resolves the recipient from current directory reads before the sender
 ## Shared promotion and optional evidence
 
 A staging promotion can cover several tickets. Recover an uncertain creation against the same repository and branches before allowing another create. Joining a PR cannot establish which request opened it. A separate, optional comparison observation can reuse a passing result for the same verified inputs. It has no role in accepting a change or authorizing a write. [Evidence and ownership](../journal/2026-12-15-evidence-ownership.md)
+
+[Project recovery and learning](../journal/2026-12-18-project-recovery-ownership.md) keeps delivery decisions with the owning project and verified lessons with Harper.

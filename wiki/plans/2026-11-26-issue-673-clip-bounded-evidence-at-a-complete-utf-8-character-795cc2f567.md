@@ -5,7 +5,7 @@ evidence: ["tests/unit/github/pr-evidence.test.ts and tests/unit/leadership/goal
 source_tool: "repository"
 source: "/Users/joe.fusco/.codex/review-runs/ad412866-c601-41cd-950e-89cf1444cfca/final.md"
 topics: ["office-ui-and-telemetry"]
-digest: "795cc2f5677ae13b084b360942a0dc8297caa20ecf568cbdf40474589f68cd54"
+digest: "edcf688fdae1b5ced5a142dc27fb0896c868a52533f8aba2ff1a9f3ba0a0e875"
 ---
 
 # Issue 673 — clip bounded evidence at a complete UTF-8 character
@@ -26,4 +26,4 @@ The shared edit reaches `githubPRDescription` at `server/github/pr-evidence.ts:5
 - [ ] Archive the executed plan with evidence, add the dated journal entry, update the affected existing wiki topic and refresh the wiki graph in this delivery per `wiki/MECHANICS.md`. Verify the hosted Wiki integrity check.
 - [ ] Open a separate PR with `Closes #673` and record the review and verification. Merge after issue 672’s PR has merged and hosted Quality and the required checks pass. Synchronize local `main`.
 - [ ] Confirm issue 673’s branch tip matches the PR head that merged. Remove its clean worktree, local branch and any surviving remote branch at that head per `AGENTS.md:240–245`.
-- [ ] Leave deployment to the Overseer after issue 533’s measurement hold ends at 15:55:42Z.
+- [ ] Defer deployment until after issue 533’s measurement hold ends at 15:55:42Z.

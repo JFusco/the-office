@@ -22,7 +22,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/incidents/repair/dispatch-resume.ts`
 - `server/incidents/repair/dispatch-transition-resume.ts`
 - `server/incidents/repair/resume-arrivals.ts`

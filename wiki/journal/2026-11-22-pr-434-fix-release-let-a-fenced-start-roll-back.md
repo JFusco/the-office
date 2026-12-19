@@ -20,7 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/release/fenced-start-writes.ts`
 - `server/release/rollback.ts`
 - `server/release/snapshot-stores.ts`

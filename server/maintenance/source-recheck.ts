@@ -12,7 +12,7 @@ const receipt = z.strictObject({
 });
 
 /** Both sides of exactly one failed, pre-worker scan. No narrated error selects the route. */
-export function sourceStop(state: OfficeSnapshot, id: string) {
+function sourceStop(state: OfficeSnapshot, id: string) {
     if (!state.project || !accessibilitySources(state.project) || !id) return;
     const runs = state.maintenance?.runs ?? [], points = state.coordination?.checkpoints ?? [];
     const matches = runs.filter(run => run.id === id);
@@ -34,7 +34,7 @@ export function sourceStop(state: OfficeSnapshot, id: string) {
     return { run, point, key: digest([state.project.repository, state.project.target, original, point]) };
 }
 
-export const recheckProof = (key: string, record: Omit<SourceRecheck, 'proof'>) => digest([
+const recheckProof = (key: string, record: Omit<SourceRecheck, 'proof'>) => digest([
     key, record.packetId, record.sha256, record.latest.run, record.latest.attempt,
     record.latest.revision, record.issueCount, record.checkedAt, record.gaps,
 ]);

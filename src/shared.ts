@@ -427,7 +427,7 @@ export interface TicketJob {
         nativeResultSha256?: string;
         /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
         planningSha256?: string;
-        /** Original stop retained when Overlord admits one independent assessment. */
+        /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
         implementRefusal?: {
@@ -1434,8 +1434,6 @@ export interface ITState {
     services: ServiceHealth[];
 }
 export interface HealthReport {
-    investigations?: { id: string; subject: string; first: string; at: string; stage: string; state: string;
-        owner: string; finding: string; next: string; nextAt: string | null; rows: number }[];
     checkedAt: string;
     context: string;
     services: ServiceHealth[];

@@ -3,15 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backup } from 'node:sqlite';
 import { afterEach, expect, test } from 'vitest';
+import { operatorRollbackCredential } from '../../../server/github/identity/child-credentials';
+import { currentWriteCredential } from '../../../server/github/identity/write-credential-scope';
 import { bindGitHubIdentity } from '../../../server/github/identity/identity-runtime';
 import { Store } from '../../../server/store/store';
-import { correctHours } from '../../../server/time/hours-correction';
-import { hoursCorrectionId, settleHoursCorrection } from '../../../server/time/hours-correction-readback';
-import { assessHours } from '../../../server/time/hours-proof';
+import { hoursCorrectionId } from '../../../server/time/hours-history';
+import { settleHoursCorrection } from '../../../server/time/hours-correction-readback';
 import { timeLedger, TimeLedger } from '../../../server/time/time-ledger';
 import { readBackTime } from '../../../server/time/time-readback';
 import type { command } from '../../../server/workers/process';
-import { hoursFixture } from './hours-fixture';
+import { hoursFixture, restoreCorrection, savedProof } from './hours-fixture';
 
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => {
@@ -19,11 +20,11 @@ afterEach(() => {
     roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }));
 });
 
-async function setup() {
-    const fixture = hoursFixture(), { store, entryId } = fixture;
+function setup() {
+    const fixture = hoursFixture(), { store } = fixture;
     stores.push(store);
     bindGitHubIdentity(store, { config: () => undefined });
-    const proof = (await assessHours(store, entryId, fixture.execute))!;
+    const proof = savedProof(fixture);
     const effectId = hoursCorrectionId(store, proof.publicationId);
     let writes = 0;
     const lost: typeof command = async (...args) => {
@@ -35,14 +36,11 @@ async function setup() {
 }
 
 test.each(['dispatching', 'uncertain', 'verified'] as const)('the scheduler reconciles a restart at %s without another send', async stage => {
-    const { store, board, retry, proof, lost, effectId, writes } = await setup();
-    const interrupted = await correctHours(store, proof, () => true, lost);
-    expect(interrupted.status).toBe('uncertain');
-    expect(store.getEffect(effectId)).toMatchObject({ status: 'uncertain' });
-    expect(JSON.stringify(store.getEffect(effectId))).not.toContain('sensitive provider output');
+    const { store, board, retry, proof, lost, effectId, writes } = setup();
+    restoreCorrection(store, proof);
     board.value = proof.intendedValue;
     board.updatedAt = store.clock.now().toISOString();
-    // Save the two adjacent crash windows as well as the actual interrupted dispatch.
+    // Reopen the two adjacent crash windows as well as an uncertain dispatch.
     if (stage !== 'uncertain') store.updateEffect(effectId, 'uncertain', intent => {
         intent.status = stage;
         intent.error = '';
@@ -62,16 +60,40 @@ test.each(['dispatching', 'uncertain', 'verified'] as const)('the scheduler reco
     expect(reopened.getEffect(effectId)?.status).toBe('verified');
     expect(timeLedger(reopened).entries[0].status).toBe('posted');
     expect(timeLedger(reopened).publications?.at(-1)?.id).toBe(effectId);
-    expect((await correctHours(reopened, proof, () => false, lost)).status).toBe('verified');
-    expect(writes()).toBe(1);
+    await readBackTime(reopened, retry.id, lost);
+    expect(timeLedger(reopened).publications?.filter(row => row.id === effectId)).toHaveLength(1);
+    expect(writes()).toBe(0);
+});
+
+test.each(['uncertain', 'verified'] as const)('a saved operator rollback still scopes the %s receipt read', async stage => {
+    const { store, board, retry, proof, lost, effectId, writes } = setup();
+    restoreCorrection(store, proof);
+    board.value = proof.intendedValue;
+    board.updatedAt = store.clock.now().toISOString();
+    store.updateEffect(effectId, 'uncertain', intent => {
+        intent.writer!.grant = { kind: 'operator', revokes: 'prior' };
+        intent.status = stage;
+        if (stage === 'verified') {
+            intent.receipt = { value: board.value, updatedAt: board.updatedAt };
+            intent.verifiedAt = board.updatedAt;
+        }
+    });
+    const reads: ReturnType<typeof currentWriteCredential>[] = [];
+    expect(await settleHoursCorrection(store, retry.id, async (...args) => {
+        reads.push(currentWriteCredential());
+        return lost(...args);
+    })).toBe(true);
+    expect(reads).toEqual([operatorRollbackCredential()]);
+    expect(currentWriteCredential()).toBeUndefined();
+    expect(writes()).toBe(0);
 });
 
 test.each(['earlier', 'conflicting', 'stale timestamp', 'permission lost', 'new work'])('an uncertain correction stays read-only when %s', async change => {
-    const { store, proof, board, lost, retry, ledger, addWork, effectId, writes } = await setup();
+    const { store, proof, board, lost, retry, ledger, addWork, effectId, writes } = setup();
     const entry = ledger.entries[0], originalNote = retry.readbackNote;
     const covered = structuredClone(retry.covered), baseline = structuredClone(ledger.baselines![retry.key]);
     entry.detail = originalNote;
-    expect((await correctHours(store, proof, () => true, lost)).status).toBe('uncertain');
+    restoreCorrection(store, proof);
     if (change !== 'earlier') board.value = change === 'conflicting' ? 4 : proof.intendedValue;
     if (change !== 'stale timestamp') board.updatedAt = store.clock.now().toISOString();
     if (change === 'permission lost') board.canUpdate = false;
@@ -81,7 +103,6 @@ test.each(['earlier', 'conflicting', 'stale timestamp', 'permission lost', 'new 
     expect(entry.detail).toContain(change === 'new work' ? 'local hours measurement' : 'exact provider receipt');
     expect(store.state.outbox.find(item => item.id === `time:${entry.id}`)?.detail).toBe(entry.detail);
     const detail = entry.detail;
-    expect((await correctHours(store, proof, () => true, lost)).status).toBe('uncertain');
     expect(await settleHoursCorrection(store, retry.id, lost)).toBe(false);
     await new TimeLedger(store, lost).sync(retry.key);
     expect(store.getEffect(effectId)?.status).toBe('uncertain');
@@ -89,13 +110,13 @@ test.each(['earlier', 'conflicting', 'stale timestamp', 'permission lost', 'new 
     expect(retry).toMatchObject({ status: 'uncertain', readbackNote: originalNote, covered });
     expect(ledger.baselines![retry.key]).toEqual(baseline);
     expect(store.state.events.filter(event => event.kind === 'time-readback')).toHaveLength(1);
-    expect(writes()).toBe(1);
+    expect(writes()).toBe(0);
 });
 
 test.each(['scheduler', 'manual'])('a late %s read cannot overwrite a verified correction', async source => {
-    const { store, proof, board, lost, retry, ledger, effectId, writes } = await setup();
+    const { store, proof, board, lost, retry, ledger, effectId, writes } = setup();
     const ordinary: typeof command = async () => {
-        await correctHours(store, proof, () => true, lost);
+        restoreCorrection(store, proof);
         board.value = proof.intendedValue;
         board.updatedAt = store.clock.now().toISOString();
         await settleHoursCorrection(store, retry.id, lost);
@@ -106,12 +127,12 @@ test.each(['scheduler', 'manual'])('a late %s read cannot overwrite a verified c
     else await new TimeLedger(store, ordinary).sync(retry.key);
     expect(ledger.entries[0]).toMatchObject({ status: 'posted', detail: ledger.publications?.at(-1)?.detail });
     expect(store.getEffect(effectId)?.status).toBe('verified');
-    expect(writes()).toBe(1);
+    expect(writes()).toBe(0);
 });
 
 test.each([false, true])('a read-back conflict after an interrupted commit preserves the current entry (concurrent settlement %s)', async concurrent => {
-    const { store, proof, board, ledger, lost, effectId, retry, writes } = await setup();
-    await correctHours(store, proof, () => true, lost);
+    const { store, proof, board, ledger, lost, effectId, retry, writes } = setup();
+    restoreCorrection(store, proof);
     const savedReceipt = { value: proof.intendedValue, updatedAt: store.clock.now().toISOString() };
     store.updateEffect(effectId, 'uncertain', intent => {
         intent.status = 'verified';
@@ -134,5 +155,5 @@ test.each([false, true])('a read-back conflict after an interrupted commit prese
         expect(publication?.id).toBe(retry.id);
         expect(ledger.entries[0]).toMatchObject({ status: 'uncertain', detail: expect.stringContaining('exact provider receipt') });
     }
-    expect(writes()).toBe(1);
+    expect(writes()).toBe(0);
 });

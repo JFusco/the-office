@@ -13,6 +13,6 @@ The drawer shows the five most recent recorded events and can expand to earlier 
 
 The queue briefly pulses the changed ticket marker. In the drawer a Motion envelope marks a handoff, a return arrow marks repair, and a check animation marks verified completion. The UI uses the Office's Tailwind tokens and honors both Office and system reduced-motion settings. Reopening a drawer, reconnecting, and receiving the same observation leave the animation still. A disconnected stream shows **Last confirmed** with the observation time.
 
-PR #550 merged at `5b3ba3994bb03623b743d2a1e5b9c0e4361a10df`. The independent recheck verified all 17 repairs. Eleven Chromium fixture checks passed, including the desktop and mobile timeline, reduced motion, cross-project selection, focus and scroll retention, and the drawer's WCAG 2.2 AA audit. Claude Overseer deployed the merge commit, and the Office health endpoint reported the matching release hash.
+PR #550 merged at `5b3ba3994bb03623b743d2a1e5b9c0e4361a10df`. The independent recheck verified all 17 repairs. Eleven Chromium fixture checks passed, including the desktop and mobile timeline, reduced motion, cross-project selection, focus and scroll retention, and the drawer's WCAG 2.2 AA audit. After deployment, the Office health endpoint reported the matching release hash.
 
 [Archived plan](../plans/2026-11-24-live-ticket-timeline-e55e366158.md) · [Implementation PR #550](https://github.com/JFusco/the-office/pull/550)

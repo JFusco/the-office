@@ -5,7 +5,7 @@ evidence: ["https://github.com/JFusco/the-office/issues/524 and tests/unit/incid
 source_tool: "claude"
 source: "review-plan run 04c7bc43 refined plan"
 topics: ["releases-and-incidents"]
-digest: "093b51f84f6b2f8909588a944cf45a9a67e238ec7d681e416d50c6faaa32c61c"
+digest: "7767fd23ea028715c642d290dfd64cf618dd718c0c7228d421f566606e6748e2"
 ---
 
 # #524 — Resume a stopped assignment review after a fix
@@ -38,7 +38,7 @@ Joe chose **“Resume it once.”** An otherwise eligible stopped review gets on
 
 - [ ] In `moved-by-hand.ts`, let `movedByHand` take the event kinds to query, defaulting to the existing job command list. For intake, pass `assignment-recheck` and `pickup-deferred` only. Query the receipt key with event ID strictly greater than `stood.event`, even after the review disappears. Describe the result as an operator command for the review’s **ticket**. A successor review shares that key. Delivery tickets continue through `ticketMovedByHand`.
 
-- [ ] Document the intake baseline in `src/contracts/work.ts` and the intake meanings of the existing `ResumeRefusal` codes in `src/contracts/incidents.ts`. Update the support summary, route and refusal rows, assignment-review subsection and outcomes in `docs/overseer.md`. Update the dispatch paths, synchronous admission and outcome rules in `docs/office-process.md`, including the passages at lines 1196, 1272, 1299 and 1375. Explain the one-per-fix allowance at spent budgets, both operator commands, and the two review boundaries. Admission requeues the review locally. On a non-hands-off project the ordinary pump may reach a paid read-only PM run with a 15-minute timeout after checking assessment, assignment, holds and pilot ownership. Hands-off intake uses its existing deterministic path.
+- [ ] Document the intake baseline in `src/contracts/work.ts` and the intake meanings of the existing `ResumeRefusal` codes in `src/contracts/incidents.ts`. Update the support summary, route and refusal rows, assignment-review subsection and outcomes in `docs/incidents.md`. Update the dispatch paths, synchronous admission and outcome rules in `docs/office-process.md`, including the passages at lines 1196, 1272, 1299 and 1375. Explain the one-per-fix allowance at spent budgets, both operator commands, and the two review boundaries. Admission requeues the review locally. On a non-hands-off project the ordinary pump may reach a paid read-only PM run with a 15-minute timeout after checking assessment, assignment, holds and pilot ownership. Hands-off intake uses its existing deterministic path.
 
 ## Verification before merge
 

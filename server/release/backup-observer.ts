@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { database, project } from '../overlord/read-checkpoint';
+import { database, project } from './legacy-checkpoint';
 import type { RecoveryDependency } from './backup-dependencies';
 import type { BackupInventory, StoreSchema } from './backup-stores';
 import { acquireDeployLock, deployLockPath } from './deploy-lock';
@@ -35,7 +35,7 @@ function privateHistory(dataRoot: string) {
     return { archive: { directory, files }, records };
 }
 
-/** The deploy lock does not exclude a wake. Acquire the observer's own mutex even when its first decision is pending. */
+/** Older releases use a separate mutex here. Respect it during upgrades and rollback. */
 export async function backupObserver(dataRoot: string, staging: string, inventory: BackupInventory,
     schemaOf: (db: DatabaseSync) => StoreSchema, copy: (db: DatabaseSync, path: string) => Promise<unknown> = backup) {
     const dir = resolve(dataRoot, 'overlord'), root = stat(dir);

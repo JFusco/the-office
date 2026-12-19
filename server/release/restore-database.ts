@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import type { OfficeKnowledge, OfficeSnapshot } from '../../src/shared';
-import { project as observer } from '../overlord/read-checkpoint';
+import { project as observer } from './legacy-checkpoint';
 import { observerProof } from './observer-proof';
 import { ControlStore } from '../store/control-store';
 import { readSaved, savedText } from '../store/saved-state';

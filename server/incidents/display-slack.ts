@@ -24,13 +24,6 @@ export const historicalSlackDisplay = defineDisplay({
     title: 'Expired Slack activity describes the last recorded delivery when refresh fails',
     args, observed: [expired], expected: [historical],
     evidence: 'Display only. At 24 hours currentServices labels a saved Slack receipt Previously working yet describes it as recent. The detail should describe the last recorded message.',
-    instruction: [
-        'Insert these three lines immediately before the return that spreads service in the expiry branch:',
-        "        const detail = service.id === 'slack' && service.kind === 'activity'",
-        "            ? service.detail.replace(/^Within the last 24 hours, a message /, 'The last recorded message ')",
-        '            : service.detail;',
-        'In that return replace only "? service.detail :" with "? detail :".',
-    ].join('\n'),
     render: () => currentServices(...args),
 });
 

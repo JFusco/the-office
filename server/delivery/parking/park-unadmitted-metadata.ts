@@ -3,7 +3,6 @@ import { deliveryInputSha256 } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessDelivers } from '../harness/scope';
-import { reviewCopy } from './description-context';
 import { park } from './park';
 import { cardResumeRoute } from './card-resume-route';
 import { metadataParkWords, metadataStopWords } from './metadata-park-words';
@@ -42,5 +41,5 @@ export async function parkUnadmittedMetadata(delivery: GitHubDelivery, job: Tick
     await park(delivery, job, result, { ...metadataParkWords(decision, route.pickup.name), metadata: {
         step: decision.step, resultSha256: decision.resultSha256, inputSha256: decision.inputSha256,
         pr: { number: decision.pr.number, url: decision.pr.url, head: decision.pr.head, branch: decision.pr.branch, contentSha256: digest({ title: decision.pr.title, body: decision.pr.body }) },
-        reviewed: reviewCopy(decision.pr), route, boardStart: job.boardUpdates?.length ?? 0, observed: [] } });
+        route, boardStart: job.boardUpdates?.length ?? 0, observed: [] } });
 }

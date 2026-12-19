@@ -8,8 +8,7 @@ import { dispatchResumes, type ResumeArrivalsInput } from '../../../server/incid
 import { ResumeControl } from '../../../server/incidents/repair/resume-control';
 import { releaseWatch } from '../../../server/incidents/repair/running-release';
 import { repairSubject } from '../../../server/incidents/subject-digest';
-import { bindEvent, repairCase, startEvent } from '../../../server/overlord/repair-case';
-import { check, displayOffice, installation, merge, source } from './display-fixture';
+import { check, displayOffice, installation, merge } from './display-fixture';
 import { fakeGitHub, historyCall, REPO } from './github-fake';
 import { later } from './incident-fixture';
 
@@ -26,15 +25,14 @@ export function laterDisplay(answer: unknown = ancestry, spec = buildDisplay) {
         copyFileSync(path, join(data, path));
     }
     const [observed] = sync({ ...check(), probe: spec.probe, selector: spec.before }).incidents;
-    const { id } = observed, { key } = repairCase(observed);
-    const begin = startEvent(observed, issue);
-    const { incident } = recordIncidentEvent(ledger, id, begin.eventId, observed.revision, {
+    const { id } = observed;
+    const { incident } = recordIncidentEvent(ledger, id, 'display-start', observed.revision, {
         kind: 'repair-started', request: { kind: 'repair-started', issue },
         issue: { repository: REPO, number: issue, url: 'https://github.com/' + REPO + '/issues/' + issue },
     }, later(1));
-    const binding = bindEvent(incident, merge, [displayBinding(repairSubject(observed.subjects[0]))])!;
-    recordIncidentEvent(ledger, id, binding.eventId, incident.revision, {
-        kind: 'fix-bound', request: { kind: 'fix-bound', reference: merge, bindings: binding.bindings },
+    const bindings = [displayBinding(repairSubject(observed.subjects[0]))];
+    recordIncidentEvent(ledger, id, 'display-bound', incident.revision, {
+        kind: 'fix-bound', request: { kind: 'fix-bound', reference: merge, bindings },
         fix: { commit: merge, onMain: true, pullRequest: null },
     }, later(2));
     control.enable(0, 'synthetic check', later(3));
@@ -48,6 +46,6 @@ export function laterDisplay(answer: unknown = ancestry, spec = buildDisplay) {
         allowed: () => true, now: () => later(4), report: message => { throw Error(message); } });
     const run = (over: Partial<ResumeArrivalsInput> = {}) => dispatchResumes({ control, ledger, display,
         running: watch.holding, entries: [], now: () => later(6), fenced: () => false, ...over });
-    return { id, key, data, file, call, source, spec, binding, control, ledger, identity, loaded, display, github,
+    return { id, data, file, call, spec, display, github,
         release, watch, run, current: () => ledger.get(id)!, events: () => ledger.events(id) };
 }

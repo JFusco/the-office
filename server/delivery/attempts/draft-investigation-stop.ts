@@ -1,6 +1,15 @@
 import { workKey, type TicketJob, type WorkClaim } from '../../../src/shared';
-import { isInvestigationClaim } from '../../overlord/investigation/claim';
 import type { Store } from '../../store/store';
+
+const investigationStage = 'overlord-investigation';
+const investigationOwner = 'Overlord';
+
+/** Only recognize the exact historical read-only claim. Active claims still block delivery. */
+function isInvestigationClaim(claim: WorkClaim, projectId: string): boolean {
+    return claim.work.projectId === projectId && claim.work.kind === 'reconciliation' &&
+        claim.work.id === investigationStage && claim.stage === investigationStage &&
+        claim.owner === investigationOwner && claim.lane === 'operations';
+}
 
 /** Match a historical draft refusal to the persisted read-only claim named as its only blocker. */
 export function draftStoppedByInvestigation(store: Pick<Store, 'project' | 'db'>, job: TicketJob, detail: string): boolean {
@@ -15,7 +24,7 @@ export function draftStoppedByInvestigation(store: Pick<Store, 'project' | 'db'>
         const stop = Date.parse(job.stop.at);
         return claim.id === id && claim.status === row.status && isInvestigationClaim(claim, store.project.id) &&
             row.work_key === workKey(claim.work) && Date.parse(claim.claimedAt) <= stop &&
-            (claim.endedAt ? stop <= Date.parse(claim.endedAt) : ['running', 'stopping'].includes(claim.status));
+            !!claim.endedAt && stop <= Date.parse(claim.endedAt);
     } catch {
         return false;
     }

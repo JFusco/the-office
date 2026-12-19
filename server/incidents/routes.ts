@@ -12,7 +12,7 @@ import { DATA, ROOT } from '../office/config';
 import { declaredWithin } from '../office/http/declared-length';
 import { releaseIdentity, type ReleaseIdentity } from '../office/release-identity';
 import { command } from '../workers/process';
-import { readDisplayFix } from '../overlord/display-proposal';
+import { readDisplayFix } from './read-display-fix';
 import { CitationSchema, sourceVersions } from './cited-sources';
 import { DISMISSAL_CITATIONS, dismissalRequest } from './dismissal';
 import { evidencePacket, PACKET_EVENTS } from './evidence-packet';

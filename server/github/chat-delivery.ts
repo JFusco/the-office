@@ -1,7 +1,7 @@
 import type { TicketJob } from '../../src/shared';
 import { compactSteps } from '../delivery/pipeline/step-history';
 
-export function outstandingBoardUpdates(job: TicketJob) {
+function outstandingBoardUpdates(job: TicketJob) {
     const updates = job.boardUpdates?.filter(update => update.status !== 'verified');
     return updates?.length ? updates : undefined;
 }
