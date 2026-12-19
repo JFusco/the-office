@@ -803,6 +803,7 @@ export interface ReleaseWait {
     minimum: string;
 }
 export interface DeliveryRepairCycle {
+    proposal?: { head: string; round: number; hash: string };
     owner: 'developer';
     findingAttempts: Record<string, number>;
     attempts: number;

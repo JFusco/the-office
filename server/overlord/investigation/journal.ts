@@ -1,3 +1,4 @@
+import { attribution, attributionSummary, type Attribution, type InterventionAction } from './attribution';
 import { requiresObservation } from './outcome';
 import { canRecheck } from './outbox-outcome';
 import { caseSubject } from '../cases/learning';
@@ -10,7 +11,8 @@ import type { Lead } from './sources';
 import { sourceFacts } from './sources';
 import { captureLearning, learningDigest } from '../../knowledge/learning-events';
 
-const recoveryPrefix = 'Original work completed. Prior investigation (causality unproven): ';
+// Allow for the longest attribution summary and a separating space.
+const attributionSpace = 100;
 
 export type Entry = Lead & {
     state: 'working' | 'continue' | 'waiting' | 'interrupted' | 'progressing' | 'unconfirmed' | 'verified';
@@ -23,7 +25,8 @@ export type Entry = Lead & {
     referredAdvice?: string[];
     previouslyOwned?: boolean;
     takeover?: { reason: string; owner: 'overlord' | 'operator' | 'external'; at: string; episode: string };
-    intervention?: { episode: string; evidence?: string; action: 'brief' | 'reconcile' | 'reassess' | 'refresh' | 'wait'; receipt: string; revision: string };
+    intervention?: { episode: string; evidence?: string; action: InterventionAction; receipt: string; revision: string };
+    attribution?: Attribution;
     /** The private log holds the full request and outcomes. Missing results have unknown disposition. */
     turn?: { id: string; request: string; evidence?: string; tools: Partial<Record<Tool,
         { status: 'requested' | 'completed' | 'failed'; result?: string }>> };
@@ -66,7 +69,7 @@ function interventionHistory(store: Store, last: Entry): Entry[] {
             // Both the summary and Harper's catalog entry must fit. Reserve space for
             // the stage, disposition, timestamp and digest that appendLearningFacts adds.
             const evidence = { episode: last.episode, ownerOutcome: 'verified', intervention: decision.intervention, finding: combined };
-            if (recoveryPrefix.length + combined.length <= 1500 && JSON.stringify(evidence).length + 130 <= 1500) {
+            if (attributionSpace + combined.length <= 1500 && JSON.stringify(evidence).length + 130 <= 1500) {
                 decision.finding = combined;
                 return rows;
             }
@@ -87,7 +90,7 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
             provider && (last.state === 'verified' || last.state === 'unconfirmed' ||
                 (last.providerStop?.episode ?? last.episode) !== active.episode))) {
             const at = now.toISOString();
-            store.transaction(() => record(store, { ...last, state: 'interrupted', at, nextAt: at,
+            store.transaction(() => record(store, { ...last, state: 'interrupted', attribution: undefined, at, nextAt: at,
                 rows: active.rows, owner: active.owner, deliveryLane: active.deliveryLane,
                 ...(provider && { providerStop: { episode: active.episode, at } }),
                 next: 'The original stop returned. Check the current evidence.' }));
@@ -99,7 +102,7 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
         if (active && last.state === 'progressing') {
             if (job?.status === 'blocked' || job?.status === 'interrupted') {
                 const at = now.toISOString();
-                store.transaction(() => record(store, { ...last, state: 'interrupted', at, nextAt: at,
+                store.transaction(() => record(store, { ...last, state: 'interrupted', attribution: undefined, at, nextAt: at,
                     rows: active.rows, owner: active.owner, deliveryLane: active.deliveryLane,
                     next: 'Delivery blocked again. Check the new stop and the original outcome.' }));
             }
@@ -116,7 +119,8 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
         store.transaction(() => {
             const recheck = state === 'unconfirmed' && last.actionBinding && canRecheck(store, last.work.id, last.actionBinding);
             const nextAt = active ? now.toISOString() : recheck ? last.nextAt ?? new Date(now.getTime() + 30 * 60000).toISOString() : null;
-            record(store, { ...last, state, next, at: now.toISOString(), nextAt });
+            const credit = state === 'verified' ? attribution(store, last) : undefined;
+            record(store, { ...last, state, attribution: credit, next: credit ? attributionSummary(credit) : next, at: now.toISOString(), nextAt });
             const subject = follow?.source ?? caseSubject(last, store);
             if (state === 'verified' && subject) for (const entry of interventionHistory(store, last)) {
                 const { intervention, finding } = entry;
@@ -127,8 +131,13 @@ export function observe(store: Store, entries: Entry[], current: Lead[]) {
                 const identity = last.intervention ? episode + ':' + learningDigest(result) : episode;
                 const previousId = `${subject.kind}:${subject.id}:recovery:${identity}`;
                 if (last.intervention && store.state.knowledge?.learningConsumed?.some(id => id === previousId || id.startsWith(previousId + ':'))) continue;
+                const outcome = attribution(store, entry);
+                const evidence = last.intervention ? { ...result, finding } : result;
+                const withProof = { ...evidence, attribution: outcome };
+                // Keep the receipt and diagnosis intact when adding proof would truncate Harper's catalog entry.
+                const fits = (outcome.proof || outcome.operatorAssisted) && JSON.stringify(withProof).length + 130 <= 1500;
                 captureLearning(store, subject, follow?.key || last.key, 'recovery', identity,
-                    last.intervention ? { ...result, finding } : result, recoveryPrefix + finding);
+                    fits ? withProof : evidence, attributionSummary(outcome) + ' ' + finding);
             }
         });
     }

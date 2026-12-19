@@ -33,7 +33,7 @@ test('ticketless action reaches the full investigator with private evidence and 
                 expect(prompt).toContain('"role":"pm"');
                 expect(prompt).not.toContain('abcdefgh123');
                 expect(prompt).not.toContain('private.example');
-                expect(prompt).toContain('"operation":null');
+                expect(prompt).toContain('"capabilities":[]');
                 return { session: 'test', provider: 'codex', model: 'test', effort: null,
                     result: turns++ ? answer : { ...answer, read: 'history', takeover: null } };
             }));

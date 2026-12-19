@@ -19,7 +19,10 @@ export function caseContext(store: Store, entry: Entry, facts: ReturnType<typeof
         ticket: ticket && { run: entry.ticketRunId, stage: ticket.stage, parked: ticket.parked, candidateCommit },
         ...history, replyReceipts: receipts, guidance, pendingAdvice: entry.pendingAdvice, handoff: handoff?.status,
         reply: reply && answer, nudge: nudge?.status, diagnosis, recoveries, signals: entry.signals,
-        previous: entry.finding, next: entry.next, rows: entry.rows, detail: job?.detail || run?.error,
+        previous: entry.finding, next: entry.next, intervention: entry.intervention,
+        priorRequest: entry.intervention && store.state.coordination?.requests?.filter(r => r.id === entry.intervention?.receipt)
+            .map(({ status, detail }) => ({ status, detail })),
+        rows: entry.rows, detail: job?.detail || run?.error,
         failedCheckDiagnosis: job?.failedCheckDiagnosis, steps: job?.steps?.slice(-2) || run?.steps?.slice(-1),
     });
     const context: Note = {};

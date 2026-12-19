@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { descriptionSuggestion } from '../supervision/description';
 import type { Entry } from './journal';
 import type { Turn } from './session';
-import type { Choice } from '../supervision/inbox';
 import { redactEvidence } from '../../incidents/redact-evidence';
 import { homedir } from 'node:os';
 
@@ -30,22 +29,15 @@ export function takeover(entry: Entry, at: string, plan?: z.infer<typeof handoff
         reason: redactEvidence(reason.replaceAll(homedir(), '<home>')).slice(0, 320) };
 }
 
-export function capabilities(option?: Choice) {
-    return {
-        operation: option && option.action !== 'brief' ? option.action : null,
-        correction: option?.assessment?.context,
-    };
-}
-
 export const instructions = [
     'You own this case through independent verification. Work through the cause in your workspace before handing anything back.',
     'Compare earlier attempts and receipts with what changed. Never repeat an ineffective action without new evidence.',
     'Use command and read to investigate unfamiliar situations. On tool turns keep takeover null.',
     'Finish with a takeover. Choose owner overlord for ongoing work, external for a dependency or operator only for a decision outside your authority.',
     'Give a concise reason and a concrete next check. For a hold say who can change it and what evidence would resume work.',
-    'Select only an available operation from capabilities or null. Reconcile requests original work read-back. Refresh requests fresh provider observations.',
+    'You choose the remedy. Combine local edits, tests and evidence reads freely. To use a project tool select its operation from capabilities. Choose null when none applies. Verify any outstanding attempt before acting. Reconcile requests original work read-back. Refresh requests fresh provider observations.',
     'Reassess sends a correction through the delivery harness. If correction context is available, supply the complete revised PR body and cite only IDs from correction.checks in description.evidence.',
     'Keep accurate existing content and verify every new claim against the final revision. If proof is missing, report that and do not request the operation.',
-    'Use null description otherwise. Do not combine a requested operation with briefTeam or tool reads.',
+    'For repair, leave your tested changes in the project checkout against HEAD. Include new files with git add -N, do not commit. Explain the diff and tests in finding. Use null description except for reassess. Do not combine a requested operation with briefTeam or tool reads.',
     'A brief is for sharing sourced findings. It never transfers responsibility. Separate immediate work from proposed improvements after verification.',
 ].join(' ');

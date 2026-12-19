@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { coordination } from '../../../../server/scheduling/coordination';
 import { assertStrictOutputSchema } from '../../../../server/workers/structured-output';
+import { caseTools } from '../../../../server/overlord/investigation/case-tools';
 import { available } from '../../../../server/overlord/supervision/inbox';
 import { latest, observe, record } from '../../../../server/overlord/investigation/journal';
 import { reserve, runInvestigation, candidates } from '../../../../server/overlord/investigation/wake';
@@ -28,8 +29,8 @@ function setup() {
     const actions = ['ticket-job:job-a','time:separate'].map(id => ({ id, status: 'open', title: 'Check', detail: 'review', ticket: job.key })) as never[];
     const read = () => supplement(store, [], actions, () => 'clear');
     const candidate = candidates(store, read)[0];
-    const offer = available(store, candidate.lead, candidate.last)!;
     const entry = reserve(candidate, commit)!;
+    const offer = { choices: caseTools(store, candidate.lead, candidate.last, entry.claim) };
     return { commit, store, dir, job, actions, read, candidate, offer, entry, state };
 }
 
@@ -47,7 +48,7 @@ test('the session can investigate an unfamiliar stop and act on the original sub
                 if (turn) expect(prompt).toContain('checked');
                 return { session: 'test', provider: 'codex', model: 'test', effort: null,
                     result: turn++ ? plan : { ...plan, read: 'history', takeover: null } };
-            }, offer), offer);
+            }, offer.choices), offer);
     expect(turn).toBe(2);
     expect(state.requests).toMatchObject([{ key: 'GH-7', head: 'writer', action: 'reconcile-implementation' }]);
     expect(latest(store)[0].intervention?.receipt).toBe(state.requests![0].id);
@@ -71,7 +72,7 @@ test.each([
     const before = store.state.messages.length;
     await runInvestigation(candidate, entry, () => true, (current, save) =>
         investigate(store, entry, privateRoot, { repo: dir, supervise: true } as never, current, save, execute,
-            async () => ({ session: 'test', provider: 'codex', model: 'test', effort: null, result: reply }), choice), choice);
+            async () => ({ session: 'test', provider: 'codex', model: 'test', effort: null, result: reply }), choice?.choices), choice);
     const saved = latest(store)[0];
     expect(saved).toMatchObject({ state: 'waiting', finding: reply.finding,
         takeover: { owner: 'overlord', reason: reply.takeover.reason }, turn: { tools: {} } });
@@ -107,8 +108,9 @@ test('an outbox read requires a fresh observation and does not grant approval', 
     store.clock = { ...store.clock, now: () => new Date(now) };
     const action = { id: 'github', title: 'Provider observation', detail: 'Unavailable', status: 'open', ticket: '' };
     const read = () => supplement(store, [], [action as never], () => 'unknown');
-    const candidate = candidates(store, read)[0], offer = available(store, candidate.lead);
+    const candidate = candidates(store, read)[0];
     const own = reserve(candidate, commit)!;
+    const offer = { choices: caseTools(store, candidate.lead, candidate.last, own.claim) };
     await runInvestigation(candidate, own, () => true, async () =>
         ({ ...plan, takeover: { ...plan.takeover!, operation: 'refresh' } }), offer);
     expect(state.requests).toMatchObject([{ action: 'refresh', lane: 'operations' }]);
