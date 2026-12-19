@@ -14,8 +14,7 @@ import { SaveFeedback } from '../office/SaveFeedback';
 import { useProjectSetting } from '../office/settings/useProjectSetting';
 import { lessonsView, ROLLUP_ROWS, TRIGGER_LABEL } from './lessons-view';
 
-const Preview = import.meta.env.MODE === 'harper-preview'
-  ? lazy(() => import('./BrainSuggestions')) : null;
+const Preview = lazy(() => import('./BrainSuggestions'));
 
 const when = (at: string) => at ? officeTime(at) : '';
 const row = 'border-b border-row-rule py-2 text-11 leading-relaxed';
@@ -52,7 +51,7 @@ export function LessonsPanel({ snapshot, refresh, titled = true }: { snapshot: O
   return <Section data-lessons-panel>
     {titled ? <SectionTitle tabIndex={-1} className="mb-2">Lessons</SectionTitle> : null}
 
-    {Preview && <DrawerTopic title="Brain suggestions" detail="Preview">
+    {snapshot.brainSuggestions && <DrawerTopic title="Brain suggestions" detail="Preview">
       <Suspense fallback={<p role="status">Loading suggestions…</p>}><Preview/></Suspense>
     </DrawerTopic>}
     <DrawerTopic title="Lesson settings"><form className="mt-5 grid gap-3" onSubmit={event => { event.preventDefault(); setFeedbackPage('Lesson settings'); void save('configure-knowledge', { knowledge: { enabled } }).then(saved => { if (saved) setDraft(null); }); }}>

@@ -49,6 +49,7 @@ import { queueCorrectedMetadata } from '../../delivery/publication/corrected-met
 import { revalidateWikiBase } from '../../delivery/recovery/wiki-base/revalidate';
 import { continueWikiBase } from '../../delivery/recovery/wiki-base/continue';
 import { admitWikiBase } from '../../delivery/recovery/wiki-base/admission';
+import { previewEnabled, previewStore, supportsPreview } from '../../knowledge/preview-store';
 import { attemptedFiling } from '../../knowledge/attempted-filing';
 import { approvedGap } from '../../knowledge/filing-eligibility';
 import { recheckLessonCoverage } from '../../knowledge/scheduled-lesson-coverage';
@@ -66,6 +67,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             return json({ error: 'Command is too large' }, 413);
         const parsed = JSON.parse(body);
         const { action, key, scheduled, notifications, time, merges, replacementProject, replacementId, messageId, checkpointId, head, timeClassification, timeScope, discovery, closeoutSupervisionProof, qaCaseSelection, lessonId, knowledge, channel, slackSupersession, lessonPromotion, prMetadataRecovery, historyRetirement, implementationContinuation, qaHandoff, appTrial, workflowAudit } = parsed;
+        if (action === 'configure-brain-suggestions' || action === 'rate-brain-suggestion') {
+            if (!previewEnabled() || !supportsPreview(store)) return json({ error: 'Preview unavailable' }, 404);
+            if (offices.fenced() || url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id)
+                return json({ error: 'An exact project and an open deployment fence are required' }, 409);
+            return previewStore(store).apply(parsed) ? json({ saved: true }) : json({ error: 'Invalid preview command' }, 400);
+        }
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {

@@ -27,6 +27,14 @@ EXITS             superseded | graduated | expired | retired by Joe   (project l
 HARPER TEACHES    at dispatch, at a block, and on lookup
 ```
 
+## Private Brain suggestions
+
+The pilot is off by default. With the Office server flag `OFFICE_HARPER_PREVIEW=1`, open **Knowledge → Lessons → Brain suggestions** and select a project. Each project starts off. Turning it off again stops new suggestions and keeps earlier feedback. Removing the server flag hides the panel and closes both APIs.
+
+Only a single completed engineering delivery can qualify. Harper checks accepted validation and closeout evidence against the locally available merge and its candidate parent. Missing history, mixed changes and private or curation evidence stop the suggestion. Eligible reviews omit other projects’ guidance and use the ordinary retrospective call. A validation check supports a **Proposed practice** only. Possible overlap or incomplete Brain coverage holds the wording back.
+
+**Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. It sends nothing to Brain, reads no Project Memory records and supplies no suggestions to agents.
+
 ## When Harper runs
 
 Each accepted observation keeps its source reference. A new event ID, a later read time or reworded diagnostic alone cannot spend another review. The decision uses the project, typed subject, run, progress since a stop, stage, result and structured facts that affect the next decision. A maintenance readback shares the stopped run's `maintenanceStopKey`. Work that advances and hits a fresh stop can be reviewed again.

@@ -14,11 +14,16 @@ type Entry = { key: string; pr: number; date: string; revision: string; candidat
     Practice & { label: 'Proposed practice' | 'Verified outcome'; observed?: string });
 type Rated = Entry & { rating?: 'Useful' | 'Skip' | null };
 
-// Opened explicitly by the isolated caller only. Private rows never enter Store.state or ordinary snapshots.
+export const previewEnabled = () => process.env.OFFICE_HARPER_PREVIEW === '1';
+export function supportsPreview({ project }: Store) {
+    return projects.includes(project.id) && project.provider === 'github' && project.repository === 'JFusco/' + project.id;
+}
+
+// Private rows never enter Store.state or ordinary snapshots.
 export function previewStore(store: Store) {
     const { db, project } = store;
     const { id, repository, name } = project;
-    if (!projects.includes(id) || project.provider !== 'github' || repository !== 'JFusco/' + id) throw Error('Unsupported project');
+    if (!supportsPreview(store)) throw Error('Unsupported project');
     const bound = () => store.project.id === id && store.project.repository === repository && store.project.provider === 'github';
     db.exec(`CREATE TABLE IF NOT EXISTS brain_preview_settings (project TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS brain_preview (project TEXT, id TEXT PRIMARY KEY, wording TEXT, entry TEXT, rating TEXT)`);

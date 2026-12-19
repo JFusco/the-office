@@ -1,3 +1,4 @@
+import { deliveryPreview } from './delivery-preview';
 import { prepareSuggestion, previewResult, suggestionInstruction } from './brain-suggestion';
 import { reviewWait, busySubjects, subjectReviewClaimed, terminalForReview } from './review-eligibility';
 import { currentTerminalCandidates, recordTerminalCandidate } from './learning-maintenance';
@@ -136,6 +137,10 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         }
     };
     const suspended = () => store.state.paused || store.state.draining || !store.state.knowledge?.enabled;
+    if (context && !context.preview && !companion && subject.kind === 'job') {
+        const preview = await deliveryPreview(store, pending);
+        if (preview) context = { ...context, preview };
+    }
     const first = await prepare(pending, subject);
     const other = companion && !('error' in first) && !suspended() ? await prepare(companion.pending, companion.subject) : undefined;
     const active = store.activeClaims();
@@ -181,9 +186,10 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
         const attemptId = claimId || randomUUID();
         if (!pair) {
             dispatched = true;
-            const save = context?.preview && prepareSuggestion(store, packet, context.preview);
+            const preview = context?.preview;
+            const save = preview && prepareSuggestion(store, packet, preview);
             const schema = save ? previewResult : RetrospectiveResultSchema;
-            const request = save ? suggestionInstruction + prompt : prompt;
+            const request = save && preview ? suggestionInstruction(preview.source.evidenceId) + prompt : prompt;
             const result = schema.parse(await run(request, schema, opts));
             acceptRetrospective(store, currentPrimary, packet, result, attemptId, propose && (lessons => propose(store, id, lessons)),
                 save && (() => save('brainSuggestion' in result ? result.brainSuggestion : null)));
