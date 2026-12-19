@@ -27,7 +27,7 @@ const streams=new Map<string,Set<ServerResponse>>();
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.json':'application/json'};
 const json=(res:ServerResponse,body:unknown,status=200,cache='no-store')=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':cache});res.end(JSON.stringify(body));};
 let sequence=0;
-const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){Object.assign(s,brain.projectDecisions(project));s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s && {...s,features:s.features && sanitizeObject(s.features)};};
+const snapshot=(project:string)=>{const s=state.snapshots[project];if(s){Object.assign(s,brain.projectDecisions(project));if(harper)s.brainSuggestions=true;s.serverTime=new Date().toISOString();s.serviceInstanceId='fixture-service';s.snapshotSequence=++sequence;s.preferences={...state.preferences};s.featureQuestions=fixtureQuestions(Object.values(state.snapshots));}return s && {...s,features:s.features && sanitizeObject(s.features)};};
 const WRITABLE=['quality','reducedMotion','keyboardShortcuts','deliveryToasts','coffeeBreaks','soundVolume','hoverSound','settingSounds','floorSound'];
 // Merge writable preference fields; returns false for an unknown or empty patch, like the real route's 400.
 const mergePreferences=(patch:Record<string,unknown>)=>{const keys=Object.keys(patch||{});if(!keys.length||keys.some(k=>!WRITABLE.includes(k)))return false;state.preferences={...state.preferences,...patch,revision:state.preferences.revision+1};for(const project of streams.keys())push(project);return true;};
@@ -39,14 +39,15 @@ const triageUsers = (provider?: string) => provider === 'azure'
   : [{value:'FixtureUser',label:'Fixture User'},{value:'OtherUser',label:'Other User'}];
 
 const createPreview = dist === resolve('.qa/harper') ? (await import('./fixtures/harper/retrospectives')).previewOffice : undefined;
+if (createPreview) process.env.OFFICE_HARPER_PREVIEW = '1';
 let harper = await createPreview?.();
 process.once('exit', () => harper?.close());
 createServer(async(req,res)=>{
   const url=new URL(req.url||'/',`http://127.0.0.1:${port}`),project=url.searchParams.get('project')||'cec';
   if(harper && url.pathname==='/api/knowledge/brain-suggestions'){
-    if(req.method!=='GET')return json(res,{error:'GET required'},405);
-    try { return json(res,harper.page(url),200,'private, no-store'); }
-    catch { return json(res,{error:'Sample reviews unavailable'},400); }
+    const { knowledgeRoute } = await import('../../server/knowledge/routes');
+    const response = await knowledgeRoute(new Request(url,{method:req.method}),url,harper.stores,url.searchParams.get('project')||'brain');
+    return json(res,await response!.json(),response!.status,'private, no-store');
   }
   if(url.pathname==='/__fixture/reset'){harper?.close();harper=await createPreview?.();state=createFixtureState();brain.close();brain=brainFixture();writes.length=0;return json(res,{reset:true});}
   if(url.pathname==='/__fixture/snapshot'&&req.method==='POST'){const patch=await body(req) as any;Object.assign(state.snapshots[project],patch);if(url.searchParams.get('push')!=='0')for(const selected of streams.keys())push(selected);return json(res,{ok:true});}
@@ -75,7 +76,12 @@ createServer(async(req,res)=>{
     if(req.method==='POST'){
       const data=await body(req) as Record<string,any>;writes.push({at:new Date().toISOString(),method:'POST',path:`${url.pathname}${url.search}`,body:data});
       if(harper && url.pathname==='/api/commands' && ['configure-brain-suggestions','rate-brain-suggestion'].includes(data.action)){
-        return harper.apply(project,data) ? json(res,{saved:true}) : json(res,{error:'Invalid preview command'},400);
+        const { commandRoute } = await import('../../server/office/http/commands');
+        const store = harper.stores.get(project);
+        if (!store) return json(res,{error:'Unknown project'},404);
+        const response = await commandRoute(new Request(url,{method:'POST',body:JSON.stringify(data)}),url,
+            { store, offices: { fenced: () => false } } as Parameters<typeof commandRoute>[2]);
+        return json(res,await response!.json(),response!.status);
       }
       const s=state.snapshots[project];if(!s)return json(res,{error:'Unknown project'},409);
       if (url.pathname === '/api/features' || url.pathname === '/api/features/assess') {

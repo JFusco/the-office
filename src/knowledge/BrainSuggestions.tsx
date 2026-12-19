@@ -39,13 +39,13 @@ export default function BrainSuggestions() {
     }
 
     if (!data) return error ? <p role="alert">{error} <Button onClick={() => setRevision(count => count + 1)}>Retry</Button></p>
-        : <p role="status">Reviewing sample deliveries…</p>;
+        : <p role="status">Loading private suggestions…</p>;
     const selected = data.projects.find(item => item.id === project);
     return <section className="min-w-0 border-b border-section-rule pb-5" aria-label="Brain suggestions">
         <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <SectionTitle className="mb-1"><Brain size={20}/> Brain suggestions <Count>{data.total}</Count></SectionTitle>
-                <p className={mutedCopy}>Harper’s private preview · Synthetic retrospectives<span className="block">Nothing sent to Brain</span></p>
+                <p className={mutedCopy}>Harper’s private preview{import.meta.env.MODE === 'harper-preview' && ' · Synthetic retrospectives'}<span className="block">Nothing sent to Brain</span></p>
             </div>
             <label className={fieldLabel + " max-compact:w-full"}>Project
                 <Select className={selectField} value={project} disabled={pending} onChange={event => { setOffset(0); setProject(event.target.value); }}>
@@ -99,7 +99,7 @@ export default function BrainSuggestions() {
                                 </div>
                                 <div>
                                     <dt className="font-heading">Brain coverage</dt>
-                                    <dd className="mt-1 leading-relaxed text-muted">No matching practice in the completed sample search.</dd>
+                                    <dd className="mt-1 leading-relaxed text-muted">No matching practice in the completed Brain search.</dd>
                                 </div>
                             </dl>
                         </div>

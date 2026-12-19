@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { redactEvidence } from '../incidents/redact-evidence';
 import { learningDigest } from './digest';
+import type { PendingRetrospective, StageResult } from '../../src/shared';
 import type { Store } from '../store/store';
 import type { PreviewStore } from './preview-store';
 import type { RetrospectivePacket } from './retrospective-facts';
 import { RetrospectiveResultSchema } from './retrospective-result';
 
-// Only an explicitly injected preview can extend the ordinary strict response.
-export const previewResult = RetrospectiveResultSchema.extend({ brainSuggestion: z.unknown().optional() });
-export const suggestionInstruction = 'Optionally return one broadly reusable engineering recommendation in brainSuggestion {practice, when, why, check, evidenceId}, or null. Base it solely on this delivery’s accepted validation record. Cite its exact evidenceId. Give the technical condition, rationale and a concrete reproducible check. Use the same technical terms as the evidence. Exclude local workflow, identifiers, private details and any claim of success. Never repeat the suggestion in lessons or improvements.\n';
+export const suggestionInstruction = (evidenceId: string) =>
+    `For brainSuggestion, use only the accepted validation summary at catalog reference ${JSON.stringify(evidenceId)}. Copy that reference into evidenceId. Return null for routine completion, unrelated checks, insufficient evidence, local workflow or private decisions. Otherwise propose one transferable engineering practice with its technical condition, rationale and a reproducible check. Use the validation terms. Exclude identifiers, private details and success claims. Keep this separate from lessons and improvements.\n`;
 
 const restricted = /[\\/@\x00-\x1f]|https?:|www\.|\w+\.\w{2,}\b|\b(?:localhost|github|jira|office|harper|overlord|brain|project memory|outbox|project-specific|repository|repo|pm queue|board lane|slack|team policy|employee|captured activity|recall result|client|customer|internal|private|confidential|transcript|inbox|curation|catalog refresh|pull request|ticket|our|we|my|redacted|[a-f0-9]{7,}|[a-z]+-\d+)\b|#\d+|\d{3}[- .]\d{3}/iu;
 const success = /\b(?:passed|verified|proved|confirmed|worked|fixed|always|guaranteed|eliminated|reduced by|improved by|succeeded|tested successfully)\b|\d+\s*%/i;
@@ -17,8 +17,14 @@ const text = z.string().trim().min(12).max(360).refine(value => safe(value) && !
 const suggestion = z.object({ evidenceId: z.string(), practice: text, when: text, why: text, check: text }).strict();
 
 type Origin = { project: string; repository: string; jobId: string; review: string; revision: string; evidenceId: string };
+// Codex requires a nullable field. Isolate malformed proposals from the ordinary review.
+export const previewResult = RetrospectiveResultSchema.extend({
+    brainSuggestion: suggestion.nullable().catch({ evidenceId: '', practice: '', when: '', why: '', check: '' }).default(null),
+});
+
 export interface PrivatePreview {
     store: PreviewStore;
+    current?: (entry: PendingRetrospective, closeout: StageResult) => boolean;
     source: Origin & {
         kind: 'engineering' | 'curation' | 'private';
         candidate: string;
@@ -42,10 +48,11 @@ export function prepareSuggestion(store: Store, packet: RetrospectivePacket, pre
             current.mergeCommit !== job.head || job.head !== source.revision || !/^[a-f0-9]{40}$/.test(job.head) ||
             current.head !== source.candidate || !/^[a-f0-9]{40}$/.test(current.head) ||
             closeout?.stage !== 'closeout' || closeout.result.outcome !== 'passed' || closeout.result.commit !== job.head ||
+            (preview.current && !preview.current(pending, closeout.result)) ||
             event?.subject.kind !== 'job' || event.subject.id !== job.id || event.origin !== 'work' ||
             event.disposition !== 'accepted' || event.stage !== 'validate' || packet.catalog[event.id]?.kind !== 'learning' ||
             validation?.outcome !== 'passed' || validation.commit !== current.head || learningDigest(validation) !== event.digest ||
-            packet.omitted.conversation || packet.omitted.notes || packet.omitted.learningEvidence ||
+            packet.omitted.learningEvents || packet.omitted.conversation || packet.omitted.notes || packet.omitted.learningEvidence ||
             packet.conversation.length || packet.notes.length || packet.priorReviews?.length || packet.elsewhere?.length ||
             !safe(validation.summary) || !safe(job.detail)) return;
         return validation.summary;

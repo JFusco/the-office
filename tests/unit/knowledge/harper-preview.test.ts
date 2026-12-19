@@ -1,5 +1,10 @@
 import { Store } from '../../../server/store/store';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { assertWorkerSchema } from '../../../server/workers/structured-output';
+import * as processRunner from '../../../server/workers/process';
+import { knowledgeRoute } from '../../../server/knowledge/routes';
+import { commandRoute } from '../../../server/office/http/commands';
 import { examples, type Example } from '../../browser/fixtures/harper/suggestions';
 import { previewStore, suggestionPage } from '../../../server/knowledge/preview-store';
 import { sampleReview } from '../../browser/fixtures/harper/retrospectives';
@@ -11,6 +16,56 @@ function setup(sample: Example = examples[0]) {
     cleanup.push(review.close);
     return review;
 }
+
+test('the gated Office path binds accepted checks to the merged code and rechecks them before saving', async () => {
+    vi.stubEnv('OFFICE_HARPER_PREVIEW', '1');
+    const git = vi.spyOn(processRunner, 'command');
+    try {
+        for (const scenario of ['code', 'mixed', 'stale', 'unbound', 'disabled']) {
+            const { context, done, run, proposal, records, rows, store } = setup();
+            delete context.preview;
+            const parent = 'a'.repeat(40);
+            const addition = (path: string) => `:000000 100644 ${'0'.repeat(40)} ${parent} A\0${path}\0`;
+            git.mockImplementation(async (_, args) => args[0] === 'rev-list'
+                ? [done.mergeCommit, parent, scenario === 'unbound' ? parent : done.head].join(' ')
+                : addition('src/dialog.ts') + (scenario === 'mixed' ? addition('knowledge/page.md') : ''));
+            if (scenario === 'disabled') records.apply({ action: 'configure-brain-suggestions', enabled: false });
+            await run(async (prompt, schema) => {
+                assertWorkerSchema('codex', z.toJSONSchema(schema, { target: 'draft-7' }));
+                const eligible = scenario === 'code' || scenario === 'stale';
+                expect(prompt.includes('brainSuggestion')).toBe(eligible);
+                if (scenario === 'stale') done.steps.at(-1)!.result.summary = 'Different closeout';
+                return schema.parse({ summary: 'Accepted', lessons: [], ...(eligible && { brainSuggestion: proposal }) });
+            });
+            expect(store.state.knowledge!.retrospectives).toHaveLength(1);
+            expect(rows().map(row => row.label)).toEqual(scenario === 'code' ? ['Proposed practice'] : []);
+        }
+    } finally { git.mockRestore(); vi.unstubAllEnvs(); }
+});
+
+test('preview routes stay closed by default and reject ambiguous or fenced writes', async () => {
+    const { store, context } = setup();
+    const url = new URL('http://localhost/api/knowledge/brain-suggestions');
+    const read = () => knowledgeRoute(new Request(url), url, context.stores, store.project.id, context.brain);
+    const write = (query: string, fenced = false) => {
+        const target = new URL('/api/commands?' + query, url);
+        const body = JSON.stringify({ action: 'configure-brain-suggestions', enabled: false });
+        return commandRoute(new Request(target, { method: 'POST', body }), target,
+            { store, offices: { fenced: () => fenced } } as Parameters<typeof commandRoute>[2]);
+    };
+    const project = 'project=' + store.project.id;
+    try {
+        vi.stubEnv('OFFICE_HARPER_PREVIEW', undefined);
+        expect((await read())?.status).toBe(404);
+        expect((await write(project))?.status).toBe(404);
+        vi.stubEnv('OFFICE_HARPER_PREVIEW', '1');
+        expect((await write(project + '&' + project))?.status).toBe(409);
+        expect((await write(project, true))?.status).toBe(409);
+        const response = await read();
+        expect(response?.headers.get('cache-control')).toContain('no-store');
+        expect(await response?.json()).toMatchObject({ projects: [{ enabled: true }] });
+    } finally { vi.unstubAllEnvs(); }
+});
 
 test('only matching independent evidence verifies the accepted claim, once and outside ordinary knowledge', async () => {
     const { store, run, rows } = setup();

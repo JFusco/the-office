@@ -5,7 +5,7 @@ import { maintainLearning } from '../../../../server/knowledge/learning-maintena
 import { completedId } from '../../../../server/knowledge/retrospective-triggers';
 import type { KnowledgeContext } from '../../../../server/knowledge/context';
 import { learningDigest } from '../../../../server/knowledge/digest';
-import { previewStore, suggestionPage } from '../../../../server/knowledge/preview-store';
+import { previewStore } from '../../../../server/knowledge/preview-store';
 import { examples, type Example } from './suggestions';
 
 const slug = (name: string) => name.toLowerCase().replaceAll(' ', '-');
@@ -28,11 +28,14 @@ export function sampleReview(sample: Example, existing?: ReturnType<typeof knowl
     const summary = sample.when + ' ' + sample.check;
     const done = job({ head: candidate, id: sample.claim, requestedAt: store.clock.now().toISOString(), detail: sample.review,
         status: 'completed', stage: 'closeout', pr: 12 + store.state.coordination!.jobs!.length, mergeCommit: commit, steps: [
-            { stage: 'validate', result: result('validate', { commit: candidate, summary }) },
+            { stage: 'validate', result: result('validate', { commit: candidate, summary, evidence: [
+                { kind: 'checks', id: 'check', commit: candidate, summary, path: 'checks', url: '', environment: 'sample', observedAt: sample.date },
+            ] }) },
             { stage: 'closeout', result: result('closeout', { commit }) },
         ] });
     store.state.coordination!.jobs!.push(done);
-    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'validate', '0', done.steps[0].result, summary);
+    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'validate', '1', done.steps[0].result, summary);
+    captureLearning(store, { kind: 'job', id: done.id }, done.key, 'closeout', '2', done.steps[1].result, done.steps[1].result.summary, 'work', true);
     maintainLearning(store);
     const evidenceId = store.state.knowledge!.pending[0]?.opportunities?.[0]?.evidence[0]?.ref ?? '';
     const { practice, when, why, check } = sample;
@@ -75,7 +78,6 @@ export async function previewOffice() {
         }
         const stores = [...projects.values()].map(review => review.records);
         for (const store of stores) store.apply({ action: 'configure-brain-suggestions', enabled: false });
-        return { close, page: (url: URL) => suggestionPage(stores, url.searchParams.get('project') ?? '', Number(url.searchParams.get('offset'))),
-            apply: (id: string, input: unknown) => projects.get(id)?.records.apply(input) };
+        return { close, stores: new Map([...projects].map(([id, review]) => [id, review.store])) };
     } catch (error) { close(); throw error; }
 }

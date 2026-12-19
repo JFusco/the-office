@@ -45,7 +45,8 @@ export async function reviewPacket(store: Store, subject: RetrospectiveSubject, 
     const reading = bounded?.pending ?? pending;
     const frozen = freezeLearningPacket(store, pending, folder, () => {
         const facts = withDemand(appendLearningFacts(retrospectiveFacts(store, subject, reading), reading, store.state.knowledge?.retrospectives), demandFacts(store.state.knowledge, subject, summary => missedQueries(store.dataRoot, summary)));
-        const evidence = withBrainOverlap(context ? withElsewhere(facts, otherProjectLessons(context, store.project.id)) : facts, overlap);
+        // Keep other projects' guidance out of a single delivery's private suggestion input.
+        const evidence = withBrainOverlap(context && !context.preview ? withElsewhere(facts, otherProjectLessons(context, store.project.id)) : facts, overlap);
         return bounded?.project(evidence) ?? evidence;
     });
     return bounded?.projectPacket(frozen) ?? frozen;
