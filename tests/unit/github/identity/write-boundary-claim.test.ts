@@ -6,17 +6,6 @@ import { appConfig, closeId, issueUrl, JOB, routeFixture, type RouteFixture } fr
 let f: RouteFixture;
 afterEach(() => f?.cleanup());
 
-test('the strict App option refuses an unregistered operation before any fallback', async () => {
-    f = routeFixture();
-    const run = executeGitHubWrite(f.store, {
-        id: 'unregistered', work: { projectId: f.store.project.id, kind: 'delivery', id: JOB.id },
-        operation: 'not-registered', attemptId: 'one', authorization: 'fixture', target: 'unknown',
-        payload: {}, expectedState: {}, preflight: async () => {}, dispatch: async () => true, verify: async () => true,
-    }, { appOnly: { issuer: f.tokens, authorize: () => { throw Error('unexpected admission'); } } });
-    await expect(run).rejects.toThrow('fixed App route');
-    expect(f.store.getEffect('unregistered')).toBeUndefined();
-});
-
 test.each(['feature-assign','github-issue-assign'] as const)('a competing %s that appears in preflight prevents the other assignment from sending', async competing => {
     f = routeFixture();
     const other = competing === 'feature-assign' ? 'github-issue-assign' : 'feature-assign';

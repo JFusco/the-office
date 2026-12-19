@@ -16,7 +16,7 @@ issue: 'https://github.com/jfusco/the-office/issues/2120'
 
 The same symptom, a missing confirmation, had three different causes. A provider refused to start a writer. An older draft stopped before a pull request existed. A publication succeeded before its final lookup failed. Repeating the last action would have put published work at risk.
 
-The delivery harness checks the provider record and the original writer independently. An expired restart remains expired. An already linked draft can return to preparation without reposting an earlier comment when its claim history supports that choice. It still needs independent review. Overlord can ask the Office to reconsider an earlier base update only when the original record proves the check stopped before dispatch.
+The delivery harness checks the provider record and the original writer independently. An expired restart remains expired. An already linked draft can return to preparation without reposting an earlier comment when its claim history supports that choice. It still needs independent review.
 
 Brain’s original publication was verified and closed separately. Its primary checkout passed the repository, official source and wiki checks after a narrowly approved runtime binding update. The original Office execution record was incomplete. Harper and the next maintenance worker need to distinguish those outcomes. That distinction also keeps a curator’s pending work visible.
 

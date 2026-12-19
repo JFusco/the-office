@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 
 export const deployLockPath = (dataRoot: string) => resolve(dataRoot, 'deploy.lock');
 
-export interface DeployLockOwner { pid: number; operation: string; at: string }
-export interface DeployLock {
+interface DeployLockOwner { pid: number; operation: string; at: string }
+interface DeployLock {
     /** Removes only this owner's own lock; safe to repeat. */
     release: () => void;
     /** The dead owner whose lock this deployment took over, so its journal can be read before anything else. */

@@ -31,12 +31,6 @@ const worker = (mutation: WriteMutation, module: string, scope: 'all' | 'non-han
 const gated = (mutation: WriteMutation, module: string, stage: string): InventoryEntry => ({ adapter: '', mutation, module, publisher: 'worker', scope: 'gated', stage });
 
 export const WRITE_INVENTORY: readonly InventoryEntry[] = [
-    // The separate repair checkpoint uses these fixed adapters for both supervised trials and activated writes.
-    direct('github-issue-create', 'rest-create-issue', 'server/overlord/repair-action.ts'),
-    direct('git-push', 'git-push', 'server/overlord/repair-action.ts'),
-    direct('github-pr-create', 'rest-create-pull', 'server/overlord/repair-action.ts'),
-    direct('github-pr-ready', 'cli-pr-ready', 'server/overlord/repair-action.ts'),
-    direct('github-merge', 'rest-merge-pull', 'server/overlord/repair-action.ts'),
     harness('git-push', 'git-push', 'server/delivery/publication/publish-pr.ts'),
     harness('ci-commit-messages', 'git-force-push', 'server/delivery/repairs/ci-publication.ts'),
     harness('git-remote-branch-delete', 'rest-delete-ref', 'server/delivery/candidate/remove-candidate.ts'),
@@ -93,7 +87,6 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     harness('github-project-status', 'graphql-update-single-select', 'server/delivery/parking/resume-provider-review.ts'),
     direct('github-native-closeout-board', 'graphql-update-single-select', 'server/github/github-operations.ts'),
     direct('lesson-issue-lane', 'graphql-update-single-select', 'server/knowledge/lesson-issue-ready.ts'),
-    direct('github-hours-correction', 'graphql-update-number', 'server/time/hours-correction.ts'),
     direct('github-cost-field', 'graphql-update-number', 'server/telemetry/cost-ledger.ts'),
     // Board writes outside Effects until G2 routes them through it.
     journal('graphql-update-single-select', 'server/delivery/board/move-lane.ts'),

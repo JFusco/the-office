@@ -3,8 +3,6 @@ import type { EffectWriter, WriteBinding } from '../../../src/contracts/write-id
 import { Effects, type EffectOperation, type EffectReadback } from '../../store/effects';
 import { overlappingAssignment } from '../pending-issue-assignment';
 import type { Store } from '../../store/store';
-import { isDeepStrictEqual } from 'node:util';
-import { executeAppOnly, requireIssuer, type AppOnly, type OriginalApp } from './app-only';
 import type { GitHubAppConfig } from './app-config';
 import { appCredential, operatorRollbackCredential, type WriteCredential } from './child-credentials';
 import { githubIdentity, type GitHubIdentityRuntime } from './identity-runtime';
@@ -18,7 +16,6 @@ import { CredentialUnavailable, WriteHeld } from './write-refusals';
 
 /** What a fixed adapter adds to its Effect operation for the write boundary. */
 export interface GitHubWriteOptions {
-    appOnly?: AppOnly;
     patchObserver?: Pick<import('../../delivery/publication/observe-metadata-patch').MetadataPatchObserver, 'target' | 'snapshot'>;
     /** Read-only pre-state the designated trial binds; read only for that trial, again in its preflight. */
     preState?: () => Promise<unknown>;
@@ -38,7 +35,7 @@ export interface GitHubWriteOptions {
 }
 type Route = { operation: WriteOperation; mutation: WriteMutation };
 /** The writer selected for one Effect id before its intent exists, or the writer a saved intent already carries. */
-export interface SelectedWriter {
+interface SelectedWriter {
     route: Route;
     /** Undefined only for a saved intent from before writers were recorded: it is treated as the operator. */
     writer?: EffectWriter;
@@ -54,8 +51,8 @@ const bindingOf = (operation: Identified, options: GitHubWriteOptions): WriteBin
     ...(options.board ? { board: options.board } : {}), ...(options.field ? { field: options.field } : {}),
 });
 
-async function appToken(runtime: GitHubIdentityRuntime, route: Route, installationId: number, repositoryId: number, issuer?: AppOnly['issuer']): Promise<WriteCredential> {
-    const permissions = mutationPermissions(route.mutation), tokens = issuer ?? runtime.tokens();
+async function appToken(runtime: GitHubIdentityRuntime, route: Route, installationId: number, repositoryId: number): Promise<WriteCredential> {
+    const permissions = mutationPermissions(route.mutation), tokens = runtime.tokens();
     if (!permissions) throw new WriteHeld(route.operation, 'no installation grant is established for this route');
     if (!tokens) throw new CredentialUnavailable('no App issuer is configured');
     try { return appCredential(installationId, (await tokens.token({ installationId, repositoryId, permissions })).token); }
@@ -89,21 +86,6 @@ function newWriter(store: Store, config: GitHubAppConfig | undefined, route: Rou
  */
 export async function selectGitHubWriter(store: Store, operation: Identified, options: GitHubWriteOptions = {}): Promise<SelectedWriter | undefined> {
     const route = routeOf(store.project, operation.operation, operation.payload);
-    if (options.appOnly) {
-        if (!route || options.trial) throw new WriteHeld(operation.operation, 'a fixed App route is required');
-        const policy = options.appOnly;
-        const authorize = () => {
-            const writer = policy.authorize(store, store.getEffect(operation.id));
-            requireIssuer(store, policy.issuer, writer);
-            if (writer.operation !== route.operation || !isDeepStrictEqual(writer.binding, bindingOf(operation, options)))
-                throw new WriteHeld(route.operation, 'the App writer does not bind this change');
-            return writer;
-        };
-        const writer = authorize();
-        const credential = await appToken(githubIdentity(store), route, writer.installationId!, writer.repositoryId!, policy.issuer);
-        if (!isDeepStrictEqual(authorize(), writer)) throw new WriteHeld(route.operation, 'the App route changed while acquiring credentials');
-        return { writer, credential, route };
-    }
     if (!route) return;
     const runtime = githubIdentity(store), saved = store.getEffect(operation.id);
     if (saved) return { route, writer: saved.writer, credential: saved.status === 'prepared' ? await savedCredential(runtime, route, saved.writer) : undefined };
@@ -152,12 +134,7 @@ export function claimRefusal(store: Store, config: GitHubAppConfig | undefined, 
  * credential. Anything that is not a GitHub write goes to `Effects.execute` unchanged.
  */
 export async function executeGitHubWrite<T, R>(store: Store, operation: EffectOperation<T, R>, options: GitHubWriteOptions = {}, selected?: SelectedWriter): Promise<R> {
-    if (options.appOnly && selected) throw new WriteHeld(operation.operation, 'the repair boundary must select the writer');
     const chosen = selected ?? await selectGitHubWriter(store, operation, options);
-    if (options.appOnly) {
-        if (!chosen) throw new WriteHeld(operation.operation, 'unknown repair route');
-        return executeAppOnly(store, operation, chosen, options.appOnly, options.credentialCheck);
-    }
     if (!chosen) return new Effects(store).execute(operation);
     const runtime = githubIdentity(store), trial = chosen.writer?.grant.kind === 'trial' ? chosen.writer.binding.beforeDigest : undefined;
     let baseline: import('../../../src/contracts/pr-metadata').PatchHistoryRead | undefined;
@@ -206,25 +183,8 @@ export async function executeGitHubWrite<T, R>(store: Store, operation: EffectOp
  * App writer's read-back uses that writer's own token; when it cannot be issued, the intent stays as it is for a later
  * read-back (`CredentialUnavailable`).
  */
-export async function reconcileGitHubWrite<R>(store: Store, id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<EffectReadback<R>>, strict?: OriginalApp): Promise<boolean> {
+export async function reconcileGitHubWrite<R>(store: Store, id: string, readBack: (intent: Readonly<EffectIntent>) => Promise<EffectReadback<R>>): Promise<boolean> {
     const intent = store.getEffect(id), route = intent && routeOf(store.project, intent.operation, intent.payload);
-    if (strict) {
-        if (!route || !intent?.writer || !['dispatching', 'uncertain'].includes(intent.status) ||
-            !isDeepStrictEqual(strict.original, intent)) return false;
-        const authenticate = (current: Readonly<EffectIntent>) => {
-            if (!isDeepStrictEqual(current, intent)) throw new WriteHeld(route.operation, 'the original intent changed');
-            strict.authenticate(current);
-            requireIssuer(store, strict.issuer, intent.writer!, strict.checkpointTrial);
-        };
-        authenticate(intent);
-        const token = await appToken(githubIdentity(store), route, intent.writer.installationId!, intent.writer.repositoryId!, strict.issuer);
-        return new Effects(store).reconcile<R>(id, saved => withWriteCredential(token, async () => {
-            authenticate(saved);
-            const result = await readBack(saved);
-            authenticate(saved);
-            return { ...result, receipt: (intent.receipt ?? result.receipt) as R, requireUnchangedIntent: true };
-        }));
-    }
     const credential = route && intent?.writer && ['dispatching', 'uncertain'].includes(intent.status) ? await savedCredential(githubIdentity(store), route, intent.writer) : undefined;
     return new Effects(store).reconcile<R>(id, credential ? saved => withWriteCredential(credential, () => readBack(saved)) : readBack);
 }

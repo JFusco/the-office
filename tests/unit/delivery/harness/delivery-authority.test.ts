@@ -59,15 +59,8 @@ test('unknown delivery/reconciliation and same-job cross-kind stopping claims bl
     f.store.finishClaim(f.claim.id, 'completed');
     expect(withAssignment(competitor, 'delivery', () => assessDeliveryAuthority(f.store, f.job).authorized)).toBe(false);
 });
-test('the read-only Overlord investigation can run alongside an exact delivery claim', () => {
-    const f = fixture();
-    const investigation = f.store.claimWork({ projectId: f.store.project.id, kind: 'reconciliation',
-        id: 'overlord-investigation' }, 'Overlord', 'overlord-investigation', 'operations')!;
-    expect(investigation.status).toBe('running');
-    expect(f.run(() => assessDeliveryAuthority(f.store, f.job))).toMatchObject({ authorized: true, blockers: [] });
-    expect(withAssignment(investigation, 'delivery', () => assessDeliveryAuthority(f.store, f.job)).authorized).toBe(false);
-});
 test.each([
+    ['the former owner', 'Overlord', 'overlord-investigation', 'operations'],
     ['another owner', 'Office', 'overlord-investigation', 'operations'],
     ['another stage', 'Overlord', 'overlord-recovery', 'operations'],
     ['another lane', 'Overlord', 'overlord-investigation', 'delivery'],

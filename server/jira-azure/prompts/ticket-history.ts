@@ -9,7 +9,7 @@ import { ownReceipts, ticketForWorker } from '../superseded-receipts';
 import { verifiedTransition } from '../transition-readback';
 
 /** A newer pass alone cannot settle a stopped run. Match the placeholder to its saved attempt and worker. */
-export function historicalQAInterruptions(store: Store, ticket: Ticket) {
+function historicalQAInterruptions(store: Store, ticket: Ticket) {
     const archive = ticket.qaHistory || [];
     return archive.flatMap(({ stage, result }, index) => {
         if (stage !== 'qa' && stage !== 'retest' || result.outcome !== 'blocked' || result.paidRuns !== null) return [];

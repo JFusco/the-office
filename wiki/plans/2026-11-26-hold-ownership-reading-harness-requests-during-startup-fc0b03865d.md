@@ -5,12 +5,12 @@ evidence: ["tests/unit/scheduling/inventory-startup-wait.test.ts", "tests/unit/w
 source_tool: "claude"
 source: "JFusco/the-office#636"
 topics: ["session-evidence"]
-digest: "fc0b03865ddb3742b09463be73a2b19cc5b67709fad1cdcfaa3202973b347a59"
+digest: "7454f99f3915652f26449e4a007193e4af3634153a971dd1d1343925ade37239"
 ---
 
 # Hold ownership-reading harness requests during startup
 
-Implement fix A for JFusco/the-office#636. A replica’s cold read hit `context-deadline` after 34.5 seconds on a 50 MB transcript. Seven subsequent warm reads completed. The live GH-3 request was claimed 47 seconds after restart and blocked. Its precise 04:47 trigger remains inferred because the inventory reads were not recorded and a reviewer was streaming. Phase 5, the Overseer, owns the separate live resume. [Issue decision](https://github.com/JFusco/the-office/issues/636#issuecomment-7183638410)
+Implement fix A for JFusco/the-office#636. A replica’s cold read hit `context-deadline` after 34.5 seconds on a 50 MB transcript. Seven subsequent warm reads completed. The live GH-3 request was claimed 47 seconds after restart and blocked. Its precise 04:47 trigger remains inferred because the inventory reads were not recorded and a reviewer was streaming. Live resume remains a separate step. [Issue decision](https://github.com/JFusco/the-office/issues/636#issuecomment-7183638410)
 
 ## Implementation
 

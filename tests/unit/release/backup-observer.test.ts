@@ -2,7 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync
 import { resolve } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { expect, test } from 'vitest';
-import { checkpoint, project, remember, type Checkpoint } from '../../../server/overlord/checkpoint';
+import { project, readCheckpoint, type Checkpoint } from '../../../server/release/legacy-checkpoint';
+import { seedCheckpoint } from './legacy-checkpoint-fixture';
 import { backupObserver } from '../../../server/release/backup-observer';
 import { schemaOf } from '../../../server/release/backup-stores';
 import { checkRestore } from '../../../server/release/check-restore';
@@ -34,7 +35,7 @@ test('a missing installation stays missing and a locked, empty installation has 
     expect(readdirSync(resolve(empty.dataRoot, 'overlord'))).toEqual([]);
 });
 
-test('the private wake lock prevents an overlapping export even before the first database exists', async () => {
+test('the legacy checkpoint lock prevents an overlapping export even before the first database exists', async () => {
     let held: ReturnType<typeof acquireDeployLock> | undefined;
     try {
         const busy = await withObserver(dir => { held = acquireDeployLock(dir, 'observe'); });
@@ -51,7 +52,7 @@ test.each(['orphan WAL', 'linked database', 'malformed checkpoint', 'incomplete 
         if (fault === 'linked database') symlinkSync('../office.sqlite', file);
         if (fault === 'malformed checkpoint') writeFileSync(file, 'partial');
         if (fault === 'incomplete history') {
-            remember(dir, decision);
+            seedCheckpoint(dir, decision);
             mkdirSync(resolve(dir, 'archive'));
             writeFileSync(resolve(dir, 'archive/seen-2026-12.jsonl'), '{"id":');
         }
@@ -61,12 +62,12 @@ test.each(['orphan WAL', 'linked database', 'malformed checkpoint', 'incomplete 
     expect(existsSync(deployLockPath(resolve(set.dataRoot, 'overlord')))).toBe(false);
 });
 
-test('the deployment lock is independent and the observer owns just its frozen history prefix', async () => {
+test('the deployment lock is independent and the checkpoint owns just its frozen history prefix', async () => {
     let held: ReturnType<typeof acquireDeployLock> | undefined;
     try {
         const set = await withObserver(dir => {
             held = acquireDeployLock(resolve(dir, '..'), 'deploy');
-            remember(dir, decision);
+            seedCheckpoint(dir, decision);
             mkdirSync(resolve(dir, 'archive'));
             writeFileSync(resolve(dir, 'archive/seen-2026-12.jsonl'), '{"id":"earlier"}\n');
         });
@@ -91,7 +92,7 @@ test.each(['torn copy', 'concurrent change'])('a %s releases the private lock an
     const dir = resolve(dataRoot, 'overlord'), staging = resolve(dataRoot, 'test-staging');
     mkdirSync(dir);
     mkdirSync(staging);
-    remember(dir, decision);
+    seedCheckpoint(dir, decision);
     await expect(backupObserver(dataRoot, staging, inventory, schemaOf, async (source, target) => {
         expect(() => acquireDeployLock(dir, 'observe')).toThrow();
         await backup(source, target);
@@ -107,8 +108,8 @@ test.each(['torn copy', 'concurrent change'])('a %s releases the private lock an
     expect(existsSync(deployLockPath(dir))).toBe(false);
 });
 
-test('only the exact private database binding is accepted and a lost copy never falls back to the running observer', async () => {
-    const set = await withObserver(dir => remember(dir, decision));
+test('only the exact private database binding is accepted and a lost copy never falls back to the original database', async () => {
+    const set = await withObserver(dir => seedCheckpoint(dir, decision));
     const dep = set.inventory.dependencies.find(dep => dep.kind === 'overlord')!;
     expect(dep).toMatchObject({ owner: project.id, path: observerPath, copy: 'recovery/' + observerPath });
     for (const invalid of [{ owner: 'office-deploy' }, { path: 'other', copy: 'recovery/other' }, { schema: undefined }]) {
@@ -116,6 +117,8 @@ test('only the exact private database binding is accepted and a lost copy never 
         expect(() => restoreInventory(Buffer.from(JSON.stringify(changed)), set.directory, [])).toThrow();
     }
     rmSync(resolve(set.directory, dep.copy!));
-    expect(checkpoint(resolve(set.dataRoot, 'overlord')).last).toEqual(decision);
+    const db = new DatabaseSync(resolve(set.dataRoot, observerPath), { readOnly: true });
+    try { expect(readCheckpoint(db).last).toEqual(decision); }
+    finally { db.close(); }
     expect(checkRestore(set).status).toBe('failed');
 });

@@ -5,7 +5,7 @@ evidence: ["tests/unit/github/board-read-failure.test.ts and tests/unit/scheduli
 source_tool: "repository"
 source: "/Users/joe.fusco/.codex/review-runs/aafd6398-0cae-434c-ad03-3b36363d0553/final.md"
 topics: ["office-ui-and-telemetry"]
-digest: "105cc16c2e36037f68cf6fceef64647a266616b02b45b02e88f1d743d51e18a5"
+digest: "33088117625a0667ff2b188cf419cfe583cad49e1fbd2d7cab00064fef8cbbf7"
 ---
 
 # Issue 681 — Give refused board reads quota guidance
@@ -28,4 +28,4 @@ Use `codex/681-board-refusal-advice` from `origin/main` at `82a56a20`. The curre
 ## Verification and delivery
 
 - [ ] After implementation, run `pnpm exec tsc --noEmit`, then `pnpm exec vitest run tests/unit/github tests/unit/scheduling tests/unit/delivery/board tests/unit/it`. Submit the scoped diff and these criteria to `/review-implementation`. Resolve accepted findings and verify the final revision. Hosted Quality supplies the full build and unit-test gate.
-- [ ] Archive the executed plan and record the wiki journal entry in the same delivery. Follow the repository PR flow with `Closes #681` and the review on record. Merge after required checks pass, clean up the merged issue branch and its worktree, and leave deployment to the Overseer.
+- [ ] Archive the executed plan and record the wiki journal entry in the same delivery. Follow the repository PR flow with `Closes #681` and the review on record. Merge after required checks pass, clean up the merged issue branch and its worktree and leave deployment for a separate step.

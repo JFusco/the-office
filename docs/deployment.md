@@ -223,46 +223,10 @@ remove a backup, replay an action, or start a service on restored data.
   The drill compares outstanding writes and lesson references after both starts.
   No scheduler or provider adapter runs. A verified backup can contain an uncertain
   write. Its original intent and receipt still govern any later read-back.
-- The Overlord wake lock under `overlord/` is independent of the deployment
-  lock. Without an observer directory the backup leaves the original version 2
-  layout alone. Under the wake lock it records an empty installation as absent,
-  or uses SQLite backup to capture the private Store at
-  `recovery/overlord/checkpoint.sqlite` and hashes any monthly history prefixes.
-  A busy writer, orphan SQLite sidecar or failed export leaves a gap. The drill
-  reads only the isolated database and checks the decision, claims, admissions
-  and Effect receipts across both restarts. This does not wake the observer or
-  restore its LaunchAgent, owner configuration or pause setting.
+- A historical checkpoint is copied with SQLite backup under its own lock.
+  The restore drill checks receipts and archive prefixes in isolation. An
+  absent checkpoint needs no new database. A busy writer, orphan SQLite
+  sidecar or failed export prevents verification.
 - Version 1 has no proof of the controller snapshot or archive prefixes and stays
-  unverified even when every SQLite copy passes. Absent project files, unsupported
-  evidence outside owned storage, and a separately running Overlord writer without
-  a coordinated checkpoint also prevent verification. A drill checks the recorded
-  material only. It cannot validate live provider state or substitute for a controlled
-  restoration by an operator.
-
-## Generated updates after a repair
-
-The automatic wiki and Graphify refreshes can land before the next Overlord
-wake. The repair controller can still deploy the original, reviewed merge if
-only those generated updates followed it. The repair must have been based on
-the exact running source. Its release floor, known candidate tree, exact paths,
-verified backup, controller pin, fence and idle checks still apply.
-
-Before reserving a launch, the Overlord refreshes the private checkout and
-checks each intervening PR against GitHub. It verifies the repository, branches,
-actor, merge signature and parents, producer run and successful PR workflows.
-It rereads the remote tip and Office state. Both the private builder and the
-pinned controller verify local Git history again. The deployment journal binds
-the exact GitHub-verified main commit. Every admission and fence preflight,
-including a resumed operation, requires that same tip. Older bindings without
-this evidence still require main to equal the original repair merge.
-
-At most three merges qualify. These are one generated wiki journal for the
-repair, one Office map refresh and one journal for that refresh. The allowed
-changes are regular generated files with exact paths and blob changes that
-match their original bot commits. A manual change, new runtime code, changed
-mode, unrecognized parent, missing evidence or code change followed by a
-revert stops deployment. A different tip never becomes the release target.
-
-Keep the previous controller available for rollback. An older pin accepts
-only the exact main tip. An interrupted launch is read back from its original
-journal. Do not repeat the launch to clear a hold.
+  unverified even when every SQLite copy passes. The drill verifies recorded
+  material only. It cannot prove provider state or replace a controlled restore.

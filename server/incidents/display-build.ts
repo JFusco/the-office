@@ -18,11 +18,5 @@ export const buildDisplay = defineDisplay({
     args, observed: { ...build, timerStatus: 'live', durationMs: 91000 }, expected: confirmed,
     control: { expected: confirmed, read: () => liveBuildTiming(build, args[1], 0, args[3]) },
     evidence: 'Synthetic inProgress build in src/timing/live-timing.ts. The snapshot clock reads 60 s and the observation reads 80 s, beyond the 2 s tolerance. At 0 ms, liveBuildTiming reports 70000 ms, last-confirmed. After 21000 ms on the same snapshot it reports 91000 ms, live. The expected reading remains 70000 ms, last-confirmed, with no new observation.',
-    instruction: [
-        'Replace the const age line in liveBuildTiming with these two lines:',
-        "    const observed = Date.parse(build.observedAt || '');",
-        '    const age = server + delta - observed;',
-        'In the following guard replace only "age < -2000" with "observed > server + 2000".',
-    ].join('\n'),
     render: () => liveBuildTiming(...args),
 });

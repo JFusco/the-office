@@ -8,8 +8,6 @@ import { exclusively } from './deploy-exclusion';
 import { concludeOperation, readOutcome } from './deploy-outcome';
 import { operationPaths } from './deploy-paths';
 import { planDeployment } from './deploy-plan';
-import { checkRepairTarget } from './check-repair-target';
-import type { RepairBinding } from './repair-binding';
 import { removeDeployToken } from './deploy-token';
 import { endDeployment } from './end-deployment';
 import { holdFence } from './hold-fence';
@@ -38,8 +36,13 @@ async function abandon(ctx: DeployContext, operation: string, reason: string): P
 }
 
 /** Runs the deployment from wherever its journal stands and says how it ended; a failed activation is rolled back here. */
-export async function advance(ctx: DeployContext, operation: string): Promise<DeployOutcome> {
+async function runDeployment(ctx: DeployContext, operation: string): Promise<DeployOutcome> {
     const facts = DeployFacts.parse(readDeployJournal(ctx.dataRoot, operation).facts);
+    if (facts.repair) return { status: 'refused', operation, step: null, reason: 'Historical repair requires its original controller' };
+    return concludeOperation(ctx, await advance(ctx, operation, facts));
+}
+
+async function advance(ctx: DeployContext, operation: string, facts: DeployFacts): Promise<DeployOutcome> {
     const target = { path: operationPaths(ctx.dataRoot, operation).targetPlist, sha256: facts.plist.targetSha256 };
     const requireStopped = async () => {
         if (!await readStoppedService(ctx, facts.source.pid))
@@ -55,12 +58,7 @@ export async function advance(ctx: DeployContext, operation: string): Promise<De
         hash: facts.target.hash, serviceInstanceId: String(verification.serviceInstanceId), tokenDigest: facts.tokenDigest, operation,
     });
     const result = await runSteps(ctx, operation, {
-        fence: async () => stepOf(await holdFence(ctx, operation, operation, facts.repair ? async () => {
-            await checkRepairTarget(ctx, facts.repair!, facts.target.commit, facts.controller, facts);
-            await requireFrozenTarget();
-            if (!existsSync(target.path) || fileDigest(target.path) !== target.sha256)
-                throw new Error('The prepared target plist is missing or changed since admission');
-        } : undefined)),
+        fence: async () => stepOf(await holdFence(ctx, operation, operation)),
         idle: async () => {
             const idle = await waitIdle({ observe: () => ctx.office.health(), serviceInstanceId: facts.source.serviceInstanceId, tokenDigest: facts.tokenDigest, deadlineMs: ctx.timings.idleDeadlineMs, intervalMs: ctx.timings.idleIntervalMs, sleep: ctx.sleep, now: ctx.now });
             return idle.status === 'idle' ? { state: 'done', receipt: { observations: idle.observations } } : abandon(ctx, operation, `the service did not become idle (${idle.status}): ${idle.reason}`);
@@ -119,20 +117,18 @@ export async function advance(ctx: DeployContext, operation: string): Promise<De
  * records it active; a failed activation is rolled back when that is provably safe. Every refusal
  * before the first journaled step leaves the service, its plist and the fence untouched.
  */
-export function deploy(ctx: DeployContext, input: { operation: string; target: string; controller: string; repair?: RepairBinding }): Promise<DeployOutcome> {
+export function deploy(ctx: DeployContext, input: { operation: string; target: string; controller: string }): Promise<DeployOutcome> {
     const { operation } = input;
     return exclusively(ctx, operation, async () => {
         if (existsSync(deployJournalPath(ctx.dataRoot, operation))) return { status: 'refused', operation, step: null, reason: `Deployment ${operation} already has a journal; resume it instead` };
         let facts: DeployFacts;
         try {
-            const repair = input.repair && structuredClone(input.repair);
-            if (repair) await checkRepairTarget(ctx, repair, input.target, input.controller);
+            if ('repair' in input) throw Error('Unattended repair deployment is retired');
             facts = await planDeployment(ctx, operation, input.target, input.controller);
-            if (repair) facts.repair = repair;
         }
         catch (error) { return concludeOperation(ctx, { status: 'refused', operation, step: null, reason: String(error instanceof Error ? error.message : error).slice(0, 2000) }); }
         startDeployJournal(ctx.dataRoot, operation, DEPLOY_STEPS, facts, ctx.now);
-        return concludeOperation(ctx, await advance(ctx, operation));
+        return runDeployment(ctx, operation);
     });
 }
 
@@ -151,6 +147,6 @@ export function resumeDeploy(ctx: DeployContext, operation: string): Promise<Dep
         if (view.receipts.fence && !['idle', 'stop', 'release'].includes(view.last?.step ?? '') &&
             !existsSync(operationPaths(ctx.dataRoot, operation).token) && !rollbackReleasedFence(ctx, view))
             return refused(`The fence of deployment ${operation} was released outside its own steps; it cannot be resumed. Settle the service by hand`);
-        return concludeOperation(ctx, await advance(ctx, operation));
+        return runDeployment(ctx, operation);
     });
 }

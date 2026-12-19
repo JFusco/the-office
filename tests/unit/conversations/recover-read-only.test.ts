@@ -1,17 +1,14 @@
+import { digest } from '../../../server/store/readback-evidence';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { afterEach, expect, test, vi } from 'vitest';
-import { recoverReadOnly } from '../../../server/conversations/recover-read-only';
-import { advanceRecovery } from '../../../server/overlord/advance-recovery';
-import { recoveryCases } from '../../../server/overlord/recovery-cases';
-import { caseHistory } from '../../../server/overlord/recovery-journal';
+import { afterEach, expect, test } from 'vitest';
 import { projectById } from '../../../server/office/projects';
 import { coordination } from '../../../server/scheduling/coordination';
 import { scheduledWork } from '../../../server/scheduling/scheduled-work';
 import { Store } from '../../../server/store/store';
-import { subjectKey } from '../../../src/contracts/incidents';
 import { workKey, type TeamMessage, type WorkTime } from '../../../src/shared';
 
 let root: string, store: Store;
@@ -55,70 +52,32 @@ function fixture() {
     const status = () => scheduledWork({ store, engine: {} as any, conversations: {} as any }, new Map([[project.id, store]]))
         .find(item => item.work.id === id)!.eligibility.state;
     const effect = (key: string) => store.db.prepare('INSERT INTO effects VALUES(?,?,?,?)').run('effect', key, 'uncertain', JSON.stringify({ attemptId: work.id }));
-    return { source, answer, id, claim, work, write, seal, status, effect };
+    const read = (name: string) => JSON.parse(readFileSync(resolve(dir, name + '.json'), 'utf8'));
+    const stored = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(claim.id) as { body: string };
+    const verifiedAt = store.clock.now().toISOString();
+    const proof = digest({ original: source, family: { question, response, answer }, work, claim: JSON.parse(stored.body),
+        assignment: read('assignment'), capability: read('capabilities'), identity: read('assignment-identity'),
+        provider: read('provider'), result: read('execution-completion').resultSha256, verifiedAt });
+    const resolution = { verifiedAt, proof, answerId: answer.id, workerId: work.id };
+    return { source, answer, resolution, claim, work, write, seal, status, effect };
 }
 
-test('the sealed PM reader answer reconciles exactly one IT report without replay or a verified lookup', () => {
-    const { source, answer, id, status, write } = fixture();
-    const original = structuredClone(source), copy = structuredClone(answer);
+test('the scheduler verifies a historical read-only answer without replay and reopens it when evidence changes', () => {
+    const { source, status, write, resolution } = fixture();
     expect(status()).toBe('blocked');
-    const read = recoverReadOnly(store, id);
-    expect(read).toMatchObject({ state: 'verified', proof: expect.stringMatching(/^[a-f0-9]{64}$/) });
-    expect(source).toEqual({ ...original, readOnlyResolution: { proof: read.proof, verifiedAt: expect.any(String), workerId: 'worker', answerId: answer.id } });
-    expect(answer).toEqual(copy);
-    expect(store.state.messages).toHaveLength(4);
+    source.readOnlyResolution = resolution;
+    const before = structuredClone(store.state);
     expect(status()).toBe('terminal');
-    const revision = store.state.revision;
-    expect(recoverReadOnly(store, id)).toEqual(read);
-    expect(store.state.revision).toBe(revision);
-    expect(store.state.outbox.filter(row => row.status === 'open')).toHaveLength(0);
+    expect(store.state).toEqual(before);
     expect(store.db.prepare('SELECT count(*) AS n FROM effects').get()?.n).toBe(0);
     write('capabilities', { name: 'writer', readOnly: false, cutover: 'verified' });
     expect(status()).toBe('blocked');
-    expect(recoverReadOnly(store, id).state).toBe('held');
-});
-
-test('restoring the exact reader artifact reopens a hold without replaying the conversation', async () => {
-    const { source, answer, id, work, claim, status } = fixture();
-    const artifact = resolve(root, 'sessions', work.id, 'capabilities.json');
-    rmSync(artifact);
-    const stage = 'conversation:pm';
-    const subjects = new Map([[subjectKey(claim.work), { id: 'incident', digest: 'episode', stage }]]);
-    const read = () => status() === 'blocked'
-        ? recoveryCases(store, [{ work: claim.work, stage, eligibility: { state: 'blocked' } } as never], subjects) : [];
-    const reader = vi.fn(recoverReadOnly);
-    const wake = () => advanceRecovery(store, 'release', read, { reader, source: vi.fn(), native: vi.fn() });
-    const before = read()[0];
-    expect(before).toMatchObject({ route: 'reader', id });
-    expect(await wake()).toMatchObject([{ state: 'held', key: before.key }]);
-    const [held] = caseHistory(store);
-
-    const unrelated = resolve(root, 'sessions', 'unrelated');
-    mkdirSync(unrelated);
-    writeFileSync(resolve(unrelated, 'capabilities.json'), JSON.stringify({ name: 'reader', readOnly: true, cutover: 'verified' }));
-    await wake();
-    expect(reader).toHaveBeenCalledTimes(1);
-    expect(caseHistory(store)).toEqual([held]);
-
-    const original = structuredClone(source), originalAnswer = structuredClone(answer);
-    writeFileSync(artifact, JSON.stringify({ name: 'reader', readOnly: true, cutover: 'verified' }));
-    const restored = read()[0];
-    expect(restored.key).toBe(before.key);
-    expect(restored.evidence).not.toBe(before.evidence);
-    expect(await wake()).toMatchObject([{ state: 'verified', key: before.key }]);
-    await wake();
-    expect(reader).toHaveBeenCalledTimes(2);
-    expect(caseHistory(store)).toMatchObject([{ key: before.key, state: 'verified', attempt: 1 }]);
-    expect(source).toEqual({ ...original, readOnlyResolution: expect.any(Object) });
-    expect(answer).toEqual(originalAnswer);
-    expect(store.state.messages).toHaveLength(4);
-    expect(store.state.outbox.filter(row => row.status === 'open')).toHaveLength(0);
-    expect(store.db.prepare('SELECT count(*) AS n FROM effects').get()?.n).toBe(0);
 });
 
 test.each(['other-source', 'different-parent', 'human', 'ticket', 'other-error', 'duplicate-answer', 'uncertain', 'stale', 'writer', 'side-request',
-    'missing-claim', 'active', 'different-worker', 'other-effect', 'direct-effect', 'slack', 'tamper', 'duplicate-worker'])('holds %s without a resolution', scenario => {
-    const { source, answer, id, claim, work, write, seal, status, effect } = fixture();
+    'missing-claim', 'active', 'different-worker', 'other-effect', 'direct-effect', 'slack', 'tamper', 'duplicate-worker'])('holds %s when reading historical proof', scenario => {
+    const { source, answer, resolution, claim, work, write, seal, status, effect } = fixture();
+    source.readOnlyResolution = resolution;
     if (scenario === 'other-source') source.requestId = 'elsewhere';
     if (scenario === 'different-parent') store.state.messages[0].body = 'another question';
     if (scenario === 'human') source.from = 'human';
@@ -134,24 +93,10 @@ test.each(['other-source', 'different-parent', 'human', 'ticket', 'other-error',
     if (scenario === 'different-worker') write('assignment-identity', { attemptId: 'other' });
     if (scenario === 'other-effect') effect('other');
     if (scenario === 'direct-effect') effect(workKey(claim.work));
-    if (scenario === 'slack') store.state.slackDeliveries = [{ requestId: id } as any];
+    if (scenario === 'slack') store.state.slackDeliveries = [{ requestId: source.id } as any];
     if (scenario === 'tamper') write('result', {});
     if (scenario === 'duplicate-worker') store.state.workLog!.push({ ...work, id: 'other' });
     const before = structuredClone(store.state);
-    expect(recoverReadOnly(store, id).state).toBe('held');
-    expect(store.state).toEqual(before);
     expect(status()).not.toBe('terminal');
-});
-
-test('failure recording Overlord proof rolls back the message disposition and events', () => {
-    const { id, source, status } = fixture(), before = structuredClone(store.state);
-    expect(() => recoverReadOnly(store, id, result => {
-        expect(store.db.isTransaction).toBe(true);
-        expect(source.readOnlyResolution?.proof).toBe(result.proof);
-        expect(result.state).toBe('verified');
-        store.emit('synthetic', 'synthetic', 'pm');
-        throw Error('journal failed');
-    })).toThrow('journal failed');
     expect(store.state).toEqual(before);
-    expect(status()).toBe('blocked');
 });

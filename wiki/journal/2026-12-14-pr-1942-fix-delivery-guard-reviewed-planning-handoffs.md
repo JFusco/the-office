@@ -20,7 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overlord.md`
 - `server/delivery/attempts/delivery-retry.ts`
 - `server/delivery/attempts/quota/pending-writer.ts`
 - `server/delivery/candidate/retired-checkout.ts`

@@ -21,7 +21,6 @@ draft: github-reconciliation
 
 - `AGENTS.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/cec/pilot-delivery.ts`
 - `server/incidents/repair/admit-repair-waits.ts`
 - `server/incidents/repair/dispatch-resume.ts`

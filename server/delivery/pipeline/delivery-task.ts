@@ -1,4 +1,4 @@
-import { proposalInput } from '../repairs/overlord-proposal';
+import { proposalInput } from '../repairs/saved-proposal';
 import { scratchInstructions } from '../candidate/delivery-scratch';
 import { technicalReviewRepairInput } from './technical-review/repair-input';
 import type { ReviewInstructionsSnapshot } from './technical-review/instructions';

@@ -1,14 +1,12 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TeamMessage } from '../../src/shared';
-import { unsettledEffects } from '../operations/unsettled-effects';
 import type { UnsettledEffects } from '../operations/stale-records';
 import { readOwnedSessionArtifact } from '../store/owned-artifact';
 import { digest } from '../store/readback-evidence';
 import type { Store } from '../store/store';
 import { completedResult } from '../workers/worker-completion';
 
-type Recovery = { state: 'verified' | 'held' | 'waiting'; reason: string; proof?: string };
 const verified = 'Morgan answered this internal IT report read-only. The failed lookup remains in history.';
 const warning = 'Error: A ticket update could not be verified. Read back the saved session before another instruction; the update will not be replayed.';
 const single = <T>(rows: T[]) => rows.length === 1 ? rows[0] : undefined;
@@ -19,7 +17,7 @@ function isInternalReportMessage(message: TeamMessage): boolean {
         !message.goalEvidenceRequest && !message.goalEvidenceReturn;
 }
 
-export function isFailedITReport(source: TeamMessage): boolean {
+function isFailedITReport(source: TeamMessage): boolean {
     return source.id.startsWith('it-report:') && source.id.length > 'it-report:'.length && source.requestId === source.id &&
         source.from === 'it' && source.to === 'pm' && source.status === 'failed' && source.error === warning &&
         source.receipts?.length === 0 && !source.resolvedBy && isInternalReportMessage(source);
@@ -100,38 +98,4 @@ export function readOnlyHistory(store: Store, source: TeamMessage, effects: () =
     try {
         if (isDeepStrictEqual(source.readOnlyResolution, resolution(store, source, source.readOnlyResolution.verifiedAt, effects))) return verified;
     } catch { /* Preserve the stop if evidence is missing or malformed. */ }
-}
-
-function currentResolution(store: Store, source: TeamMessage) {
-    const saved = source.readOnlyResolution;
-    const verifiedAt = saved?.verifiedAt ?? store.clock.now().toISOString();
-    try {
-        let ledger: UnsettledEffects | undefined;
-        const bound = resolution(store, source, verifiedAt, () => ledger ??= unsettledEffects(store));
-        if (!saved || isDeepStrictEqual(saved, bound)) return bound;
-    } catch { /* Preserve the stop until its original evidence can be verified. */ }
-}
-
-/** Only report whether this exact reader's proof is available. */
-export function hasReaderRecoveryEvidence(store: Store, source: TeamMessage): boolean {
-    return !!currentResolution(store, source);
-}
-
-export function recoverReadOnly(store: Store, id: string, commit?: (result: Recovery) => void): Recovery {
-    if (store.state.paused || store.state.draining) return { state: 'waiting', reason: 'Resume the project before checking the internal IT report.' };
-    const held: Recovery = { state: 'held', reason: 'Review the original IT report, reader assignment, exact answer and any outstanding writes. No message was replayed.' };
-    const source = single(store.state.messages.filter(row => row.id === id));
-    if (!source) return held;
-    const saved = source.readOnlyResolution;
-    const bound = currentResolution(store, source);
-    if (!bound) return held;
-    const result: Recovery = { state: 'verified', reason: verified, proof: bound.proof };
-    if (!saved || commit) store.transaction(() => {
-        if (!saved) {
-            source.readOnlyResolution = bound;
-            store.emit('conversation-reader-reconciled', verified, 'pm');
-        }
-        return commit?.(result);
-    });
-    return result;
 }

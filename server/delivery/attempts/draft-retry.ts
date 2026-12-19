@@ -44,7 +44,7 @@ function boardOnly(job: TicketJob, open: BoardUpdate[]): string | null {
 /**
  * Whether a stopped hands-off `draft` may run again by itself, and how. Model-free harness publication only, on
  * current registered eligibility, with an identified candidate and nothing of its own unsettled. An ordinary draft
- * retry needs a transient stop, a recognized release-marker stop or a verified historical Overlord claim collision,
+ * retry needs a transient stop, a recognized release-marker stop or a verified historical read-only claim collision,
  * with every card move verified (`draft`). A board recovery needs the outer stop of
  * its own card move and only uncertain moves of this draft and head whose saved diagnostic is transient (`board`):
  * it is read-only for its whole life. A saved draft is judged on its current evidence, whatever its age.
@@ -96,7 +96,7 @@ export function draftRetryAdmission(store: Store, job: TicketJob, unsettled: Uns
     }
     if (open.length) return { refused: 'A card move is not verified' };
     if (retryableMarkerStop(job.stop)) return admit({ mode: 'draft', diagnostic: detail, reason: 'an observed remote tip was missing locally; publication fetches it before the check' });
-    if (draftStoppedByInvestigation(store, job, detail)) return admit({ mode: 'draft', diagnostic: detail, reason: 'the saved stop names a read-only Overlord investigation' });
+    if (draftStoppedByInvestigation(store, job, detail)) return admit({ mode: 'draft', diagnostic: detail, reason: 'the saved stop names a historical read-only investigation' });
     if (job.stop?.kind !== 'transient' && !(job.stop?.kind === 'unclassified' && retryable(detail))) return { refused: 'The stop is not a transient read' };
     if (!retryable(detail)) return { refused: 'The stop is not a transient read' };
     return admit({ mode: 'draft', diagnostic: detail, reason: 'transient stop with every card move verified' });

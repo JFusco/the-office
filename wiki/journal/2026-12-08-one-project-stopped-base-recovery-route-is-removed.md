@@ -73,11 +73,11 @@ continuation. It stays stopped and is handled by hand.
 
 The plan named three files with the hard-coded project; there were four. It expected the incident
 resume inventory to shrink; the inventory lists actions, and both actions stay. It missed four
-call sites and a second document, `docs/overseer.md`. A read-only pass found these before any edit.
+call sites. A read-only pass found them before any edit.
 
 ## Files
 
-- `docs/office-process.md`, `overseer.md`
+- `docs/office-process.md`
 - `server/delivery/attempts/base-preflight-admission.ts`, `restart-writer.ts`
 - `server/delivery/attempts/quota/original.ts`
 - `server/delivery/closeout/covered-alert/authority.ts`

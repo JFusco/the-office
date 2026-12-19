@@ -23,7 +23,6 @@ draft: github-reconciliation
 - `AGENTS.md`
 - `README.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/release/deploy-command.ts`
 - `server/release/release-floor.ts`
 - `tests/unit/release/deploy-command.test.ts`

@@ -22,7 +22,6 @@ draft: github-reconciliation
 - `docs/it-investigations.md`
 - `docs/knowledge-loop.md`
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/conversations/current-outbox.ts`
 - `server/conversations/outbox.ts`
 - `server/conversations/slack/supersede-delivery.ts`

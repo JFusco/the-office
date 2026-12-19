@@ -13,4 +13,4 @@ The scheduler now waits for the issue and PR to have clear ownership. If that ch
 
 For an existing stop, an operator can resume the original decision after proving both card histories and the absence of another writer. The harness rechecks the published and saved commits, target, checks, owner and delivery authority. The normal scheduler returns the card. This preserves the automatic update limit.
 
-Overlord should look for the worker start after a verified return, then follow that worker through review and closeout. Harper can teach the distinction between a completed recovery request and a delivered issue.
+Harper can teach the distinction between a completed recovery request and a delivered issue.

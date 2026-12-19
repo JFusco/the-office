@@ -3,14 +3,6 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     db.exec(`
     CREATE TABLE IF NOT EXISTS investigation_log (sequence INTEGER PRIMARY KEY, thread TEXT NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS investigation_thread ON investigation_log(thread, sequence DESC);
-    CREATE TABLE IF NOT EXISTS investigation_controls (
-        sequence INTEGER PRIMARY KEY, thread TEXT NOT NULL, at TEXT NOT NULL, paused INTEGER NOT NULL CHECK(paused IN (0,1))
-    );
-    CREATE INDEX IF NOT EXISTS investigation_control_thread ON investigation_controls(thread, sequence DESC);
-    CREATE TABLE IF NOT EXISTS overlord_recoveries (
-        sequence INTEGER PRIMARY KEY, case_key TEXT NOT NULL, updated_at TEXT NOT NULL, body TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS recovery_case ON overlord_recoveries(case_key, sequence DESC);
     CREATE TABLE IF NOT EXISTS sign_in_return_tries (selection TEXT PRIMARY KEY, job TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS technical_review_attempts (
         project TEXT NOT NULL, id TEXT NOT NULL, job TEXT NOT NULL, claim TEXT NOT NULL, created_at TEXT NOT NULL,

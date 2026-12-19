@@ -1,11 +1,8 @@
-import { CaseLink, type OpenCase } from '../office/overlord/CaseLink';
-import { useCases } from '../office/overlord/CaseFeed';
-import { handledByOverlord, outboxCase } from '../office/overlord/case-view';
 import { ReviewTable } from '../initiative/ReviewTable';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { useState } from 'react';
 import { Send, Check, ExternalLink } from '../ui/icons';
-import { Button, Section, SectionTitle, Tag, checkbox, cardButton, cardButtonIdle, cardButtonSelected, cx, eyebrow, linkBase, mutedCopy } from '../ui';
+import { Section, SectionTitle, Tag, cardButton, cardButtonIdle, cardButtonSelected, cx, eyebrow, linkBase, mutedCopy } from '../ui';
 import { PanelHeader } from '../ui/PanelHeader';
 import { ROLE_NAMES, type OfficeSnapshot, type Role } from '../shared';
 import { Conversation, type SendMessage } from './Conversation';
@@ -28,15 +25,12 @@ import { OutboxCTOInput, ctoInputFailure } from './OutboxCTOInput';
 import { OutboxOwnerSteps } from './OutboxOwnerSteps';
 import { ownerStepsFirst } from './owner-steps-first';
 import { checkpointWorkHistory } from './checkpoint-work-history';
-const groups = {overlord:'With Overlord',open:'Needs your reply',handling:'With the team',approval:'Awaiting approval',resolved:'Resolved items'};
-export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,onOpen,harper,onSelect}:{onSelect?:OpenCase;harper?:()=>void;snapshot:OfficeSnapshot;names?:Record<Role,string>;sendMessage:SendMessage;initialId?:string;onOpen?:(id:string)=>void;refresh?:()=>Promise<void>}){
+const groups = {open:'Needs your reply',handling:'With the team',approval:'Awaiting approval',resolved:'Resolved items'};
+export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,onOpen,harper}:{harper?:()=>void;snapshot:OfficeSnapshot;names?:Record<Role,string>;sendMessage:SendMessage;initialId?:string;onOpen?:(id:string)=>void;refresh?:()=>Promise<void>}){
   const [chosen,setChosen]=useState(initialId||'');
   const { opened, remember, release } = useDrawerReturnRow<{ id: string; group: keyof typeof groups }>();
   const pending=snapshot.outbox.some(a=>a.status==='open'||a.status==='watching'),items=ownerStepsFirst(snapshot.outbox);
   const selected=snapshot.outbox.find(a=>a.id===chosen);
-  const {cases,status:caseStatus} = useCases();
-  const linked = (id:string) => outboxCase(cases,snapshot.project?.id,id);
-  const selectedCase = selected && linked(selected.id);
   const selectedCheckpointHistory=selected&&checkpointWorkHistory(snapshot,selected);
   const selectedAction=selected&&outboxAction(snapshot,selected);
   const selectedNext=selectedAction?.recorded||'';
@@ -54,13 +48,12 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
 
     {!selected&&!question&&(snapshot.project&&snapshot.mode!=='demo'
       ? <ReviewTable key={snapshot.project.id} project={snapshot.project.id} inbox harper={harper} empty={empty}/> : empty)}
-    {!selected&&!question&&(['overlord','open','handling','approval','resolved'] as const).map(status=>{
+    {!selected&&!question&&(['open','handling','approval','resolved'] as const).map(status=>{
       const group=items.filter(item => {
         if (item.status === 'resolved') return status === 'resolved';
         if (item.status === 'watching') return status === 'handling';
         if (beingHandled(item.id)) return status === 'handling';
         if (item.id.startsWith('merge-approval:')) return status === 'approval';
-        if (caseStatus === 'current' && handledByOverlord(cases,snapshot.project?.id,item)) return status === 'overlord';
         return status === 'open';
       });
       const rows = items.filter(item => group.includes(item) || (opened?.group === status && opened.id === item.id));
@@ -73,25 +66,20 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
           const stop=outboxStop(a);
           const action=checkpointHistory || (stop?nextLine(owner||ownerName(a.role),recorded):recorded || (savedImplementationFollowup(snapshot,a.id)?'Review the saved draft and choose whether Office should continue.'
             :savedPlanFollowup(snapshot,a.id)?'Office must verify and link the original saved plan. No product answer is needed.':actionSummary(a.id)));
-          const item = linked(a.id);
-          const withOverlord = caseStatus === 'current' && handledByOverlord(cases,snapshot.project?.id,a);
-          return <div className="contents" key={a.id}>
-          {item && onSelect && a.status !== 'resolved' && <CaseLink item={item} source="outbox" onSelect={onSelect}/>}
-          <button type="button" data-outbox-item className={withOverlord ? cx(linkBase,'mb-4 text-12 text-link') : cx(cardButton,chosen===a.id?cardButtonSelected:cardButtonIdle)} onBlur={release} onClick={event => {
+          return <button type="button" key={a.id} data-outbox-item className={cx(cardButton,chosen===a.id?cardButtonSelected:cardButtonIdle)} onBlur={release} onClick={event => {
           if (onOpen) {
             remember({ id: a.id, group: status }, event.currentTarget);
             onOpen(a.id);
           } else setChosen(a.id);
-        }} aria-pressed={chosen===a.id}>{withOverlord ? <>View original follow-up · {a.ticket||a.title} →</> : <><span className={cx(eyebrow,'text-9')}>{a.ticket||'Office'} · {a.status==='resolved'?'Resolved':`From ${snapshot.agents.find(agent=>agent.id===a.role)?.name||names[a.role]}`}{a.ownerSteps&&a.status==='open'?<> <Tag tone="waiting">Only you</Tag></>:null}</span><strong className="text-14">{a.title}</strong><span className="text-13 leading-relaxed">{readablePreview(a.detail,240,recorded)}</span>
+        }} aria-pressed={chosen===a.id}><span className={cx(eyebrow,'text-9')}>{a.ticket||'Office'} · {a.status==='resolved'?'Resolved':`From ${snapshot.agents.find(agent=>agent.id===a.role)?.name||names[a.role]}`}{a.ownerSteps&&a.status==='open'?<> <Tag tone="waiting">Only you</Tag></>:null}</span><strong className="text-14">{a.title}</strong><span className="text-13 leading-relaxed">{readablePreview(a.detail,240,recorded)}</span>
           {(checkpointHistory||stop||recorded||!handling)&&<small className="mt-1 block text-11 leading-relaxed">{!checkpointHistory&&!stop&&<><b>Action:</b>{' '}</>}{action}</small>}
           {handling&&<small className="mt-1 block text-11 leading-relaxed"><b>Team handling:</b> Read-back is queued or running.</small>}
-          <span className="mt-2 font-semibold underline">{a.status==='resolved'||a.status==='watching'?'View details':isLessonDecision(a.id)?'Review lesson':'Open follow-up'} →</span></>}</button></div>;
+          <span className="mt-2 font-semibold underline">{a.status==='resolved'||a.status==='watching'?'View details':isLessonDecision(a.id)?'Review lesson':'Open follow-up'} →</span></button>;
         })}
       </DrawerTopic>;
     })}
     {!selected&&!question&&rounds.map(round=><button type="button" key={round.roundId} data-outbox-question className={cx(cardButton,cardButtonIdle)} onClick={()=>(onOpen || setChosen)('feature-round:'+round.roundId)}><span className={eyebrow}>{round.ticket||round.projectName} · Question for you</span><strong>{round.title}</strong><span>{round.questions[0]?.question}</span><span className="mt-2 font-semibold underline">Answer question →</span></button>)}
     {question?<Section><OutboxQuestionRound key={question.roundId} round={question} disabled={snapshot.mode==='demo'} refresh={refresh}/></Section>:null}
-    {selectedCase && onSelect && selected?.status !== 'resolved' && <CaseLink item={selectedCase} source="outbox" onSelect={onSelect}/>}
     {selected?<Section data-outbox-detail className="flex flex-col gap-3.5"><Tag className="self-start" tone={selected.status==='resolved'?'passed':'waiting'}>{selected.status==='resolved'?'Resolved':selected.status==='watching'?'With the team':isLessonDecision(selected.id)?'Lesson decision':plan?'Office follow-up':selected.ownerSteps?'Only you':'Needs follow-up'}</Tag><SectionTitle className="leading-relaxed">{selected.id===LESSON_DIGEST?selected.title:isLessonDecision(selected.id)?"Review Harper’s lesson":selected.title}</SectionTitle>{selected.ownerSteps?<OutboxOwnerSteps ownerSteps={selected.ownerSteps}/>:!plan&&!implementation&&!ctoInput&&!isLessonDecision(selected.id)?<>{outboxStop(selected)&&!selectedCheckpointHistory?<><WorkSummary detail={withoutIdentifiers(selected.detail)} shown={[selectedNext]}/><p className="text-13 leading-relaxed">{nextLine(selectedAction?.owner||ownerName(selected.role),selectedNext)}</p></>
             :<><p className="text-13 leading-relaxed">{selectedCheckpointHistory || <><b>Action:</b> {selectedNext || actionSummary(selected.id)}</>}</p><WorkSummary detail={withoutIdentifiers(selected.detail)} shown={[selectedNext]}/></>}</>:null}{snapshot.coordination?.jobs?.filter(j=>selected.id===`merge-approval:${j.id}`).map(job=><MergeApproval key={job.id} snapshot={snapshot} job={job}/>)}{/^https:\/\//.test(selected.url)?<a className={cx(linkBase,'mb-1.5 self-start text-12 text-outbox-link')} href={selected.url} target="_blank" rel="noreferrer">{selected.url.includes('dev.azure.com')?'Open in Azure':'Open ticket'} <ExternalLink size={12}/></a>:null}{ctoInput?<OutboxCTOInput key={selected.id} snapshot={snapshot} actionId={selected.id} refresh={refresh}/>:implementation?<OutboxSavedImplementation key={selected.id} snapshot={snapshot} ticket={implementation} refresh={refresh}/>:plan?<OutboxSavedPlan key={selected.id} snapshot={snapshot} ticket={plan} refresh={refresh}/>: selected.id===LESSON_DIGEST?<OutboxLessonDigest key={`${snapshot.project?.id}:digest`} snapshot={snapshot} refresh={refresh}/>:isLessonDecision(selected.id)?<OutboxLessonDecision key={`${snapshot.project?.id}:${selected.id}`} snapshot={snapshot} actionId={selected.id} refresh={refresh}/>:selected.ownerSteps||selected.status==='watching'?null:<><OutboxMaintenanceStatus snapshot={snapshot} actionId={selected.id}/><Conversation key={selected.id} snapshot={snapshot} names={names} sendMessage={sendMessage} initialTicket={selected.ticket} actionId={selected.id} role={selected.role} hideComposer={settledVendorReadback}/></>}</Section>:null}
   </>;

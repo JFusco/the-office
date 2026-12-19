@@ -8,7 +8,7 @@ export type DisplaySpec = Readonly<{
     expected: unknown; observed: unknown;
     /** Fixed baseline or server comparison that must agree on every reading. */
     control?: { expected: unknown; read: () => unknown };
-    evidence: string; instruction: string; render: () => unknown;
+    evidence: string; render: () => unknown;
 }>;
 
 export function defineDisplay(spec: Omit<DisplaySpec, 'subject'>): DisplaySpec {

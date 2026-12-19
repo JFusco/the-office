@@ -1,9 +1,10 @@
-import { expect, test } from 'vitest';
+import { expect, test, onTestFinished } from 'vitest';
 import { planningOwner } from '../../../server/incidents/action-planning';
-import { stopped } from '../overlord/recovery-fixture';
+import { projectStore } from './incident-fixture';
 
 test('only fresh, complete, exact-project and exact-ticket evidence can clear planning ownership', () => {
-    const { store } = stopped(), id = store.project.id, key = 'GH-17';
+    const store = projectStore(), id = store.project.id, key = 'GH-17';
+    onTestFinished(() => store.close());
     const response = { project: id, key, fresh: true, complete: true, ownership: { status: 'clear', matches: [] } };
     const stores = new Map([[id, store]]);
     const owner = planningOwner(stores, { forProject: (s, ticket) => {

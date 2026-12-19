@@ -26,13 +26,6 @@ function fullJobs(head: string, suffix = '') {
 }
 
 describe('full Quality evidence', () => {
-  it('requires fresh PR jobs when a reserved repair branch is promoted from a passing draft', () => {
-    const pull = { ...pr, head: { ...pr.head, ref: 'codex/383-repair-123abc123abc' } };
-    expect(findPassingRun({ repository: repo, current: marker, event: 'pull_request',
-      payload: { action: 'ready_for_review', pull_request: pull }, deadline: Infinity,
-      api() { throw Error('A previous green run cannot replace the current repair checks'); } })).toBeNull();
-  });
-
   it('requires both successful check steps on the same PR and actual integration commit', () => {
     const run = passingRun(marker, 'pull_request');
     const integration = 'b'.repeat(40);

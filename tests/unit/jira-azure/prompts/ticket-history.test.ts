@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { ticketHistory } from '../../../../server/jira-azure/prompts/ticket-history';
-import { sourceHistory } from '../../../../server/overlord/investigation/source-history';
 import { prepareJiraQA } from '../../../../server/qa/prepare-assignment';
 import type { Receipt, WorkTime } from '../../../../src/shared';
 import { decision, jiraStore, ticket } from '../parking/fixtures';
@@ -36,7 +35,7 @@ test('the archive cannot resurrect superseded implementation receipts or hide an
     expect(t.qaHistory[0].result.receipts).toEqual([old, pending]);
 });
 
-test.each(['qa', 'retest'] as const)('a replaced %s capacity interruption stays historical in both projections', stage => {
+test.each(['qa', 'retest'] as const)('a replaced %s capacity interruption stays historical in the ticket history', stage => {
     const { store, clock } = jiraStore(), t = ticket();
     t.stage = stage;
     const interrupted = (detail: string) => {
@@ -59,7 +58,6 @@ test.each(['qa', 'retest'] as const)('a replaced %s capacity interruption stays 
     const limited = interrupted('codex exited 1: You’ve hit your usage limit.');
     const unrelated = { ...crash, id: 'comment', action: 'jira-comment', detail: 'Unknown comment write' };
     t.qaHistory!.push({ stage, result: decision('', { receipts: [unrelated] }) });
-    expect(sourceHistory(store, undefined, undefined, t).receipts).toContainEqual({ stage, receipt: limited });
     const retry = store.begin(t, stage);
     clock.advance(1000);
     const startedAt = clock.now().toISOString();
@@ -72,11 +70,8 @@ test.each(['qa', 'retest'] as const)('a replaced %s capacity interruption stays 
     t.stage = 'publish';
     const before = structuredClone(t);
     const context = ticketHistory(store, t, 'publish');
-    const history = sourceHistory(store, undefined, undefined, t);
     const historical = [{ stage, commit: t.commit, attemptId: limited.id, disposition: 'replaced-after-capacity-interruption' }];
     expect(context.historicalQAInterruptions).toEqual(historical);
-    expect(history.historicalQAInterruptions).toEqual(historical);
     expect(context.qaHistory?.flatMap(entry => entry.result.receipts)).toEqual([crash, unrelated]);
-    expect(history.receipts).toEqual([{ stage, receipt: crash }, { stage, receipt: unrelated }]);
     expect(t).toEqual(before);
 });

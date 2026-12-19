@@ -1,14 +1,4 @@
 import type { ModelRoute } from '../telemetry/model-routes';
-import type { RepairRoute } from '../telemetry/repair-routes';
-
-/** Only the repair checkout is supplied. No resumes, user-configured tools or approval escalation. */
-export function codexRepairArguments(route: RepairRoute, schemaPath: string, cwd: string) {
-    if (route.provider !== 'codex') throw new Error('Unexpected Codex repair route');
-    return [...invocation(schemaPath, cwd, route), '--ignore-user-config', '--ignore-rules',
-        '--sandbox', route.readOnly ? 'read-only' : 'workspace-write',
-        '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'agents.enabled=false',
-        '-c', 'features.multi_agent=false', '-c', 'features.multi_agent_v2=false', '-'];
-}
 
 function invocation(schemaPath: string, cwd: string, route?: Pick<ModelRoute, 'model' | 'effort'>) {
     const args = ['exec', '--json', '--skip-git-repo-check', '--color', 'never', '--output-schema', schemaPath, '--cd', cwd];

@@ -141,7 +141,7 @@ export async function prepareSourceEvidence(
 }
 
 /** Save the private packet without admitting maintenance or touching the project state. */
-export async function buildSourcePacket(
+async function buildSourcePacket(
     store: Store, run: Pick<MaintenanceRun, 'id'>, root: string, execute: typeof command, now: number,
 ) {
     ownedPath(store, root);

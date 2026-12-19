@@ -6,7 +6,6 @@ import { sha } from '../../../server/store/readback-evidence';
 /** Reconstruct the reviewed pair entirely in memory, on either side of each delivery. */
 export function displaySources(spec: DisplaySpec) {
     const source = readFileSync(spec.file, 'utf8');
-    const lines = spec.instruction.split('\n');
     let before: string, after: string;
     switch (spec.probe) {
         case DISPLAY_PROBE:
@@ -15,14 +14,21 @@ export function displaySources(spec: DisplaySpec) {
             break;
         case 'slack-activity-expiry-v1':
         case 'slack-activity-expiry-v2': {
-            const insertion = lines.slice(1, 4).join('\n') + '\n';
+            const insertion = [
+                "        const detail = service.id === 'slack' && service.kind === 'activity'",
+                "            ? service.detail.replace(/^Within the last 24 hours, a message /, 'The last recorded message ')",
+                '            : service.detail;',
+            ].join('\n') + '\n';
             before = source.replace(insertion, '').replace('? detail :', '? service.detail :');
             after = before.replace('        return { ...service,', insertion + '$&').replace('? service.detail :', '? detail :');
             break;
         }
         case 'build-observation-skew-v1': {
             const oldAge = "    const age = server + delta - Date.parse(build.observedAt || '');";
-            const newAge = lines.slice(1, 3).join('\n');
+            const newAge = [
+                "    const observed = Date.parse(build.observedAt || '');",
+                '    const age = server + delta - observed;',
+            ].join('\n');
             before = source.replace(newAge, oldAge).replace('observed > server + 2000', 'age < -2000');
             after = before.replace(oldAge, newAge).replace('age < -2000', 'observed > server + 2000');
             break;

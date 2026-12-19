@@ -20,7 +20,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/cec/pilot-delivery.ts`
 - `server/incidents/repair/boundary-crossed.ts`
 - `server/incidents/repair/dispatch-ticket-resume.ts`

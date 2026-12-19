@@ -21,7 +21,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/release/settle-mutation.ts`
 - `tests/unit/release/deploy.test.ts`
 - `tests/unit/release/settle-mutation.test.ts`

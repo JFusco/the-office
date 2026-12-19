@@ -5,7 +5,7 @@ evidence: ["tests/unit/release/controller-start-check.test.ts, tests/unit/releas
 source_tool: "repository"
 source: "/Users/joe.fusco/.codex/review-runs/f0bf36da-c3fd-4042-9365-59bce5103d31/final.md"
 topics: ["releases-and-incidents"]
-digest: "54d34def0a1840360aaa0e8692d7d95438f9cf4daf143140e32b237747b36899"
+digest: "616b5aab40f1d00d6d5238ae10f115f1f410a7481e657ed805d45ad3a8409d50"
 ---
 
 # JFusco/the-office#729 — Check the selected controller before launch
@@ -18,7 +18,7 @@ The incident controller `2a874f0` understood `autoAdopt` and rejected `dependabo
 - [ ] Use a fixed `--input-type=module --eval` expression that awaits the import. Pass the file URL of `resolve(directory, 'server/release/controller-runtime.ts')` as a separate argument. Importing it evaluates the selected release’s config and project bindings. Let a successful import exit naturally and return `null`. On import rejection, emit the bounded error name and message to stderr and exit nonzero after the write. This keeps the validation message within `workerFailure`’s 2,000-character tail. Preload, spawn, and timeout failures use the runner’s own diagnostic.
 - [ ] Return one refusal message naming the full controller SHA, config path, and cause. Say the launcher refused before writing a launch record or STOP and direct the operator to resolve the reported problem for that controller and retry. Document the runtime filename and eager config read as dependencies of the check. A missing runtime produces a load refusal. `readOnly` classifies the command for the runner. Safe evaluation depends on the imported code leaving deployment actions inside `runController`.
 - [ ] In `server/release/launch-controller.ts`, await the check after `pinnedController` at line 44 and before `writeDurable` at line 47. Pass `tree.directory`, `launch.node`, and the existing executor. Return the existing in-memory `refused(reason)` outcome on failure. Update the function comment. On success, proceed to the existing launch record, entry arguments, deadline, and outcome reconciliation. A config edit between the two reads can still cause a recorded launch to fail.
-- [ ] Update Deployment and the existing STOP sentence at `docs/office-process.md:1571`. Preflight refusal precedes all deployment writes. A recorded entry launch that fails to start, times out, exits abnormally, or yields no matching printed or saved outcome follows the existing STOP procedure. In `docs/overseer.md` near lines 116 and 131, explain that a person may select a compatible pin for a fresh deploy. Resume and journaled end need a config their recorded controller accepts. End uses the current pin when there is no journal. If preflight refuses an end, any standing STOP and held fence still apply.
+- [ ] Update Deployment and the existing STOP sentence at `docs/office-process.md:1571`. Preflight refusal precedes all deployment writes. A recorded entry launch that fails to start, times out, exits abnormally, or yields no matching printed or saved outcome follows the existing STOP procedure. In `docs/deployment.md`, explain that a person may select a compatible pin for a fresh deploy. Resume and journaled end need a config their recorded controller accepts. End uses the current pin when there is no journal. If preflight refuses an end, any standing STOP and held fence still apply.
 
 ## Tests
 

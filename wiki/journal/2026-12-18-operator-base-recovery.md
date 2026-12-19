@@ -20,4 +20,4 @@ For the board request, the operator identifies the original dispatch and target.
 
 A third case arises when the target moves while the last allowed update is running. A clean wiki-only change can leave an otherwise checked result behind the target. An operator may explicitly select that result for integration after the harness proves the narrow change. The clean merge alone left a stale wiki graph in a disposable replay. The operator supplies the verified graph blob so the harness can check the complete result without executing the project generator. The new head still needs checks and an independent review. The automatic limit remains three.
 
-An accepted request still needs a result. Overlord should follow the same delivery through validation, independent review, merge and closeout. Harper can teach the distinction between a proven refusal, a proven missed write and an unresolved outcome. The harness owns all three checks and retains each decision.
+An accepted request still needs a result. Harper can teach the distinction between a proven refusal, a proven missed write and an unresolved outcome. The harness owns all three checks and retains each decision.

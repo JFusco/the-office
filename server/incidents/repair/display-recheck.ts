@@ -58,7 +58,7 @@ function receipts(incident: Incident, passed: boolean, at: string) {
     const admitted: IncidentEvent = { incident: incident.id, at, id: admittedId(incident.id, resume), kind: 'resume-admitted',
         body: { ...proof, action: 'recheck-display', payload: { key: probe } } };
     const outcome = passed ? 'advanced' : 'recurred';
-    // The original pilot's saved verdict is compared byte for byte on every read.
+    // Preserve the historical wording of the original pilot's verdict.
     const detail = probe === DISPLAY_PROBE
         ? (passed ? 'The deployed selector now puts history last.' : 'The deployed selector still lists history before the unknown cause.')
         : `The deployed display check ${probe} ${passed ? 'passed' : 'failed again'}.`;
@@ -89,24 +89,4 @@ export function displayRecheck(incident: Incident, events: readonly IncidentEven
     const projection = closed ? { ...closed.incidents[0], state: next.state, verified: next.verified } : next;
     projection.fixes = [...incident.fixes!.slice(0, -1), { ...fix, outcomes: [record] }];
     return { events: [admitted, result, event, ...(closed?.events ?? [])], incidents: [projection] };
-}
-
-/** A saved 'verified' label alone cannot close the observer’s private claim. */
-export function verifiedDisplayOutcome(incident: Incident, events: readonly IncidentEvent[]): boolean {
-    try {
-        const fix = incident.fixes?.at(-1), s = incident.subjects[0], verified = incident.verified;
-        if (incident.state !== 'verified' || !verified || !fix?.deployed || verified.fix !== fix.event ||
-            s.status !== 'cleared' || s.clearedAt !== verified.at || incident.subjects.length !== 1) return false;
-        const prior: Incident = { ...incident, state: 'deployed', revision: incident.revision - 1,
-            subjects: [{ ...s, status: 'open', clearedAt: null }] };
-        if (!originalDisplay(prior, events) || fix.commit !== fix.deployed.release.commit &&
-            !(Date.parse(verified.at) >= Date.parse(fix.deployed.at))) return false;
-        const { admitted, result, record } = receipts(incident, true, verified.at);
-        const { event } = projectVerdict(prior, { state: 'verified', subjects: [record.subject], detail: record.detail }, verified.at);
-        const index = events.findIndex(e => e.id === admitted.id), cleared = events[index + 3];
-        return index > events.findIndex(e => e.id === fix.deployed!.event) && verified.event === event.id &&
-            same(fix.outcomes, [record]) && same(events.slice(index, index + 3), [admitted, result, event]) &&
-            cleared?.kind === 'subject-cleared' && cleared.at === verified.at && cleared.body.subject === record.subject &&
-            cleared.body.episode === s.episode && events.length === index + 5 && events[index + 4].kind === 'research-withdrawn';
-    } catch { return false; }
 }

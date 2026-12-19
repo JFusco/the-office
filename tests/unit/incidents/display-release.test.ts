@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { displaySpecs } from '../../../server/incidents/display-check';
 import { confirmsDisplay, expectedComparison } from '../../../server/incidents/display-release';
-import { verifiedDisplayOutcome } from '../../../server/incidents/repair/display-recheck';
+import { verifiedDisplayOutcome } from './display-outcome-fixture';
 import { merge, source } from './display-fixture';
 import { ancestry, laterDisplay, tip } from './later-display-fixture';
 

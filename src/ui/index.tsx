@@ -16,7 +16,7 @@ export const interactiveOnDark=`${behavior} focus-visible:outline-3 focus-visibl
 /** Form control behavior shared by inputs, textareas and selects; callers add the role's border, surface and focus colors. */
 export const fieldBehavior='border transition-colors reduce-motion:transition-none enabled:hover:border-field-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-3 focus-visible:outline-offset-4';
 /** Native checkbox with the Office accent: hover darkens the control, focus uses the shared ring. */
-export const checkbox=`size-4 shrink-0 cursor-pointer accent-checkbox transition-[filter] reduce-motion:transition-none enabled:hover:brightness-90 disabled:cursor-wait disabled:opacity-50 ${focusRing}`;
+const checkbox=`size-4 shrink-0 cursor-pointer accent-checkbox transition-[filter] reduce-motion:transition-none enabled:hover:brightness-90 disabled:cursor-wait disabled:opacity-50 ${focusRing}`;
 /** Disclosure summary rows. */
 export const summary=`cursor-pointer rounded-4 underline decoration-transparent underline-offset-2 transition-colors reduce-motion:transition-none hover:text-link hover:decoration-current ${focusRing}`;
 

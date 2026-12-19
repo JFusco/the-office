@@ -1,3 +1,7 @@
+import { canonicalDigest } from '../../../server/github/identity/route-entry';
+import { changeDigest } from '../../../server/github/identity/write-boundary';
+import { hoursHistory, hoursCorrectionId } from '../../../server/time/hours-history';
+import type { EffectIntent } from '../../../src/contracts/work';
 import { OPERATOR_LOGIN } from '../../../server/github/identity/office-authors';
 import { coordination } from '../../../server/scheduling/coordination';
 import { Store } from '../../../server/store/store';
@@ -61,4 +65,28 @@ export function hoursFixture() {
         return JSON.stringify({ data: response() });
     };
     return { store, ledger, entryId, addWork, previous, first, retry, board, response, execute };
+}
+
+/** Reconstruct an earlier, already dispatched correction. These fixtures never send a write. */
+export function savedProof({ store, entryId, board }: ReturnType<typeof hoursFixture>) {
+    const { target, digest } = hoursHistory(store, entryId)!;
+    return { ...target, fieldUpdatedAt: board.updatedAt, fingerprint: canonicalDigest([digest, board.updatedAt]) };
+}
+
+export function restoreCorrection(store: Store, payload: ReturnType<typeof savedProof>) {
+    const { projectId, publicationId, key, boardId, fieldId, repository } = payload;
+    const id = hoursCorrectionId(store, publicationId), operation = 'github-hours-correction';
+    const at = store.clock.now().toISOString();
+    const effect: EffectIntent = {
+        id, operation, target: key, attemptId: publicationId,
+        work: { projectId, kind: 'reconciliation', id: 'time:' + key },
+        authorization: 'approved-hours:' + payload.fingerprint, payload,
+        expectedState: { value: payload.previousValue, updatedAt: payload.fieldUpdatedAt },
+        createdAt: at, dispatchedAt: at, verifiedAt: '', status: 'uncertain', receipt: null, error: '', elapsedMs: 0,
+    };
+    effect.writer = {
+        login: OPERATOR_LOGIN, principal: 'operator', operation: 'board-field', projectId, repository, grant: { kind: 'operator' },
+        binding: { adapter: operation, target: key, board: boardId, field: fieldId, expectedDigest: changeDigest(effect) },
+    };
+    store.putEffect(effect);
 }

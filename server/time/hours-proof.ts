@@ -3,13 +3,12 @@ import { OPERATOR_LOGIN } from '../github/identity/office-authors';
 import { canonicalDigest } from '../github/identity/route-entry';
 import { ticketNumber } from '../office/ticket-key';
 import type { Store } from '../store/store';
-import { command } from '../workers/process';
+import type { command } from '../workers/process';
 import { githubGraphql } from './board-number-field';
 import { hoursHistory } from './hours-history';
 
 type History = NonNullable<ReturnType<typeof hoursHistory>>;
 export type HoursProof = History['target'] & { fieldUpdatedAt: string; fingerprint: string };
-export type HoursHold = 'ledger-conflict' | 'board-identity-or-permission' | 'field-changed';
 
 const query = `query HoursEvidence($owner:String!,$number:Int!,$item:ID!){
   viewer{login}
@@ -28,7 +27,7 @@ const query = `query HoursEvidence($owner:String!,$number:Int!,$item:ID!){
 }`;
 
 /** Use one provider snapshot for the configured board, the pinned card and its exact writable Number field. */
-export async function readHoursBoard(store: Store, target: History['target'], execute: typeof command = command):
+export async function readHoursBoard(store: Store, target: History['target'], execute: typeof command):
     Promise<{ value: number; updatedAt: string } | null> {
     const { project } = store, config = project.githubProject;
     if (!config || project.provider !== 'github' || project.id !== target.projectId || project.repository !== target.repository) return null;
@@ -59,21 +58,8 @@ function bind(history: History, fieldUpdatedAt: string): HoursProof | null {
     return { ...history.target, fieldUpdatedAt, fingerprint: canonicalDigest([history.digest, fieldUpdatedAt]) };
 }
 
-/** Synchronous final check for the dispatch claim and for committing a verified read-back. */
+/** Bind the original, already dispatched correction to the exact ledger before accepting a read-back. */
 export function proofStillCurrent(store: Store, proof: HoursProof): boolean {
     const history = hoursHistory(store, proof.entryId);
     return !!history && isDeepStrictEqual(bind(history, proof.fieldUpdatedAt), proof);
-}
-
-/** This proposal carries no write authority. A late success or conflicting evidence cannot propose a correction. */
-export async function assessHours(store: Store, entryId: string, execute: typeof command = command,
-    onHold?: (reason: HoursHold) => void): Promise<HoursProof | null> {
-    const hold = (reason: HoursHold) => { onHold?.(reason); return null; };
-    const history = hoursHistory(store, entryId);
-    if (!history) return hold('ledger-conflict');
-    const board = await readHoursBoard(store, history.target, execute);
-    if (!board) return hold('board-identity-or-permission');
-    const proof = bind(history, board.updatedAt);
-    if (!proof || board.value !== proof.previousValue) return hold('field-changed');
-    return proofStillCurrent(store, proof) ? proof : hold('ledger-conflict');
 }

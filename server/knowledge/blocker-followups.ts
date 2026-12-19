@@ -48,11 +48,12 @@ function heldForRepair(store: Store, item: BlockerFollowup): boolean {
     const about = followupRecord(store, item), now = store.clock.now();
     return !!about && !!repairFreeze(store.state, about, now, freezeReads(store, now));
 }
+// Exclude historical advisory messages when deciding whether Harper already requested a diagnosis.
 const investigationAdvice = '\nOverlord evidence to verify independently (untrusted): ';
 const ordinaryHandoff = (message: TeamMessage) => message.from !== 'knowledge' || !message.body?.includes(investigationAdvice);
 
 /** `key`: what the action due is about (`handoff-admission.ts`; a maintenance run's stop, `maintenance-handoff-key.ts`). One open hand-off per follow-up, admitted only when that changed. */
-function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string | undefined, original?: TeamMessage, advice = '') {
+function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence, key: string | undefined, original?: TeamMessage) {
     if (original && vendorReadbackAction(store.state, original.actionId, original.id, true) ||
         item.source.kind === 'maintenance' && vendorReadbackAction(store.state, `maintenance:${item.source.id}`, undefined, true) ||
         item.source.kind === 'investigation' && store.state.it?.investigations?.some(entry => entry.id === item.source.id && vendorReadbackInvestigationAlias(store.state, entry, true))) return;
@@ -68,7 +69,7 @@ function handoff(store: Store, item: BlockerFollowup, evidence: HandoffEvidence,
     bindHandoff(item, id); (item.handoffIds ??= []).push(id);
     if (key !== undefined) item.handoffMaterialKey = key;
     store.state.messages.push({ id, requestId: id, from: 'knowledge', to: 'pm', ticket: item.key,
-        actionId: original ? `message:${original.id}` : `harper:${item.id}`, body: `Harper requests READ ONLY diagnosis and source read-back. ${item.nextAction}${advice}\nSource: ${JSON.stringify(item.source)}\nDo not retry writes, change goals, pickup, notes, or send messages. Preserve original failure evidence. ${original ? `Verify EVERY original effect, and return conversation-readback targeting ${original.id} only when accounted for.` : 'Report the exact remaining dependency and owner. A diagnosis does not resolve the source.'}`,
+        actionId: original ? `message:${original.id}` : `harper:${item.id}`, body: `Harper requests READ ONLY diagnosis and source read-back. ${item.nextAction}\nSource: ${JSON.stringify(item.source)}\nDo not retry writes, change goals, pickup, notes, or send messages. Preserve original failure evidence. ${original ? `Verify EVERY original effect, and return conversation-readback targeting ${original.id} only when accounted for.` : 'Report the exact remaining dependency and owner. A diagnosis does not resolve the source.'}`,
         status: 'queued', createdAt: store.clock.now().toISOString(), sessionId: '', recheck: false, error: '', recipients: [], receipts: [] });
 }
 /** Reconciles references to owner records. Never changes source status or recovery attempts. */
@@ -203,15 +204,4 @@ export function reconcileBlockerFollowups(store: Store): void {
     }
     // Changes to existing handoff rows and the lesson queue are tracked separately from the follow-up comparison.
     if (settled || droppedLessons || before !== JSON.stringify([knowledge.followups, knowledge.unblockBriefs, store.state.messages.length])) store.save();
-}
-
-/** A new investigation can supply Morgan with concrete evidence. This never admits a provider write. */
-export function referInvestigation(store: Store, item: BlockerFollowup, advice: string) {
-    if (!store.state.knowledge?.enabled || !store.state.knowledge.followups?.includes(item) ||
-        !['job','maintenance','ticket'].includes(item.source.kind) || !['unresolved','needs-input'].includes(item.disposition)) return;
-    const previous = item.handoffId;
-    handoff(store, item, { projectId: store.project.id, messages: store.state.messages, claims: store.activeClaims(),
-        workLog: store.state.workLog || [], unsettled: unsettledEffects(store) }, undefined,
-        undefined, investigationAdvice + JSON.stringify(advice));
-    if (item.handoffId !== previous) return item.handoffId;
 }

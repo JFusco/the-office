@@ -2,18 +2,16 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, w
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, vi } from 'vitest';
-import { checkpoint, project } from '../../../server/overlord/checkpoint';
-import { observe } from '../../../server/overlord/observe';
+import { project, readCheckpoint } from '../../../server/release/legacy-checkpoint';
 import { checkRestore } from '../../../server/release/check-restore';
 import { observerPath, observerProof } from '../../../server/release/observer-proof';
 import { measureFile } from '../../../server/release/restore-files';
 import { Effects } from '../../../server/store/effects';
 import { Store } from '../../../server/store/store';
-import { fixture, now } from '../overlord/fixture';
+import { seedCheckpoint } from './legacy-checkpoint-fixture';
 import { recoverySet } from './restore-fixture';
 
 test('an observer snapshot includes committed WAL and still refuses a second dispatch after two isolated restarts', async () => {
-    const { source } = fixture();
     const dispatch = vi.fn(async () => ({ original: 'receipt' }));
     const work = { projectId: project.id, kind: 'reconciliation' as const, id: 'one-repair' };
     const intent = { id: 'private-action', work, attemptId: 'test', operation: 'fixture', target: 'fixture',
@@ -22,7 +20,7 @@ test('an observer snapshot includes committed WAL and still refuses a second dis
     try {
         const set = await recoverySet('parts', async store => {
             const dir = resolve(store.dataRoot, '../../overlord');
-            await observe(dir, source, now);
+            seedCheckpoint(dir);
             const file = resolve(dir, 'checkpoint.sqlite');
             writer = new Store(file, project, dir);
             writer.db.exec('PRAGMA wal_autocheckpoint=0');
@@ -47,7 +45,7 @@ test('an observer snapshot includes committed WAL and still refuses a second dis
             const restored = new Store(target, project, isolated);
             try {
                 expect(observerProof(restored.db)).toBe(original);
-                expect(checkpoint(isolated).pending).toBe(true);
+                expect(readCheckpoint(restored.db).pending).toBe(true);
                 expect(restored.activeClaims()).toHaveLength(1);
                 await expect(new Effects(restored).execute(intent)).rejects.toThrow();
                 expect(restored.getEffect(intent.id)?.status).toBe('uncertain');
@@ -58,9 +56,8 @@ test('an observer snapshot includes committed WAL and still refuses a second dis
 });
 
 test('a malformed decision cannot pass isolated verification even when the file hash agrees', async () => {
-    const { source } = fixture();
     const set = await recoverySet('parts', async store => {
-        await observe(resolve(store.dataRoot, '../../overlord'), source, now);
+        seedCheckpoint(resolve(store.dataRoot, '../../overlord'));
     });
     const dep = set.inventory.dependencies.find(dep => dep.kind === 'overlord')!;
     const file = resolve(set.directory, dep.copy!), db = new DatabaseSync(file);
@@ -74,11 +71,12 @@ test('a malformed decision cannot pass isolated verification even when the file 
 });
 
 test('an invalid selected incident cannot be recovered as a usable observation', async () => {
-    const { dir, source } = fixture();
-    await observe(dir, source, now);
+    const { dataRoot } = await recoverySet();
+    const dir = resolve(dataRoot, 'invalid-selection');
+    seedCheckpoint(dir);
     const db = new DatabaseSync(resolve(dir, 'checkpoint.sqlite'));
     try {
-        const decision = checkpoint(dir).last!;
+        const decision = readCheckpoint(db).last;
         decision.observation.selected = null;
         db.prepare('UPDATE overlord_checkpoint SET body=?').run(JSON.stringify(decision));
         expect(() => observerProof(db)).toThrow('Invalid Overlord checkpoint');

@@ -31,7 +31,7 @@ export function competingPlanWork({ state }: Pick<Store, 'state'>, job: TicketJo
 }
 
 // This only selects a read. The original sealed proposal and all live checks are mandatory.
-export function inspectRejectedPlan(store: Pick<Store, 'state'>, job: TicketJob) {
+function inspectRejectedPlan(store: Pick<Store, 'state'>, job: TicketJob) {
     const cause = planningRejection(job);
     return (cause === 'harness' || cause === 'unknown' && !job.stop?.planningReroute) &&
         independentPlan(job.approach) && !job.stoppedCard && !job.retry && !job.parked &&

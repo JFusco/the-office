@@ -11,13 +11,13 @@ import type { TicketJob } from '../../../src/shared';
 
 type Park = NonNullable<TicketJob['parked']>;
 
-export function parkLease(park: Park): string {
+function parkLease(park: Park): string {
     const { recheck, ...metadata } = park.metadata!;
     return digest({ ...park, metadata });
 }
 
 /** Keep ordinary rechecks narrow. A supervised draft must preserve every advisory in fresh review. */
-export function metadataParkRecheck(store: Store, job: TicketJob, draft = false) {
+export function metadataParkRecheck(store: Store, job: TicketJob) {
     const park = job.parked, binding = park?.metadata, step = job.steps.at(-1);
     if (!binding || !park.instruction || park.marker !== decisionMarker(job) || park.stage !== 'lead-pr' || job.stage !== 'lead-pr' ||
         park.refusalStep !== undefined || park.technicalReview || park.release || !harnessDelivers(store, job) ||
@@ -31,7 +31,7 @@ export function metadataParkRecheck(store: Store, job: TicketJob, draft = false)
     const companions = open.filter(finding => finding.id !== METADATA_FINDING);
     if (new Set(findings.map(finding => finding.id)).size !== findings.length ||
         !open.some(finding => finding.id === METADATA_FINDING && finding.advisory !== true)) return;
-    if (draft || binding.recheck?.actor === 'overlord' && binding.recheck.suggestion) {
+    if (binding.recheck?.actor === 'overlord' && binding.recheck.suggestion) {
         if (!reviewedDescription(job, companions)) return;
     } else if (!companions.length || conflictMetadataAdvisories(store, job, companions).size !== companions.length) return;
     return { park, binding, companions };
@@ -46,11 +46,11 @@ export function requestPublishedMetadataRecheck(store: Store, job: TicketJob, he
     return true;
 }
 
-export function reassessmentId(job: TicketJob, park: Park) {
+function reassessmentId(job: TicketJob, park: Park) {
     return 'pr-reassessment:' + digest([job.id, job.head, job.pr, park.at, park.metadata!.resultSha256, park.metadata!.pr.contentSha256]);
 }
 
-export function suggestionReceipt(job: TicketJob, park: Park, draft?: { body: string; evidence: string[] }) {
+function suggestionReceipt(job: TicketJob, park: Park, draft?: { body: string; evidence: string[] }) {
     const id = reassessmentId(job, park);
     return draft ? id + ':' + digest([draft, parkLease(park), job.reviewContext, job.steps, job.decisions]) : id;
 }

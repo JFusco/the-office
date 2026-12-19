@@ -20,7 +20,6 @@ draft: github-reconciliation
 
 ## Files
 
-- `docs/overseer.md`
 - `server/incidents/expected-block.ts`
 - `tests/unit/incidents/expected-block.test.ts`
 - `tests/unit/incidents/sources/worker-failures.test.ts`

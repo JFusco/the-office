@@ -24,7 +24,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/conversations/capability-blocked.ts`
 - `server/conversations/outbox.ts`
 - `server/features/handoff/intake-eligibility.ts`

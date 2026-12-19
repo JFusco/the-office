@@ -25,7 +25,6 @@ draft: github-reconciliation
 ## Files
 
 - `docs/office-process.md`
-- `docs/overseer.md`
 - `server/incidents/repair/assess-resumes.ts`
 - `server/incidents/repair/bound-checkpoint-run.ts`
 - `server/incidents/repair/checkpoint-eligibility.ts`

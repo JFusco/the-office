@@ -12,7 +12,6 @@ const partName = (index: number) => `source-comparisons.${index + 1}.part`;
 const objectLimit = 32 * 1024 * 1024;
 // Bound the logical packet too. A UTF-8 boundary can move up to three bytes per part.
 const packetLimit = 4 * objectLimit;
-export class SourceComparisonLimit extends Error {}
 const manifest = z.strictObject({
     version: z.literal(2), officeRun: z.string(), issueCount: z.number().int().nonnegative(),
     bytes: z.number().int().gt(objectLimit).max(packetLimit), sha256,
@@ -35,7 +34,7 @@ export function writeComparisonPacket(root: string, packet: { version: 1; office
     const path = join(root, packetName);
     let content = JSON.stringify(packet);
     const bytes = Buffer.byteLength(content);
-    if (bytes > packetLimit) throw new SourceComparisonLimit('Accessibility source comparison exceeds the complete packet limit');
+    if (bytes > packetLimit) throw new Error('Accessibility source comparison exceeds the complete packet limit');
     if (bytes > objectLimit) {
         // Never add parts beside an existing single-file proof. Each write is also exclusive.
         if (lstatSync(path, { throwIfNoEntry: false })) throw new Error('Accessibility source comparison already exists');

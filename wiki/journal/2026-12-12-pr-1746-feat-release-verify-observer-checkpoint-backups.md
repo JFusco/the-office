@@ -21,14 +21,11 @@ draft: github-reconciliation
 
 - `docs/deployment.md`
 - `docs/office-process.md`
-- `server/overlord/checkpoint.ts`
-- `server/overlord/read-checkpoint.ts`
 - `server/release/backup-dependencies.ts`
 - `server/release/backup-observer.ts`
 - `server/release/check-restore.ts`
 - `server/release/observer-proof.ts`
 - `server/release/restore-database.ts`
 - `server/release/restore-inventory.ts`
-- `tests/unit/overlord/read-checkpoint.test.ts`
 - `tests/unit/release/backup-observer.test.ts`
 - `tests/unit/release/observer-proof.test.ts`

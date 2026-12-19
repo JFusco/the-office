@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RepairBinding } from './repair-binding';
+import { LegacyRepairBinding } from './legacy-repair-binding';
 
 const Commit = z.string().regex(/^[0-9a-f]{40}$/), Digest = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -9,7 +9,7 @@ export const DEPLOY_STEPS = ['fence', 'idle', 'stop', 'backup', 'snapshot', 'pli
 /** What a deployment fixes before its first step. A resumed controller reads these, never the live service, to know its plan. */
 export const DeployFacts = z.object({
     kind: z.literal('deploy'),
-    repair: RepairBinding.optional(),
+    repair: LegacyRepairBinding.optional(),
     /** The pinned release whose tree runs this operation from start to finish. */
     controller: Commit,
     source: z.object({ commit: Commit, directory: z.string(), loadedHash: Digest, serviceInstanceId: z.string().min(1), pid: z.number().int().positive() }),

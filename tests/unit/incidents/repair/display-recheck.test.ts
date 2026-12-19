@@ -3,14 +3,14 @@ import type { SubjectFix } from '../../../../src/contracts/incidents';
 import { compareMemory, recordDeployedFixes } from '../../../../server/incidents/deployed-fixes';
 import { displayBinding, displaySpec, DISPLAY_PROBE, DISPLAY_SUBJECT } from '../../../../server/incidents/display-check';
 import { recordIncidentEvent } from '../../../../server/incidents/record-event';
-import { displayRecheck, verifiedDisplayOutcome } from '../../../../server/incidents/repair/display-recheck';
+import { displayRecheck } from '../../../../server/incidents/repair/display-recheck';
 import { dispatchResumes, type ResumeArrivalsInput } from '../../../../server/incidents/repair/resume-arrivals';
 import { resumeIdentity } from '../../../../server/incidents/repair/resume-binding';
 import { ResumeControl } from '../../../../server/incidents/repair/resume-control';
 import { settleIncidents } from '../../../../server/incidents/repair/settle-incidents';
 import { repairSubject } from '../../../../server/incidents/subject-digest';
 import { recordWithdrawnFixes } from '../../../../server/incidents/withdrawn-fixes';
-import { observeRecovery } from '../../../../server/overlord/observe-recovery';
+import { verifiedDisplayOutcome } from '../display-outcome-fixture';
 import { check, displayOffice, merge, source } from '../display-fixture';
 import { fakeGitHub, historyCall, REPO } from '../github-fake';
 import { later, projectStore } from '../incident-fixture';
@@ -76,14 +76,13 @@ test('even a verified descendant cannot take the exact display release mark', as
 });
 
 test('one successful check verifies and clears atomically. Rolling back immediately reopens the same cause', async () => {
-    const { ledger, input, id, bound, run, sync, good, current, events, control } = await deployed();
+    const { ledger, input, id, bound, run, sync, good, current, events } = await deployed();
     expect(run()).toEqual({ admitted: [DISPLAY_SUBJECT], refused: [], held: [] });
     const verified = current(), saved = events();
     expect(verified.state).toBe('verified');
     expect(verifiedDisplayOutcome(verified, saved)).toBe(true);
-    expect(observeRecovery(verified, merge, control.read(), saved).state).toBe('verified');
     const relabelled = { ...verified, cause: { ...verified.cause, source: 'stopped-work' as const } };
-    expect(observeRecovery(relabelled, merge, control.read(), []).state).toBe('stalled');
+    expect(verifiedDisplayOutcome(relabelled, saved)).toBe(false);
     expect(ledger.current()).toEqual([]);
     expect(repairSubject(verified.subjects[0])).toEqual(bound);
     expect(verified.fixes?.[0].outcomes?.[0].outcome).toBe('advanced');
@@ -185,7 +184,7 @@ test('an interrupted transaction leaves no partial receipt and can be rechecked 
 const slack = 'slack-activity-expiry-v2', build = 'build-observation-skew-v1';
 
 test.each([[slack, build], [build, slack]])('only the original %s result can settle the deployed repair', async (probe, other) => {
-    const { run, current, events, sync, control } = await deployed(probe), original = current(), spec = displaySpec(probe)!;
+    const { run, current, events, sync } = await deployed(probe), original = current(), spec = displaySpec(probe)!;
     for (const wrong of [check(merge, true), reading(other, merge, true), reading(other, merge)]) {
         expect(sync(wrong, 5).events).toEqual([]);
         expect(run({ display: () => wrong }).held).toEqual([spec.subject]);
@@ -194,7 +193,6 @@ test.each([[slack, build], [build, slack]])('only the original %s result can set
     expect(run()).toEqual({ admitted: [spec.subject], refused: [], held: [] });
     const saved = events(), verified = current();
     expect(verifiedDisplayOutcome(verified, saved)).toBe(true);
-    expect(observeRecovery(verified, merge, control.read(), saved).state).toBe('verified');
     expect(saved.find(e => e.kind === 'resume-admitted')?.body).toMatchObject({
         probe, subject: spec.subject, action: 'recheck-display', payload: { key: probe },
     });

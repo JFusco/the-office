@@ -75,9 +75,11 @@ test('a different authority failure or a stop outside the investigation claim in
         'Overlord', 'overlord-investigation', 'operations')!;
     const detail = 'Error: Delivery authority unavailable: ' + claim.id + ': Unidentified delivery or reconciliation claim';
     job.stop = { kind: 'unclassified', at: claim.claimedAt };
+    job.detail = detail;
+    expect(admit(f, job)).toEqual({ refused: claim.id + ': Unidentified delivery or reconciliation claim' });
+    f.store.finishClaim(claim.id, 'completed');
     job.detail = detail + '; another worker owns the job';
     expect(admit(f, job)).toEqual({ refused: 'The stop is not a transient read' });
-    f.store.finishClaim(claim.id, 'completed');
     job.detail = detail.replace(claim.id, crypto.randomUUID());
     expect(admit(f, job)).toEqual({ refused: 'The stop is not a transient read' });
     job.detail = detail;
