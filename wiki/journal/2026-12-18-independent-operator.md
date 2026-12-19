@@ -1,7 +1,8 @@
 ---
 topics: [releases-and-incidents]
 plans: [2026-12-18-independent-overlord-operator-97df1cf991.md]
-issue: 'https://github.com/JFusco/the-office/issues/2197'
+issue: 'https://github.com/jfusco/the-office/issues/2197'
+issues: ['https://github.com/jfusco/the-office/issues/2197']
 ---
 
 # Independent case work
