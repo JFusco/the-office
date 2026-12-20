@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 
 const workflow = '.github/workflows/quality.yml';
 const shaPattern = /^[a-f0-9]{40}$/;
-const generators = new Set(['scripts/wiki/graph/data/graph.json', 'wiki/connections.md']);
 const journal = /^wiki\/journal\/\d{4}-\d{2}-\d{2}-pr-\d+-[a-z0-9-]+\.md$/;
 
 function command(program, args, cwd) {
@@ -25,7 +24,6 @@ export function equivalentInputs(rawDiff) {
     // Keep deletions, moves, executable-bit changes and symlinks on full CI.
     const modified = /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(modes);
     const added = /^:000000 100644 0+ [0-9a-f]+ A$/.test(modes);
-    if (modified && generators.has(path)) continue;
     if ((added || modified) && journal.test(path)) continue;
     return false;
   }

@@ -1,6 +1,6 @@
 # Context wiki and GitHub verification
 
-The Office records project rationale in the Markdown context wiki and uses Graphify for the code map. The context-wiki installer provides shared agent navigation, a Husky pre-commit hook, a wiki-only viewer, integrity checks, and two GitHub reconciliation workflows. The writers use a dedicated repository Actions secret named `BOT_TOKEN` and open reviewable branches. Commit lint validates the compact writer PR body against the canonical account, branch and changed files.
+The Office records project rationale in the Markdown context wiki and uses Graphify for the code map. The context-wiki installer provides shared agent navigation, a Husky pre-commit hook, integrity checks, and two GitHub reconciliation workflows. The writers use a dedicated repository Actions secret named `BOT_TOKEN` and open reviewable branches. Commit lint validates the compact writer PR body against the canonical account, branch and changed files.
 
 The merge writer resolves and checks out the repository default branch. Batch replay and the scheduled issue-state job share a concurrency group when writing the maintenance branch. Compact maintenance PR bodies must report zero errors and consistent totals.
 
@@ -33,3 +33,5 @@ merge. [Bounded PR read-back](../journal/2026-12-02-graphify-pr-read.md)
 The map refresh verifies the recorded source revision after rebuilding. [Freshness check](../journal/2026-11-29-verified-graphify-source.md)
 
 Development and CI use the Corepack pin in package.json for pnpm 12.26.0. [Toolchain upgrade](../journal/2026-12-03-pnpm-12.md)
+
+- 2026-12-19 — The Office uses the personal Obsidian reader for wiki visualization. The wiki integrity checker and agent navigator derive relationships from Markdown at runtime. Wiki automation publishes authored Markdown without generated graph files; the Office retains legacy repair handling for separately managed projects. See [Office issue 2214](https://github.com/JFusco/the-office/issues/2214).

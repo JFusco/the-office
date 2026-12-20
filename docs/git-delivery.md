@@ -95,12 +95,11 @@ and commit-range checks (`.github/workflows/commitlint.yml`) and runs
 delivery workaround.
 
 Quality classifies the full PR merge result. A change only to `docs/`,
-`graphify-out/`, `scripts/wiki/graph/data/graph.json` or Markdown outside
+`graphify-out/` or Markdown outside
 `skills/`, `.agents/` and `.github/` skips the build and macOS suite with no
 evidence needed. When a previously successful full
 Quality run on the same branch covered an identical tree, or the only changes
-since that run are ordinary edits to the generated wiki graph/connections and
-added or edited PR journal Markdown, Quality can cite that run and skip the build
+since that run are ordinary added or edited PR journal Markdown, Quality can cite that run and skip the build
 and macOS suite. The same comparison applies to the landed merge on main.
 The ordinary PR wiki integrity and commit checks still run.
 Use normal PR checks for those refreshes. Manual Quality dispatch always runs
