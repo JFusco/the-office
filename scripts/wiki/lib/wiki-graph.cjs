@@ -55,9 +55,26 @@ function referencesRetiredConnections(root, wikiRoot, source, parsed, hasAuthore
   // Load the strict parser only for validation or migration; existing routers stay headless.
   const { retiredLinkCandidates } = require("./retired-links.cjs");
   const retired = path.resolve(root, wikiRoot, "connections.md");
-  const isRetired = (href) => resolveWikiLink(root, wikiRoot, source, href, true) === retired;
+  const isRetired = (href) => {
+    const resolved = resolveWikiLink(root, wikiRoot, source, href, true);
+    if (resolved === retired) return true;
+    // The ordinary resolver uses lexical containment. Strict validation also
+    // checks case variants of the exact retired path on case-insensitive disks.
+    const clean = String(href || "").split("#")[0].split("?")[0];
+    if (!clean || /^(?:[a-z][a-z0-9+.-]*:|#)/i.test(href)) return false;
+    let target;
+    try {
+      target = clean.startsWith("/") ? path.join(root, decodeURIComponent(clean.slice(1))) : path.resolve(path.dirname(source), decodeURIComponent(clean));
+    } catch { return false; }
+    if (!path.extname(target)) target += ".md";
+    if (target.toLowerCase() !== retired.toLowerCase()) return false;
+    // Case variants are equivalent only when they resolve to the same existing file.
+    const retiredStat = fs.statSync(retired, { bigint: true, throwIfNoEntry: false });
+    const targetStat = fs.statSync(target, { bigint: true, throwIfNoEntry: false });
+    return !!retiredStat && !!targetStat && retiredStat.dev === targetStat.dev && retiredStat.ino === targetStat.ino;
+  };
   const candidates = retiredLinkCandidates({ raw: parsed.raw, body: parsed.body, archivedPlan });
-  if (candidates.markdown.some(isRetired)) return true;
+  if (candidates.markdown.some((href) => !href.startsWith("//") && isRetired(href))) return true;
   for (const href of candidates.obsidian) {
     const note = href.split("#", 1)[0].trim();
     if (/^connections(?:\.md)?$/i.test(note)) {
