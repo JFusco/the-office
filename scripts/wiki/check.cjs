@@ -143,7 +143,7 @@ function main() {
       );
   }
   try {
-    const graph = collect(root);
+    const graph = collect(root, { rejectRetiredConnectionsLinks: true });
     if (graph.version !== 1 || graph.wikiRoot !== 'wiki')
       errors.push('graph schema/root metadata is not current');
     if (graph.nodes.some(node => !node.id.startsWith('wiki/')))

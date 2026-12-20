@@ -4,6 +4,7 @@ This wiki is the durable project record for decisions, executed plans, and subst
 
 ## Start here
 
+- [The Office topic index](./office.md) — project decisions and delivery history.
 - [Wiki mechanics](./MECHANICS.md) — authoring, plan capture, validation, and automation.
 - [Plan ledger](./plans/INDEX.md) — executed-plan archives and historical audit results.
 - `wiki/topics/` — durable decision and domain pages.

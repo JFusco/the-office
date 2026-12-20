@@ -35,3 +35,5 @@ The map refresh verifies the recorded source revision after rebuilding. [Freshne
 Development and CI use the Corepack pin in package.json for pnpm 12.26.0. [Toolchain upgrade](../journal/2026-12-03-pnpm-12.md)
 
 - 2026-12-19 — The Office uses the personal Obsidian reader for wiki visualization. The wiki integrity checker and agent navigator derive relationships from Markdown at runtime. Wiki automation publishes authored Markdown without generated graph files; the Office retains legacy repair handling for separately managed projects. See [Office issue 2214](https://github.com/JFusco/the-office/issues/2214).
+
+The integrity checker validates authored links to the retired generated connections summary, including active Obsidian properties. Archived plan bodies preserve historical evidence. The [Office topic index](../office.md) is linked directly from the wiki root. [Adoption issue](https://github.com/JFusco/the-office/issues/2219).
