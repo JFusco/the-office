@@ -44,6 +44,8 @@ describe('full Quality evidence', () => {
     ['100644 100644', 'M', 'pnpm-lock.yaml'],
     ['100644 100644', 'M', workflow],
     ['100644 100644', 'M', 'wiki/journal/a\nfile.md'],
+    ['100644 100644', 'M', 'wiki/connections.md'],
+    ['100644 100644', 'M', 'scripts/wiki/graph/data/graph.json'],
     ['100644 120000', 'T', 'wiki/connections.md'],
     ['100644 100755', 'M', 'scripts/wiki/graph/data/graph.json'],
     ['100644 000000', 'D', 'wiki/connections.md'],
@@ -65,7 +67,6 @@ describe('Quality selection against real Git trees', () => {
     mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
     mkdirSync(join(cwd, 'wiki/journal'), { recursive: true });
     writeFileSync(join(cwd, workflow), 'fixture workflow');
-    writeFileSync(join(cwd, 'wiki/connections.md'), 'initial graph');
     writeFileSync(join(cwd, 'package.json'), '{}');
   });
   afterEach(() => rmSync(cwd, { recursive: true, force: true }));
@@ -84,7 +85,6 @@ describe('Quality selection against real Git trees', () => {
 
   it('reuses a branch dispatch for a wiki refresh, but not after code or workflow changes', () => {
     const head = commit('previous passing head');
-    writeFileSync(join(cwd, 'wiki/connections.md'), 'merged graph');
     writeFileSync(join(cwd, 'wiki/journal/2026-11-30-pr-99-refresh.md'), 'journal');
     const wiki = commit('resolve wiki conflict');
     const run = passingRun(head);

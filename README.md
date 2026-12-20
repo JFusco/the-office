@@ -10,7 +10,7 @@ The delivery team shares one fair project queue. CTO and IT work use separate ca
 
 Start at the [context wiki](wiki/office.md) for decisions, executed plans, and the
 history of substantive changes. Run `node scripts/wiki/check.cjs` after editing
-the wiki and `node scripts/wiki/serve-graph.cjs` to open its local graph.
+the wiki. The personal Obsidian reader provides visual exploration.
 
 On GitHub, Quality runs the build and macOS unit tests in parallel when code
 changes. Run `pnpm run verify:ci` locally to execute both.

@@ -6,6 +6,7 @@ import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { Agents } from '../../../server/workers/agents';
 import { WorkerRuntime } from '../../../server/workers/worker-runtime';
+import * as processes from '../../../server/workers/process';
 import { claudeArguments } from '../../../server/workers/claude';
 import { assertContinuableWorktree, continuationPrompt, MAX_CONTINUATIONS, recordedContinuation, stageContinuation } from '../../../server/jira-azure/stage-continuation';
 import { ticket, decision } from './parking/fixtures';
@@ -88,6 +89,7 @@ test('a continued run resumes the stopped session under its own session id, and 
 });
 
 test('the stage continues a run that times out, then stops when the allowance is used up', async () => {
+    vi.spyOn(processes, 'processGroupAlive').mockReturnValue(false);
     const { store, t } = stopped(); store.state.workLog = []; delete t.results.repair;
     const passed: any = { outcome: 'passed', commit: t.commit, summary: 'Repaired', evidence: [], findings: [], receipts: [], paidRuns: 0, blocker: '', qa: null, qaRunDir: '', branch: t.branch, worktree: t.worktree, previewUrl: '', prId: 0 };
     let n = 0;
@@ -112,6 +114,7 @@ test('the stage continues a run that times out, then stops when the allowance is
 });
 
 test('a ticket already saved as interrupted starts its stage in continue mode; an unusable worktree falls back to reconciliation', async () => {
+    vi.spyOn(processes, 'processGroupAlive').mockReturnValue(false);
     const { store, t } = stopped();
     const passed: any = { outcome: 'passed', commit: t.commit, summary: 'Repaired', evidence: [], findings: [], receipts: [], paidRuns: 0, blocker: '', qa: null, qaRunDir: '', branch: t.branch, worktree: t.worktree, previewUrl: '', prId: 0 };
     const spy = vi.spyOn(WorkerRuntime.prototype, 'run').mockResolvedValue(passed);
