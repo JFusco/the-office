@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { walk, slash, digest, ensureInside, remoteSlug } = require("./common.cjs");
 const { splitFrontmatter, list, titleFromBody } = require("./frontmatter.cjs");
-const { githubRefs, withoutFencedCode } = require("./github-refs.cjs");
+const { githubRefs, withoutFencedCode, advanceFence } = require("./github-refs.cjs");
 
 function normalizeWikiRoot(value = "wiki") {
   const normalized = slash(path.normalize(String(value || "wiki"))).replace(/^\.\//, "").replace(/\/$/, "");
@@ -34,7 +34,7 @@ function scanForSymlinks(root, directory) {
   return found;
 }
 
-function resolveWikiLink(root, wikiRootRelative, source, href) {
+function resolveWikiLink(root, wikiRootRelative, source, href, rejectRetiredConnectionsLinks = false) {
   const clean = String(href || "").split("#")[0].split("?")[0];
   if (!clean || /^(?:[a-z][a-z0-9+.-]*:|#)/i.test(href)) return null;
   const wikiRoot = path.join(root, wikiRootRelative);
@@ -47,8 +47,117 @@ function resolveWikiLink(root, wikiRootRelative, source, href) {
   if (!path.extname(target)) target += ".md";
   else if (path.extname(target).toLowerCase() !== ".md") return null;
   if (!ensureInside(wikiRoot, target)) return null;
-  if (slash(path.relative(root, target)) === `${wikiRootRelative}/connections.md`) return null;
+  if (!rejectRetiredConnectionsLinks && slash(path.relative(root, target)) === `${wikiRootRelative}/connections.md`) return null;
   return target;
+}
+
+function markdownLinkText(body) {
+  // Normalize container indentation before recognizing block and inline code.
+  const source = body.replace(/^(?: {0,3}>[ \t]?)+/gm, "");
+  const lines = [];
+  let boundary = true;
+  let indentedCode = false;
+  let fence = null;
+  const listIndents = [0];
+  const thematicBreak = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+  for (let line of source.split(/\r?\n/)) {
+    if (!line.trim()) {
+      boundary = true;
+      lines.push("");
+      continue;
+    }
+    line = line.replace(/^[ \t]+/, (spaces) => spaces.replace(/\t/g, "    "));
+    const indentation = line.match(/^ */)[0].length;
+    while (indentation < listIndents.at(-1)) {
+      listIndents.pop();
+      fence = null;
+      boundary = true;
+    }
+    line = line.slice(listIndents.at(-1));
+    const item = !fence && !thematicBreak.test(line) && /^ {0,3}(?:[-+*]|\d+[.)])(?: {1,4}(?! )| )/.exec(line);
+    if (item) {
+      listIndents.push(listIndents.at(-1) + item[0].length);
+      line = line.slice(item[0].length);
+      boundary = true;
+      lines.push("");
+    }
+    const fenceMarker = /^ {0,3}(?:`{3,}|~{3,})/.test(line);
+    if (fence || fenceMarker) {
+      if (fenceMarker) fence = advanceFence(line, fence).fence;
+      boundary = true;
+      indentedCode = false;
+      lines.push("");
+      continue;
+    }
+    if (/^ {4}/.test(line) && (boundary || indentedCode)) {
+      indentedCode = true;
+      lines.push("");
+      continue;
+    }
+    indentedCode = false;
+    boundary = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) || thematicBreak.test(line);
+    if (boundary) lines.push("");
+    lines.push(line);
+    if (boundary) lines.push("");
+  }
+  // Match exclusions in source order. Inline code cannot cross a block boundary.
+  return lines.join("\n").replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%|(?<![\\`])((?:\\\\)*)(`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\2(?!`)/g,
+    (match, escapes = "") => escapes + " ");
+}
+
+function escapedAt(text, index) {
+  let backslashes = 0;
+  for (let before = index - 1; before >= 0 && text[before] === "\\"; before--) backslashes++;
+  return backslashes % 2 === 1;
+}
+
+function referencesRetiredConnections(root, wikiRoot, source, parsed, hasAuthoredConnections, archivedPlan) {
+  const retired = path.resolve(root, wikiRoot, "connections.md");
+  const isRetired = (href) => resolveWikiLink(root, wikiRoot, source, href, true) === retired;
+  function hasRetiredWikilink(markdown) {
+    for (const match of markdown.matchAll(/\[\[([^\]\r\n]+)\]\]/g)) {
+      if (escapedAt(markdown, match.index)) continue;
+      const href = match[1].split(/\\*\|/, 1)[0].trim();
+      const note = href.split("#", 1)[0].trim();
+      if (/^connections(?:\.md)?$/i.test(note)) {
+        if (!hasAuthoredConnections) return true;
+        continue;
+      }
+      if (isRetired(href)) return true;
+      if (!/^(?:\.{1,2}\/|[a-z][a-z0-9+.-]*:|#)/i.test(href) &&
+          (isRetired("/" + href.replace(/^\/+/, "")) ||
+          isRetired("/" + wikiRoot + "/" + href.replace(/^\/+/, "")))) return true;
+    }
+    return false;
+  }
+  // Preserve quoted YAML values, including fragments, while excluding comments.
+  const propertyText = parsed.raw.replace(/(?:^|[:[,{]|^[ \t]*-)[ \t]*("(?:\\[\s\S]|[^"\\])*"|'(?:''|[^'])*')|(?:^|[ \t])#[^\r\n]*/gm,
+    (match, quoted) => quoted ? match : "");
+  if (hasRetiredWikilink(propertyText)) return true;
+  // Archived bodies may retain historical references, but properties remain active.
+  if (archivedPlan) return false;
+  const text = markdownLinkText(parsed.body);
+  // Track balanced labels so nested brackets and escaped literal labels behave correctly.
+  const destination = /^\(\s*(?:<([^<>\n]+)>|([^\s<>)]+))(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?\s*\)/;
+  let depth = 0;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === "\\") { index++; continue; }
+    if (char === "\n" && text[index + 1] === "\n") depth = 0;
+    if (char === "[") depth++;
+    else if (char === "]" && depth > 0) {
+      depth--;
+      if (text[index + 1] !== "(") continue;
+      const match = destination.exec(text.slice(index + 1));
+      if (match && isRetired(match[1] || match[2])) return true;
+      if (match) index += match[0].length;
+    }
+  }
+  const reference = /^ {0,3}\[(?:\\.|[^\]\\\n])+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]+)>|([^\s<>]+))/gm;
+  for (const match of text.matchAll(reference)) {
+    if (isRetired(match[1] || match[2])) return true;
+  }
+  return hasRetiredWikilink(text);
 }
 
 function frontmatterTarget(root, wikiRoot, type, value) {
@@ -61,7 +170,7 @@ function frontmatterTarget(root, wikiRoot, type, value) {
   return path.join(root, wikiRoot, directory, value.endsWith(".md") ? value : `${value}.md`);
 }
 
-function collect(root, { wikiRoot = "wiki" } = {}) {
+function collect(root, { wikiRoot = "wiki", rejectRetiredConnectionsLinks = false } = {}) {
   const wikiRootRelative = normalizeWikiRoot(wikiRoot);
   const absoluteWikiRoot = path.join(root, wikiRootRelative);
   if (!ensureInside(root, absoluteWikiRoot)) throw new Error("wiki root escapes the repository");
@@ -72,6 +181,8 @@ function collect(root, { wikiRoot = "wiki" } = {}) {
 
   const connectionsId = `${wikiRootRelative}/connections.md`;
   const files = walk(absoluteWikiRoot, (file) => file.endsWith(".md") && slash(path.relative(root, file)) !== connectionsId);
+  const authoredConnections = new Set(files.filter((file) => path.basename(file).toLowerCase() === "connections.md").map((file) => path.dirname(file)));
+  const hasRetiredConnections = rejectRetiredConnectionsLinks && fs.existsSync(path.join(root, connectionsId));
   const idFor = new Map(files.map((file) => [path.resolve(file), slash(path.relative(root, file))]));
   const repository = remoteSlug(root);
   const textFor = new Map();
@@ -112,7 +223,15 @@ function collect(root, { wikiRoot = "wiki" } = {}) {
     const text = textFor.get(file);
     const parsed = splitFrontmatter(text);
     const sourceId = idFor.get(path.resolve(file));
-    for (const match of withoutFencedCode(parsed.body).matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+    const body = withoutFencedCode(parsed.body);
+    if (rejectRetiredConnectionsLinks) {
+      const hasAuthoredConnections = authoredConnections.has(path.dirname(file)) || (!hasRetiredConnections && authoredConnections.size > 0);
+      if (referencesRetiredConnections(root, wikiRootRelative, file, parsed, hasAuthoredConnections, kind(sourceId, wikiRootRelative) === "plan")) {
+        throw new Error(`dangling link: ${sourceId} -> ${connectionsId}`);
+      }
+    }
+    // Keep the legacy relationship model byte-compatible for headless readers and retirement checks.
+    for (const match of body.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
       const target = resolveWikiLink(root, wikiRootRelative, file, match[1]);
       if (target) add(sourceId, target, "link");
     }
