@@ -95,7 +95,7 @@ jobs:
       - &setup-node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.14.0'
+          node-version: '24.15.0'
       - &setup-pnpm
         name: Install declared pnpm
         run: corepack enable && corepack install
@@ -135,8 +135,8 @@ jobs:
           path: |
             node_modules/.vite/vitest
             node_modules/.vitest-cache
-          key: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.14.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-${{ github.sha }}
-          restore-keys: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.14.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-
+          key: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.15.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-${{ github.sha }}
+          restore-keys: office-unit-v1-${{ runner.os }}-${{ runner.arch }}-node24.15.0-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts') }}-
       # The startup test serves the production HTML from dist/.
       - name: Build the startup test UI
         run: pnpm exec vite build
