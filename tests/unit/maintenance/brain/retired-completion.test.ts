@@ -1,3 +1,4 @@
+import { enqueueHistoryRetirement, historicalRecordDigest, retireIncompleteHistory } from '../../../../server/operations/retire-history';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { Store } from '../../../../server/store/store';
@@ -25,11 +26,12 @@ function fixture() {
     const report: any = {runId: native.id, outcome: 'published'};
     native.reportSha256 = hash(JSON.stringify(report));
     const disposition: any = {as: 'accepted', at: '2026-11-04T10:31:00Z', pr: 313, mergeCommit: native.prs[0].mergeCommit, publications: [{path: 'knowledge/tooling/test.md', commit: native.prs[0].mergeCommit, contentSha256: native.prs[0].files[0].sha256}]};
+    const harvest = { candidates: {[capture]: {disposition}} };
     const read = vi.fn((path: string) => {
         if (path.endsWith('/nightly.json')) return JSON.stringify(state);
         if (path.includes('/follow-up/')) return JSON.stringify(follow);
         if (path.includes('/reports/')) return JSON.stringify(report);
-        if (path.endsWith('/harvest.json')) return JSON.stringify({candidates: {[capture]: {disposition}}});
+        if (path.endsWith('/harvest.json')) return JSON.stringify(harvest);
         throw new Error(`Unexpected private read ${path}`);
     });
     const git = { left: false, bytes: 'published\n', merged: true };
@@ -40,7 +42,7 @@ function fixture() {
         if (args[0] === 'show') return git.bytes;
         return '';
     });
-    return {store, checkpoint, run, native, worker, state, follow, report, disposition, read, execute, git};
+    return {store, checkpoint, run, native, worker, state, follow, report, disposition, harvest, read, execute, git};
 }
 
 test.each(['blocked', 'interrupted'])('an archived failed native run remains %s without opening any completion evidence', async status => {
@@ -112,4 +114,153 @@ test.each(['status', 'nativeRunId', 'retirement'])('a changed %s during evidence
     a.execute.mockImplementation(async (...args: any[]) => {const result = await execute(...args); a.run[field] = field === 'status' ? 'working' : 'changed'; return result;});
     await reconcileCompletedCheckpoints(a.store, a.read, a.execute);
     expect(a.checkpoint.status).toBe('blocked'); expect(a.run.nativeCompletion).toBeUndefined();
+});
+
+function pendingPublication() {
+    const a = fixture();
+    delete a.run.retirement;
+    a.worker.processId = 12345;
+    Object.assign(a.report, { authorId: a.native.authorId, publicationRunId: a.native.publicationRunId,
+        prs: a.native.prs.map(({number, headSha, files}: any) => ({number, headSha, files})) });
+    a.native.reportSha256 = hash(JSON.stringify(a.report));
+    const target = {kind: 'maintenance', id: a.run.id, sha256: historicalRecordDigest(a.run), completedNative: true};
+    const intent = {acceptIncompleteHistory: true, reason: 'The operator accepts the missing original history.', targets: [target]};
+    return {...a, intent};
+}
+
+function approvePublication(a = pendingPublication()) {
+    const request = enqueueHistoryRetirement(a.store, a.intent, () => false);
+    request.status = 'working';
+    return {...a, request, recover: async () => retireIncompleteHistory(a.store, request, () => false, a.execute, undefined, a.read)};
+}
+
+test('explicit recovery verifies publication and retains incomplete history exactly once', async () => {
+    const a = approvePublication(), original = structuredClone(a.run);
+    await a.recover();
+    expect(a.run.retirement.requestId).toBe(a.request.id);
+    expect(a.run.retirement.completedNative).toBe(true);
+    expect(a.run.nativeCompletion.historicalEvidence).toBe('incomplete');
+    expect(a.run.error).toBe('Missing history');
+    expect(a.run.readbackRetry).toEqual(original.readbackRetry);
+    expect(a.run.steps.slice(0, -1)).toEqual(original.steps);
+    expect(a.checkpoint.status).toBe('completed');
+    expect(enqueueHistoryRetirement(a.store, a.intent, () => false)).toBe(a.request);
+    expect(a.run.steps).toHaveLength(2);
+});
+
+test.each(['merged bytes', 'missing capture', 'omitted pending capture', 'contradictory capture merge', 'report identity', 'approval during read', 'checkpoint during read', 'checkpoint replaced during read', 'coordination disabled during read', 'duplicate native slot', 'duplicate publication slot', 'cleanup during file read'])('rejects changed %s without retiring', async fault => {
+    const a = approvePublication(), original = structuredClone(a.run);
+    if (fault === 'missing capture' || fault === 'omitted pending capture' || fault === 'contradictory capture merge') a.follow.captures = [];
+    if (fault === 'omitted pending capture') a.disposition.as = 'pending';
+    if (fault === 'contradictory capture merge') a.disposition.pr = 999;
+    if (fault === 'merged bytes') a.git.bytes = 'changed';
+    if (fault === 'report identity') {
+        a.report.authorId = a.native.publicationRunId;
+        a.native.reportSha256 = hash(JSON.stringify(a.report));
+    }
+    if (fault === 'approval during read') a.execute.mockImplementationOnce(async () => {
+        a.request.historyRetirement!.reason = 'changed';
+        return `${'e'.repeat(40)}\trefs/heads/main\n`;
+    });
+    if (fault === 'checkpoint during read') a.execute.mockImplementationOnce(async () => {
+        a.checkpoint.detail = 'changed';
+        return `${'e'.repeat(40)}\trefs/heads/main\n`;
+    });
+    if (fault === 'checkpoint replaced during read') a.execute.mockImplementationOnce(async () => {
+        a.store.state.coordination!.checkpoints[0] = structuredClone(a.checkpoint);
+        return `${'e'.repeat(40)}\trefs/heads/main\n`;
+    });
+    if (fault === 'coordination disabled during read') a.execute.mockImplementationOnce(async () => {
+        a.store.state.coordination!.enabled = false;
+        return `${'e'.repeat(40)}\trefs/heads/main\n`;
+    });
+    if (fault === 'duplicate native slot' || fault === 'duplicate publication slot') {
+        a.state.completed['2026-11-02'] = {...a.native, slotDate: '2026-11-02',
+            ...(fault === 'duplicate native slot' ? {publicationRunId: crypto.randomUUID()} : {id: crypto.randomUUID()})};
+    }
+    if (fault === 'cleanup during file read') {
+        const execute = a.execute.getMockImplementation()!;
+        a.execute.mockImplementation(async (program: string, args: string[], options: unknown) => {
+            const result = await execute(program, args, options);
+            if (program === 'git' && args[0] === 'show') a.git.left = true;
+            return result;
+        });
+    }
+    await expect(a.recover()).rejects.toThrow('could not be verified');
+    expect(a.store.state.maintenance!.runs[0]).toEqual(original);
+    expect(a.store.state.coordination!.checkpoints[0].status).toBe('blocked');
+});
+
+type PendingPublication = ReturnType<typeof pendingPublication>;
+
+function unsettled(a: PendingPublication, key: string, status: string, attemptId: string) {
+    a.store.db.prepare('INSERT INTO effects(id,work_key,status,body) VALUES(?,?,?,?)')
+        .run('effect', key, status, JSON.stringify({attemptId}));
+}
+
+const competingWork: [string, (a: PendingPublication) => void][] = [
+    ['uncertain checkpoint Effect', a => unsettled(a, `brain:checkpoint:${a.checkpoint.id}`, 'uncertain', 'other')],
+    ['uncertain recovery Effect', a => unsettled(a, `brain:reconciliation:recovery:${a.run.id}`, 'uncertain', 'other')],
+    ['dispatching native attempt Effect', a => unsettled(a, 'brain:issue:312', 'dispatching', a.run.nativeRunId)],
+    ['dispatching run attempt Effect', a => unsettled(a, 'brain:issue:312', 'dispatching', a.run.id)],
+    ['dispatching worker attempt Effect', a => unsettled(a, 'brain:issue:312', 'dispatching', a.worker.id)],
+    ['working maintenance reconciliation', a => {
+        (a.store.state.coordination!.requests ??= []).push({id: 'reconcile', key: a.run.id, action: 'reconcile-maintenance', status: 'working'} as any);
+    }],
+    ['queued checkpoint retry', a => {
+        (a.store.state.coordination!.requests ??= []).push({id: 'retry', key: a.checkpoint.id, action: 'retry-checkpoint', status: 'queued'} as any);
+    }],
+    ['running recovery claim', a => {
+        a.store.claimWork({projectId: 'brain', kind: 'reconciliation', id: `recovery:${a.run.id}`}, 'scheduler', 'maintenance-readback');
+    }],
+    ['stopping recovery claim', a => {
+        const claim = a.store.claimWork({projectId: 'brain', kind: 'reconciliation', id: `recovery:${a.run.id}`}, 'scheduler', 'maintenance-readback')!;
+        a.store.finishClaim(claim.id, 'stopping');
+    }],
+    ['active recovery worker', a => {
+        (a.store.state.coordination!.requests ??= []).push({id: 'reconcile', key: a.run.id, action: 'reconcile-maintenance', status: 'completed'} as any);
+        a.store.state.workLog!.push({...a.worker, id: 'recovery-worker', requestId: 'reconcile', status: 'running'});
+    }],
+    ['queued successor maintenance run', a => {
+        a.store.state.maintenance!.runs.push({...a.run, id: 'next', checkpointId: 'next-checkpoint', nativeRunId: undefined, status: 'queued'});
+    }],
+    ['working successor maintenance run', a => {
+        a.store.state.maintenance!.runs.push({...a.run, id: 'next', checkpointId: 'next-checkpoint', nativeRunId: undefined, status: 'working'});
+    }],
+    ['duplicate checkpoint owner', a => {
+        a.store.state.maintenance!.runs.push({...a.run, id: 'other-run', nativeRunId: 'other-native'});
+    }],
+    ['duplicate native owner', a => {
+        a.store.state.maintenance!.runs.push({...a.run, id: 'other-run', checkpointId: 'other-checkpoint'});
+    }],
+];
+
+test.each(competingWork)('explicit recovery rejects %s at admission and during evidence reads', async (_name, conflict) => {
+    const pending = pendingPublication(), original = structuredClone(pending.run), checkpoint = structuredClone(pending.checkpoint);
+    conflict(pending);
+    expect(() => approvePublication(pending)).toThrow(/Competing|Unsettled original external writes|Original workers and related claims/);
+    expect(pending.execute).not.toHaveBeenCalled();
+    expect(pending.store.state.maintenance!.runs[0]).toEqual(original);
+    expect(pending.store.state.coordination!.checkpoints[0]).toEqual(checkpoint);
+
+    const a = approvePublication();
+    a.execute.mockImplementationOnce(async () => {
+        conflict(a);
+        return `${'e'.repeat(40)}\trefs/heads/main\n`;
+    });
+    await expect(a.recover()).rejects.toThrow(/Competing|Unsettled original external writes|Original workers and related claims|could not be verified/);
+    expect(a.execute).toHaveBeenCalledWith('git', ['show', `${a.native.prs[0].mergeCommit}:${a.native.prs[0].files[0].path}`], expect.anything());
+    expect(a.store.state.maintenance!.runs[0]).toEqual(original);
+    expect(a.store.state.coordination!.checkpoints[0]).toEqual(checkpoint);
+});
+
+test('explicit recovery permits unrelated settled history, Effects and harvest candidates', async () => {
+    const pending = pendingPublication();
+    pending.store.state.maintenance!.runs.push({...pending.run, id: 'other-run', nativeRunId: 'other-native', checkpointId: 'other-checkpoint', status: 'completed'});
+    unsettled(pending, 'brain:issue:999', 'uncertain', 'other-attempt');
+    pending.harvest.candidates['f'.repeat(24)] = {disposition: {as: 'pending', pr: 999, mergeCommit: 'f'.repeat(40)}};
+    const a = approvePublication(pending);
+    await a.recover();
+    expect(a.run.retirement.completedNative).toBe(true);
+    expect(a.checkpoint.status).toBe('completed');
 });

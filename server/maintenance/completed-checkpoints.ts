@@ -1,4 +1,4 @@
-import { retiredBrainCompletion } from './brain/retired-completion';
+import { publishedBrainCompletion, retiredBrainCompletion } from './brain/retired-completion';
 import { brainCheckpointCompletion } from './brain/checkpoint-completion';
 import { workKey } from '../../src/shared';
 import type { Store } from '../store/store';
@@ -37,7 +37,7 @@ const nativeChecks = new WeakMap<Store, Map<string, number>>();
 
 /** All projects reconcile stale checkpoints from their exact linked work, retaining the prior failure. */
 export async function reconcileCompletedCheckpoints(store: Store, read?: (path: string) => string, execute?: typeof command, now = store.clock.now().getTime(),
-    selected?: { checkpoint: DailyCheckpoint; current: () => boolean; commit: (receipt: Receipt) => void }) {
+    selected?: { checkpoint: DailyCheckpoint; retire?: () => void; current: () => boolean; commit: (receipt: Receipt) => void }) {
     if (store.state.paused || store.state.draining || !store.state.coordination?.enabled) return;
     for (const checkpoint of store.state.coordination.checkpoints) {
         if (selected && (selected.checkpoint !== checkpoint || !selected.current())) continue;
@@ -52,7 +52,9 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         const binding = () => JSON.stringify({ run, checkpoint, workers: store.state.workLog?.filter(work => work.requestId === run.id && work.stage === 'brain-maintenance') });
         const before = binding();
         const priorRun = { status: run.status, stage: run.stage, endedAt: run.endedAt, error: run.error };
-        const retired = !finished && run.retirement ? await retiredBrainCompletion(store, checkpoint, run, read, execute) : undefined;
+        const retired = selected?.retire ? await publishedBrainCompletion(store, checkpoint, run, read, execute) :
+            !finished && run.retirement ? await retiredBrainCompletion(store, checkpoint, run, read, execute) : undefined;
+        if (selected?.retire && !retired) return;
         const native = retired || (finished ? undefined : await brainCheckpointCompletion(store, checkpoint, run, read, execute));
         // The repository was read in between; the checkpoint must still be the settled one that was checked.
         if (!finished && (!native || settledRun(store, checkpoint) !== run || store.state.paused || store.state.draining ||
@@ -62,6 +64,8 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         const at = store.clock.now().toISOString(), prior = structuredClone(checkpoint);
         const detail = retired ? `Native Brain maintenance for ${checkpoint.date} verified complete, including capture dispositions and publishing cleanup. Historical Office evidence gaps remain; original failure, retirement, receipts and retry history are retained.` : `Maintenance for ${checkpoint.date} verified complete. The stale checkpoint was reconciled automatically; original failure retained.`;
         store.transaction(() => {
+            // An operator-approved disposition and its independently proved outcome commit together.
+            selected?.retire?.();
             run.steps.push({ role: 'pm', stage: 'checkpoint-completion-readback', at, result: {
                 outcome: 'passed', summary: detail, ledger: '', blocker: '', candidates: [],
                 receipts: [{ id: `checkpoint:${checkpoint.id}:${run.id}`, action: 'checkpoint-completion-readback',
