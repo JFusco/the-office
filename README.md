@@ -17,7 +17,7 @@ changes. Run `pnpm run verify:ci` locally to execute both.
 
 ## Requirements and setup
 
-- Node.js 24.14–24.x with Corepack. Install the pnpm version pinned in
+- Node.js 24.15–24.x with Corepack. Install the pnpm version pinned in
   `package.json` before running the offline tests.
 - Local Codex and Claude CLIs with their existing authenticated connections.
 - GitHub CLI, and the relevant native Jira/Azure tools for configured projects.

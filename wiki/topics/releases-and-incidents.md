@@ -40,3 +40,5 @@ For an interrupted handoff, identify which operation actually ran. The harness c
 [Generated graph identity](../journal/2026-12-18-revalidate-preserved-merge.md) records why an unchanged mechanical merge can be correct when the rehearsal lacked repository identity.
 
 [Ownership before a preserved writer starts](../journal/2026-12-18-wiki-owner-wait.md) explains how the scheduler keeps a temporary ownership gap from creating another Block episode and how to verify a prior return.
+
+- 2026-12-21 — Upgrade the npm provenance verifier dependency. [Journal](../journal/2026-12-21-dependency-followup.md)
