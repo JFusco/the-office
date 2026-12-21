@@ -1,8 +1,9 @@
 ---
 date: 2026-12-21
 topics: [releases-and-incidents]
-issue: https://github.com/JFusco/the-office/issues/2237
+issue: 'https://github.com/jfusco/the-office/issues/2237'
 plans: [2026-12-21-upgrade-the-npm-provenance-verifier-dependency-5d6f8e48ed.md]
+issues: ['https://github.com/jfusco/the-office/issues/2237']
 ---
 # Upgrade the npm provenance verifier dependency
 
