@@ -1,3 +1,4 @@
+import { reconcileCompletedCheckpoints } from '../maintenance/completed-checkpoints';
 import { z } from 'zod';
 import { digest } from '../store/readback-evidence';
 import { isDeepStrictEqual } from 'node:util';
@@ -10,11 +11,12 @@ import type { HarnessRequest } from '../../src/shared';
 import type { HistoryRetirementIntent } from '../../src/contracts/history-retirement';
 import { readHistoryScope } from './read-history-scope';
 import { recordAdmission } from '../store/admission-journal';
+import { unsettledEffects } from './unsettled-effects';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const Intent = z.object({ acceptIncompleteHistory: z.literal(true), reason: z.string().trim().min(20).max(1000),
     targets: z.array(z.object({ kind: z.enum(['maintenance', 'investigation']), id: z.string().min(1).max(240),
-        sha256: hash, failedNative: z.strictObject({ caseKey: hash, evidence: hash, proof: hash }).optional() }).strict()).min(1).max(7)
+        sha256: hash, completedNative: z.literal(true).optional(), failedNative: z.strictObject({ caseKey: hash, evidence: hash, proof: hash }).optional() }).strict()).min(1).max(7)
         .refine(rows => new Set(rows.map(row => `${row.kind}:${row.id}`)).size === rows.length, 'Duplicate historical target'),
 }).strict();
 /** Hash the original record only; the separate disposition never rewrites its evidence. */
@@ -33,12 +35,21 @@ function records(store: Store, intent: HistoryRetirementIntent, alive: typeof pr
             throw Error('Exact blocked historical record changed or is unavailable');
         const run = target.kind === 'maintenance' ? store.state.maintenance!.runs.find(run => run.id === target.id)! : undefined;
         const entry = target.kind === 'investigation' ? store.state.it!.investigations!.find(entry => entry.id === target.id)! : undefined;
+        if (target.completedNative) {
+            const linked = store.state.coordination?.checkpoints.filter(c => c.id === run?.checkpointId || c.runId === target.id);
+            if (intent.targets.length !== 1 || target.failedNative || !run?.nativeRunId || !run.checkpointId ||
+                run.retirement || !store.state.coordination?.enabled || linked?.length !== 1 || linked[0].runId !== run.id || linked[0].id !== run.checkpointId)
+                throw Error('One unretired native attempt with its exact checkpoint required');
+            if (store.state.maintenance!.runs.some(other => other !== run &&
+                (other.checkpointId === run.checkpointId || other.nativeRunId === run.nativeRunId || ['queued', 'working'].includes(other.status))))
+                throw Error('Competing maintenance records prevent native completion');
+        }
         if (target.failedNative) {
             if (intent.targets.length !== 1 || !run?.nativeRunId) throw Error('One failed native attempt required');
             const original = failedNativeScope(store, target.failedNative.caseKey, alive);
             if (run.id !== original.id || original.evidence !== target.failedNative.evidence) throw Error('Original native hold changed');
         }
-        if (run && (store.project.id !== 'brain' || run.stage !== 'brain-maintenance' || run.blockerFollowup || run.nativeRunId && !target.failedNative ||
+        if (run && (store.project.id !== 'brain' || run.stage !== 'brain-maintenance' || run.blockerFollowup || run.nativeRunId && !target.failedNative && !target.completedNative ||
             run.steps.some(step => step.result.candidates.length) || !run.readbackRetry?.exhausted ||
             store.state.coordination?.checkpoints.some(checkpoint => checkpoint.runId === run.id &&
                 (!['blocked', 'interrupted'].includes(checkpoint.status) || checkpoint.repairResume || checkpoint.continuationId))))
@@ -51,14 +62,24 @@ function records(store: Store, intent: HistoryRetirementIntent, alive: typeof pr
         if (entry && holdReason(store.project, entry.source.ticket)) throw Error('A current human hold prevents retirement');
         const readScope = readerHistory && entry ? readHistoryScope(store,entry) : undefined;
         const ids = readScope?.ids || new Set([target.id, ...(entry ? [entry.source.id, entry.source.requestId, ...entry.source.workerIds] : [])].filter(Boolean));
+        if (target.completedNative && run) {
+            ids.add(run.checkpointId!);
+            ids.add(run.nativeRunId!);
+            ids.add(`recovery:${run.id}`);
+            const related = store.state.coordination?.requests?.filter(request => ids.has(request.key)) || [];
+            if (related.some(request => ['queued', 'working'].includes(request.status)))
+                throw Error('Competing recovery requests prevent native completion');
+            for (const request of related) ids.add(request.id);
+        }
         const work = readScope?.work || store.state.workLog?.filter(work => ids.has(work.id) || !!work.requestId && ids.has(work.requestId)) || [];
         if (!work.length || work.some(work => !work.endedAt || !['completed', 'failed', 'blocked', 'interrupted'].includes(work.status) ||
             !work.processId || !Number.isSafeInteger(work.processId) || work.processId < 1 || alive(work.processId)) ||
             store.activeClaims().some(claim => ids.has(claim.work.id) || work.some(work => work.id === claim.work.id)))
             throw Error('Original workers and related claims must be positively settled');
         for (const worker of work) ids.add(worker.id);
-        const writes = store.db.prepare("SELECT work_key FROM effects WHERE status IN ('dispatching','uncertain')").all() as { work_key: string }[];
-        if (writes.some(row => row.work_key.startsWith(`${store.project.id}:`) && [...ids].some(id => row.work_key.endsWith(`:${id}`))))
+        const writes = unsettledEffects(store);
+        if ([...writes.workKeys].some(key => key.startsWith(`${store.project.id}:`) && [...ids].some(id => key.endsWith(`:${id}`))) ||
+            target.completedNative && [...ids].some(id => writes.attempts.has(id)))
             throw Error('Unsettled original external writes prevent historical retirement');
         return record;
     });
@@ -80,11 +101,31 @@ export function enqueueHistoryRetirement(store: Store, input: unknown, alive = p
     });
 }
 export function retireIncompleteHistory(store: Store, request: HarnessRequest, alive = processGroupAlive,
-    execute?: typeof command, ownership?: FailedNativeOwnership) {
+    execute?: typeof command, ownership?: FailedNativeOwnership, read?: (path: string) => string) {
     const intent = Intent.parse(request.historyRetirement);
     if (request.action !== 'retire-incomplete-history' || request.lane !== 'operations' || request.status !== 'working' || request.head !== digest(intent))
         throw Error('Bound historical retirement intent required');
     const target = intent.targets[0], approval = target.failedNative;
+    if (target.completedNative) {
+        const [run] = records(store, intent, alive);
+        const checkpoint = store.state.coordination!.checkpoints.find(c => c.runId === run.id)!;
+        const current = () => request.status === 'working' && request.lane === 'operations' &&
+            request.action === 'retire-incomplete-history' && request.head === digest(intent) &&
+            isDeepStrictEqual(request.historyRetirement, intent) && !!store.state.coordination?.enabled &&
+            store.state.coordination.checkpoints.includes(checkpoint) && !!store.state.coordination.requests?.includes(request);
+        let verified = false;
+        return reconcileCompletedCheckpoints(store, read, execute, undefined, {
+            checkpoint, current,
+            retire() {
+                if (records(store, intent, alive)[0] !== run) throw Error('Original native attempt changed');
+                run.retirement = { kind: 'incomplete-history', at: store.clock.now().toISOString(),
+                    requestId: request.id, recordSha256: target.sha256, reason: intent.reason, completedNative: true };
+            },
+            commit() { verified = true; },
+        }).then(() => {
+            if (!verified) throw Error('Original native publication could not be verified. History remains open.');
+        });
+    }
     if (!approval) return applyDisposition(store, request, intent, alive);
     records(store, intent, alive);
     return checkFailedNative(store, approval.caseKey, ownership, execute, alive).then(verified => {

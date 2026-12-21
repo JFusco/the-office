@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -27,9 +28,16 @@ const followup = z.object({
 /** Separate proof of native completion, never a claim that the retired Office execution is fully known. */
 export async function retiredBrainCompletion(store: Store, checkpoint: DailyCheckpoint, run: MaintenanceRun,
     read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command) {
+    if (run.retirement?.kind !== 'incomplete-history' || run.retirement.failedNative !== undefined) return;
+    return publishedBrainCompletion(store, checkpoint, run, read, execute);
+}
+
+/** The operator may verify an exhausted wrapper before recording an incomplete history.
+ * Its original native publication can finish after the Office worker has stopped. */
+export async function publishedBrainCompletion(store: Store, checkpoint: DailyCheckpoint, run: MaintenanceRun,
+    read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command) {
     if (store.project.id !== 'brain' || store.project.repository !== 'JFusco/brain' ||
-        !['blocked', 'interrupted'].includes(run.status) || run.retirement?.kind !== 'incomplete-history' ||
-        run.retirement.failedNative !== undefined || !run.nativeRunId || run.stage !== 'brain-maintenance') return;
+        !['blocked', 'interrupted'].includes(run.status) || run.retirement?.failedNative !== undefined || !run.nativeRunId || run.stage !== 'brain-maintenance') return;
     const workers = (store.state.workLog || []).filter(work => work.requestId === run.id && work.stage === 'brain-maintenance');
     const worker = workers[0];
     if (workers.length !== 1 || !worker.sessionId || !worker.endedAt ||
@@ -37,17 +45,37 @@ export async function retiredBrainCompletion(store: Store, checkpoint: DailyChec
     try {
         const root = store.project.repo, ledgerPath = resolve(root, '.state/nightly.json'), ledgerRaw = read(ledgerPath);
         const ledger = JSON.parse(ledgerRaw), native = completion.parse(ledger.completed?.[checkpoint.date]);
-        if (ledger.active || native.id !== run.nativeRunId || native.slotDate !== checkpoint.date || native.authorId !== worker.sessionId ||
+        if (ledger.active != null || native.id !== run.nativeRunId || native.slotDate !== checkpoint.date || native.authorId !== worker.sessionId ||
             !(Date.parse(native.completedAt) >= Date.parse(worker.startedAt) && Date.parse(native.completedAt) <= store.clock.now().getTime())) return;
         const followPath = resolve(root, `.state/nightly/follow-up/${native.id}.json`), followRaw = read(followPath), follow = followup.parse(JSON.parse(followRaw));
         if (follow.runId !== native.id || follow.authorId !== native.authorId || follow.publicationRunId !== native.publicationRunId ||
             follow.cleanup.length !== native.prs.length || native.prs.some(pr => follow.cleanup.filter(item => item.head === pr.headSha).length !== 1)) return;
         const reportPath = resolve(root, `.state/nightly/reports/${native.id}.json`), reportRaw = read(reportPath), report = JSON.parse(reportRaw);
         if (hash(reportRaw) !== native.reportSha256 || report.runId !== native.id || report.outcome !== 'published') return;
+        if (!run.retirement && (ledger.lastFailure?.id === native.id ||
+            Object.keys(ledger.completed).some(date => date !== checkpoint.date &&
+                (ledger.completed[date]?.id === native.id || ledger.completed[date]?.publicationRunId === native.publicationRunId)) ||
+            report.authorId !== native.authorId || report.publicationRunId !== native.publicationRunId ||
+            new Set(native.prs.map(p => p.number)).size !== native.prs.length ||
+            new Set(native.prs.map(p => p.headSha)).size !== native.prs.length ||
+            native.prs.some(p => new Set(p.files.map(f => f.path)).size !== p.files.length) ||
+            new Set(follow.captures.map(c => c.id)).size !== follow.captures.length ||
+            !isDeepStrictEqual(report.prs, native.prs.map(({ number, headSha, files }) => ({ number, headSha, files }))))) return;
         // Read only disposition metadata, never inbox bodies. Every accounted-for capture must already be accepted.
-        const harvestPath = resolve(root, '.state/harvest.json'), harvestRaw = follow.captures.length ? read(harvestPath) : '', harvest = harvestRaw ? JSON.parse(harvestRaw) : {};
+        const harvestPath = resolve(root, '.state/harvest.json'), harvestRaw = !run.retirement || follow.captures.length ? read(harvestPath) : '', harvest = harvestRaw ? JSON.parse(harvestRaw) : {};
+        // Every disposition tied to these merges must be accepted and accounted for.
+        if (!run.retirement) {
+            if (!harvest.candidates || typeof harvest.candidates !== 'object' || Array.isArray(harvest.candidates)) return;
+            for (const id of Object.keys(harvest.candidates)) {
+                const item = harvest.candidates[id]?.disposition;
+                if (native.prs.some(p => p.number === item?.pr || p.mergeCommit === item?.mergeCommit) &&
+                    (item.as !== 'accepted' || !follow.captures.some(c => c.id === id && c.pr === item.pr))) return;
+            }
+        }
         for (const capture of follow.captures) {
             const published = native.prs.find(pr => pr.number === capture.pr), disposition = harvest.candidates?.[capture.id]?.disposition;
+            if (!run.retirement && (new Set(capture.paths).size !== capture.paths.length ||
+                disposition?.publications?.length !== capture.paths.length)) return;
             if (!published || disposition?.as !== 'accepted' || disposition.pr !== capture.pr || disposition.mergeCommit !== published.mergeCommit ||
                 !(Date.parse(disposition.at) >= Date.parse(native.completedAt)) || capture.paths.some(path => !disposition.publications?.some((entry: { path: string; commit: string; contentSha256: string }) =>
                     entry.path === path && entry.commit === published.mergeCommit && published.files.some(file => file.path === path && file.sha256 === entry.contentSha256)))) return;
@@ -62,6 +90,7 @@ export async function retiredBrainCompletion(store: Store, checkpoint: DailyChec
                 if (hash(bytes) !== file.sha256) return;
             }
         }
+        if (!run.retirement && !await publishedWorkCleanedUp(execute, root, store.project.target, native.prs)) return;
         // Do not accept a ledger or follow-up that changed while remote evidence was being read.
         if (read(ledgerPath) !== ledgerRaw || read(followPath) !== followRaw || read(reportPath) !== reportRaw ||
             harvestRaw && read(harvestPath) !== harvestRaw) return;

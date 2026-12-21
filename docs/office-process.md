@@ -2411,6 +2411,11 @@ Morgan or Joe:
   intact. It cannot become a completed follow-up, generate a new blocker lesson or
   trigger a retrospective.
   A future scheduled run must still check live state before repeating any work.
+- An operator who accepts incomplete history for one exhausted Brain run can request
+  [verification of its original publication](history-retirement.md#published-brain-run-with-missing-office-history)
+  with `completedNative: true`. Office requires an unambiguous checkpoint and a matching
+  report author, publication and file list. It applies the disposition together with
+  the verified completion below or leaves both unchanged. This path never retries work.
 - Other explicitly retired `incomplete-history` Brain attempts can separately record verified native
   completion after its original worker ended (`server/maintenance/brain/retired-completion.ts`).
   The exact date, run and original worker author must match; the native publication ID must match

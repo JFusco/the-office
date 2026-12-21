@@ -12,9 +12,10 @@ export interface HistoryRetirement {
     recordSha256: string;
     reason: string;
     failedNative?: FailedNativeProof;
+    completedNative?: true;
 }
 export interface HistoryRetirementIntent {
     acceptIncompleteHistory: true;
     reason: string;
-    targets: { kind: 'maintenance' | 'investigation'; id: string; sha256: string; failedNative?: FailedNativeProof }[];
+    targets: { kind: 'maintenance' | 'investigation'; id: string; sha256: string; completedNative?: true; failedNative?: FailedNativeProof }[];
 }
