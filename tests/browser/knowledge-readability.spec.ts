@@ -8,7 +8,7 @@ const artifacts=process.env.OFFICE_EVIDENCE_DIR||'/private/tmp/office-knowledge-
 for(const width of [1440,390])test(`shared alignment, bounded inputs, Slack routing and Activity hierarchy at ${width}px`,async({page})=>{
     await page.setViewportSize({width,height:1000});await page.goto('/');await page.locator('header').getByRole('button',{name:'Brain',exact:true}).click();
     const lefts:number[]=[];
-    for(const name of ['Lessons','Library','Brain','Activity']){
+    for(const name of ['Project guidance','Library','Brain','Activity']){
         await page.getByRole('navigation',{name:'Brain views'}).getByRole('button',{name,exact:true}).click();
         const heading=name==='Brain'?page.getByLabel('Find a node'):page.locator('[data-brain-content] [data-panel-header]').first();await expect(heading).toBeVisible();lefts.push((await heading.boundingBox())!.x);
         expect(await page.locator('[data-brain-content]').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);

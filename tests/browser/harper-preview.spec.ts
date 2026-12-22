@@ -7,6 +7,7 @@ test('private Brain suggestions stay local across filters and allow changing or 
         await page.goto('/');
         await page.getByLabel('Office project').selectOption('brain');
         await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
+        await page.getByRole('group', { name: 'Guidance sections' }).getByRole('button', { name: /^Review/ }).click();
     };
     await open();
     const list = page.getByRole('region', { name: 'Brain suggestions' });

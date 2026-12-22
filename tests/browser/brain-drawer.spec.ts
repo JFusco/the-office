@@ -53,7 +53,7 @@ test('all knowledge screens share the content width; map frames and checkbox sta
     await page.goto('/'); await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
     const nav = page.getByRole('navigation', { name: 'Brain views' });
     const widths: number[] = [];
-    for (const name of ['Lessons', 'Library', 'Brain', 'Activity']) {
+    for (const name of ['Project guidance', 'Library', 'Brain', 'Activity']) {
         await nav.getByRole('button', { name, exact: true }).click();
         await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
         widths.push((await page.locator('[data-brain-content]').boundingBox())!.width);
@@ -106,7 +106,7 @@ for (const width of [1440, 390]) {
     test(`project-switch loading covers and disables the knowledge drawer at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 1000 });
         await page.goto('/'); await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
-        await expect(page.getByRole('heading', { name: 'Lessons', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Project guidance', exact: true })).toBeVisible();
         let release!: () => void;
         const gate = new Promise<void>(resolve => { release = resolve; });
         await page.route(/\/api\/(office|events)\?project=brain/, async route => { await gate; await route.continue(); });
@@ -144,7 +144,7 @@ test('a late Inspector exit cannot restore the room underneath Brain', async ({ 
     await page.getByRole('button', { name: 'People', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'People', exact: true })).toBeVisible();
     await page.keyboard.press('Escape'); await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Lessons', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Project guidance', exact: true })).toBeVisible();
     await expect(page.locator('[data-scene-label="room"]')).toHaveCount(0);
     await expect(page.locator('canvas')).toHaveCount(0);
     await page.getByRole('navigation',{name:'Brain views'}).getByRole('button', { name: 'Brain', exact: true }).click();

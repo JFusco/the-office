@@ -66,7 +66,7 @@ test('action buttons and button links share geometry, hover and focus across kno
     await crowdedMap(page); await page.goto('/');
     await page.locator('header').getByRole('button', { name: 'Brain', exact: true }).click();
     const controls = [page.getByRole('button', { name: 'Return to office', exact: true }),
-        page.getByRole('link', { name: /^Open board:/ }), ...['Lessons', 'Library', 'Brain', 'Activity'].map(name => page.getByRole('navigation',{name:'Brain views'}).getByRole('button', { name, exact: true }))];
+        page.getByRole('link', { name: /^Open board:/ }), ...['Project guidance', 'Library', 'Brain', 'Activity'].map(name => page.getByRole('navigation',{name:'Brain views'}).getByRole('button', { name, exact: true }))];
     const expected = await style(controls[0]);
     expect(expected.height).toBe(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-control-height'))));
     for (const control of controls) expect(await style(control)).toEqual(expected);

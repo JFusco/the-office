@@ -55,6 +55,18 @@ and the observation time when the stream disconnects.
 
 [Executed plan](../plans/2026-11-24-live-ticket-timeline-e55e366158.md) · [Delivery journal](../journal/2026-11-24-live-ticket-timeline.md) · [PR #550](https://github.com/JFusco/the-office/pull/550)
 
+## Project guidance
+
+Office Brain opens on Project guidance unless a map node was requested.
+Current shows grouped project and office-wide guidance from the selected
+snapshot. Observations await confirmation. Review holds human decisions
+on proposed changes and wider use. History retains earlier records.
+Harper’s desk keeps its compact Lessons pages and the same commands.
+Private reports remain in the Mac app. A confirmation alone grants no
+sharing permission.
+
+[Delivery notes](../journal/2026-12-22-project-guidance.md)
+
 ## Evidence
 
 - [Office settings](https://github.com/JFusco/the-office/pull/52), [people directory](https://github.com/JFusco/the-office/pull/64), and [live ticket timelines](https://github.com/JFusco/the-office/pull/550)
