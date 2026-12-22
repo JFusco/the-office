@@ -11,14 +11,14 @@ import { Button, cx, inputField, fieldLabel, mutedCopy } from '../ui';
 import type { KnowledgeHit, KnowledgeSearch } from '../contracts/knowledge-retrieval';
 import { useKnowledgeView } from './useKnowledgeView';
 import { knowledgeEnter, knowledgeStagger } from './presentation';
-/** Search across Office lessons and, separately, the external Brain. Lessons are curated in the Lessons view. */
+/** Search across Office lessons and, separately, the external Brain. Lessons are curated in Project guidance. */
 export function Library({ project, snapshot }: { project: string; snapshot?: OfficeSnapshot }) {
     const current = snapshot?.project?.id === project ? snapshot : undefined;
     const lessons = [...(current?.knowledge?.lessons || []), ...(current?.officeKnowledge?.lessons || current?.knowledge?.officeLessons || [])];
     const [query,setQuery] = useState(''), [search,setSearch] = useState(''), [selected,setSelected] = useState<KnowledgeHit | null>(null);
     const { data,error,refreshing,refresh:refreshSearch } = useKnowledgeView<KnowledgeSearch>(project, `search?q=${encodeURIComponent(search)}`);
     const groups = [{ id: 'office', title: 'Office lessons', note: 'Curated by Harper for this project and the Office.', hits: data?.office || [] }, { id: 'brain', title: 'From Brain (external, read-only)', note: 'General framework and platform notes. The Office reads Brain and never writes to it.', hits: data?.technical || [] }];
-    return <section aria-labelledby="library-heading"><PanelHeader id="library-heading" icon={<FileText size={26}/>}>Library</PanelHeader><p className={mutedCopy}>Search Office lessons and the external Brain. To review, retire or reactivate lessons, use the Lessons view.</p>
+    return <section aria-labelledby="library-heading"><PanelHeader id="library-heading" icon={<FileText size={26}/>}>Library</PanelHeader><p className={mutedCopy}>Search Office lessons and the external Brain. To review, retire or reactivate lessons, use Project guidance.</p>
         <form data-knowledge-search className="my-section-gap flex items-end gap-3" onSubmit={e => { e.preventDefault(); setSearch(query); refreshSearch(); setSelected(null); }}><label className={cx(fieldLabel, "flex-1")}><span>Search knowledge</span><input className={inputField} value={query} maxLength={2000} onChange={e => setQuery(e.target.value)}/></label><Button type="submit" variant="primary">Search</Button></form>
         {error && <p role="alert">{error}</p>}{refreshing&&<p role="status">Updating search results…</p>}<KnowledgeReveal ready={!!data||!!error} label="Searching permitted knowledge…">
         <div className={cx('grid gap-section-gap', selected && 'grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] max-tablet:grid-cols-1')}><div className="grid content-start gap-section-gap">{data && groups.map(group => <section key={group.id} aria-labelledby={`library-${group.id}`} data-library-group={group.id}>
