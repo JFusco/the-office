@@ -1,7 +1,7 @@
 # Graph Report - the-office  (2026-12-24)
 
 ## Corpus Check
-- 1974 files · ~895,035 words
+- 1974 files · ~895,065 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `87b106f1`
+- Built from commit: `e12b7194`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1141,7 +1141,7 @@ Nodes (15): project, [projectId, jobId, ...extra], projectData(), StoreDatabase,
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Store` connect `shared.ts` to `scheduled-work.ts`, `holdReason`, `bot-redo/reconcile.ts`, `hasUncertainEffects`, `assignment-poll.ts`, `blocker-followups.ts`, `run-retrospective.ts`, `weekly-rollup.ts`, `park-writes.ts`, `own-work.ts`, `knowledge.ts`, `EffectIntent`, `decide-review.ts`, `jira-azure/issue-publication.ts`, `retrospective-subject.ts`, `coordination.ts`, `link-draft-issue.ts`, `reconcileGitHubWrite`, `notifications.ts`, `jiraBinding`, `github-delivery.ts`, `redactEvidence`, `knowledge/routes.ts`, `judge-resumes.ts`, `cost-ledger.ts`, `resume-arrivals.ts`, `admit-improvement.ts`, `offices.ts`, `restart-writer.ts`, `agents.ts`, `ref_node_sqlite`, `OfficeProject`, `Ticket`, `MaintenanceRun`, `control-store.ts`, `indeterminate`, `Offices`, `github-context.ts`, `stopped-record.ts`, `it-specialist.ts`, `StageResult`, `features/commands.ts`, `refresh-evidence.ts`, `failed-native-archive.ts`, `github-readiness.ts`, `routing.ts`, `conversations/conversations.ts`, `retired-completion.ts`, `project-graphql.ts`, `vendor-issue.ts`, `.emit`, `goal-reviews.ts`, `ServiceHealthPanel.tsx`, `process.ts`, `unpublished-candidate.ts`, `scoped-reads.ts`, `pre-tool-vendor-readback.ts`, `.getEffect`, `run.ts`, `scheduled-lesson-coverage.ts`, `route-activation.ts`, `GitHubDelivery`, `delivery-retry.ts`, `original-git.ts`, `owner-merged-stopped.ts`, `bot-redo/ledger.ts`, `trial-pr-edit.ts`, `poll-timings.ts`, `time-readback.ts`, `scheduled-captures.ts`, `accessibility-sources.ts`, `github-workflows.ts`, `time-scope.ts`, `inspect.ts`, `pr-observation-graphql.ts`, `marker-correction.ts`, `.activeClaims`, `observe-github-merges.ts`, `jira-time.ts`, `covered-alert/observe.ts`, `session-bridge.ts`, `owned-artifact.ts`, `investigations/ledger.ts`, `write-boundary.ts`, `sign-in-unpark.ts`, `workflow-log/assignment.ts`, `command`, `delivery-binding.ts`, `project-bindings-config.ts`, `pre-tool-vendor-proof.ts`, `maintenance/maintenance.ts`, `source-review-boundary.ts`, `azure.ts`, `run-accounting.ts`, `it-request.ts`, `digest`, `enrollment-gate.ts`, `readiness/failed-check-diagnosis.ts`, `ref_zod`, `request.ts`, `file-lesson-issue.ts`, `deliveryInputSha256`, `Execute`, `team-conversation-pump.ts`, `record-push.ts`, `publish-pr.ts`, `config.ts`, `harnessDelivers`, `incidents/routes.ts`, `authorization.ts`, `cms-handoff/ledger.ts`, `engine.ts`, `scheduler.ts`, `index.ts`, `SessionBridge`, `intent.ts`, `ProjectProgress`, `.transaction`, `observe-metadata-patch.ts`, `hours-history.ts`, `ref_node_path`, `controller-runtime.ts`?**
-  _High betweenness centrality (0.110) - this node is a cross-community bridge._
+  _High betweenness centrality (0.109) - this node is a cross-community bridge._
 - **Should `scheduled-work.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.05995975855130785 - nodes in this community are weakly interconnected._
 - **Why does `digest()` connect `digest` to `scheduled-work.ts`, `audit.ts`, `holdReason`, `workflow-log/assignment.ts`, `hasUncertainEffects`, `maintenance/maintenance.ts`, `park-writes.ts`, `EffectIntent`, `github-delivery.ts`, `deliveryInputSha256`, `offices.ts`, `agents.ts`, `ref_node_sqlite`, `publish-pr.ts`, `record-push.ts`, `MaintenanceRun`, `github-context.ts`, `harnessDelivers`, `StageResult`, `authorization.ts`, `github-readiness.ts`, `release-marker-policy.ts`, `cms-handoff/ledger.ts`, `failed-native-archive.ts`, `project-graphql.ts`, `wiki-check.ts`, `intent.ts`, `pre-tool-vendor-readback.ts`, `.getEffect`, `GitHubDelivery`, `delivery-retry.ts`, `bot-redo/ledger.ts`, `trial-pr-edit.ts`, `observe-metadata-patch.ts`, `accessibility-sources.ts`, `ref_node_path`, `marker-correction.ts`, `.activeClaims`, `covered-alert/observe.ts`, `shared.ts`?**
