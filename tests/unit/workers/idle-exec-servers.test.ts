@@ -23,3 +23,22 @@ test('an idle exec-server is accounted for whether or not the runtime answers; a
     const busy = accountCodexProcesses('p82\np87', () => null, new Set(), parents, [], idleExecServers({ parents, commands: new Map([[82, server]]) }));
     expect(busy.unaccounted).toEqual([82, 87]); expect(busy.besideRuntime).toEqual([82, 87]);
 });
+
+test('a feature flag before the desktop server does not explain an interactive CLI or a working server', () => {
+    const desktop = ['/bin/codex', '-c', 'features.sample={}', '--enable', 'respect_system_proxy',
+        '--config', 'forced_login_method="chatgpt"', 'exec-server', '--concurrent-requests', '32',
+        '--remote', 'https://example.test', '--environment-id', 'example'];
+    const commands = new Map([[10, desktop], [11, ['/bin/codex']], [12, desktop], [13, ['/bin/sh']]]);
+    const parents = new Map([[10, 1], [11, 1], [12, 1], [13, 12]]);
+    const idle = idleExecServers({ parents, commands });
+    expect(idle).toEqual([10]);
+    expect(accountCodexProcesses('p10\np11\np12', () => null, new Set(), parents, [], idle).besideRuntime).toEqual([11, 12]);
+});
+
+test('only recognized option pairs can precede the exec-server subcommand', () => {
+    for (const prefix of [['--enable'], ['--enable', '--remote'], ['--enable', 'not=a_feature'],
+        ['--config', 'no_assignment'], ['--'], ['exec', '--enable', 'example'], ['--prompt']]) {
+        const commands = new Map([[81, ['/bin/codex', ...prefix, 'exec-server', '--remote', 'https://example.test']]]);
+        expect(idleExecServers({ parents: new Map(), commands })).toEqual([]);
+    }
+});
