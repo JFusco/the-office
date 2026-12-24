@@ -1,3 +1,4 @@
+import { checkCompetingCheckout } from '../candidate/competing-checkout';
 import { readCorrection } from './corrected-metadata';
 import { correctionPush } from './correction-push';
 import { assertCandidateScope } from '../../initiative/candidate';
@@ -132,11 +133,15 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
     if (remote && remote !== head)
         throw new Error(`Remote ${branch} is at ${remote.slice(0, 7)}, not the reviewed candidate; reconcile before publication`);
     const acceptedProposal = quotaProposal(store,job,root);
+    const checkOwner = async () => {
+        await checkCompetingCheckout(execute, store.project.repo, job);
+        assertCandidate(store, jobs, job, candidate);
+    };
     const verifyProposal = () => {
         if (quotaProposal(store,job,root) !== acceptedProposal) throw new Error('Accepted quota proposal changed during publication');
     };
     if (!remote || pushUnread(store, job, head))
-        await pushOnce(store, execute, jobs, job, candidate, refs, verifyProposal);
+        await pushOnce(store, execute, jobs, job, candidate, refs, verifyProposal, checkOwner);
     if (adoptable.length === 1)
         return { pr: adoptable[0].number, url: adoptable[0].url, pushed: !remote, created: false };
     const content = await prContent(execute, job, issueNumber, root, store);
@@ -149,7 +154,7 @@ export async function publishCandidate(store: Store, execute: Execute, jobs: Tic
     const readBack = async () => { const pr = await linkedDraft(); return pr ? { number: pr.number as number, url: pr.url as string } : null; };
     const created = await harnessEffect<{ number: number; url: string; contentSha256?: string } | null>(store, job, {
         key: `pr-create:${head}`, operation: 'github-pr-create', target: `${repository}:${branch}`, payload: { head, branch, base: target },
-        guard: () => { assertCandidate(store, jobs, job, candidate); verifyProposal(); },
+        guard: async () => { await checkOwner(); verifyProposal(); },
         dispatch: async () => {
             const printed = await execute('gh', ['pr', 'create', '--repo', repository, '--base', target, '--head', branch, '--draft', '--title', content.title, '--body-file', '-'], { cwd: worktree, input: content.body, timeout: 120000 });
             // Only this original create records what it published; a reconciliation reads back number and URL alone.

@@ -682,6 +682,18 @@ developer's note that its verification was unfinished once the review has settle
 QA disposition. A refusal names the findings that are missing
 (`server/jira-azure/qa/retest-dispositions.ts`).
 
+### Competing issue checkouts
+
+For an ordinary GitHub issue, the harness checks registered local worktrees
+before candidate setup, writer dispatch, initial push and draft creation. A
+different checkout on `codex/<issue>-<slug>` for the same repository and
+issue stops delivery. Compare the edits, preserve both versions and choose
+one owner before resuming. An idle branch without a checkout is insufficient.
+Existing PR updates and feature work keep their separate ownership checks.
+A registered checkout can outlive its editor. Verify its owner and contents
+before retiring it. The check cannot lock an editor or detect detached
+worktrees, separate clones or branches outside the issue naming convention.
+
 ### Reviewed planning requests during GitHub implementation
 
 Before changing source on a hands-off job, the first developer can propose steps in a

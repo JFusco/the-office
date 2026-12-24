@@ -1,3 +1,4 @@
+import { checkCompetingCheckout } from '../candidate/competing-checkout';
 import { retainWikiWait } from '../recovery/wiki-base/ownership';
 import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
@@ -409,6 +410,10 @@ export class GitHubDelivery {
                 if (recoveredBoard) await recoveredBoard.verify(true);
                 if (retryBoard) await retryBoard.verifyWorker();
                 preflight.guard();
+                if (job.stage === 'implement' && ordinaryWriter(this.store, job)) {
+                    await checkCompetingCheckout(this.execute, project.repo, job);
+                    preflight.guard();
+                }
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
                 if (pickupWriter) await pickupWriter.claimWorker();
