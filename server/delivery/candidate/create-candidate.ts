@@ -1,3 +1,4 @@
+import { checkCompetingCheckout } from './competing-checkout';
 import { assertEmployeeBase } from '../../initiative/candidate';
 import { existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
@@ -33,6 +34,8 @@ export async function readCandidate(execute: Execute, worktree: string) {
  */
 export async function createCandidate(store: Store, execute: Execute, job: TicketJob, issue: { number: number; title: string }, assertCurrent: () => void): Promise<{ branch: string; worktree: string; base: string; reused: boolean }> {
     const repo = store.project.repo, target = store.project.target;
+    await checkCompetingCheckout(execute, repo, job);
+    assertCurrent();
     if (job.worktree && job.branch && !existsSync(job.worktree) && !job.head) {
         assertCurrent();
         // Intent was saved but the worktree was never created; no implementation exists to lose.
