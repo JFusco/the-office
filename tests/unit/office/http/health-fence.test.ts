@@ -50,3 +50,22 @@ test('health reports the resume switch: paused before anyone changed it, then wh
     dbs[dbs.length - 1].exec("UPDATE repair_resume_control SET body='{broken'");
     expect(await health(ctx)).toMatchObject({ ok: true, repairResumes: { enabled: false, revision: 2, invalid: true } });
 });
+
+test('deployment health skips projections and still reflects current claims, operations, IT and fence', async () => {
+    const { offices, itSpecialist, context: ctx } = context();
+    const url = new URL('http://127.0.0.1:4318/api/health?deployment=1');
+    const read = async () => (await apiRoute(new Request(url), url, ctx))!.json();
+    offices.control.summaries = () => { throw new Error('deployment must not read reports'); };
+    expect(await read()).toEqual({ ok: true, pid: process.pid, loadedHash: 'h', serviceInstanceId: 'instance', busy: false, fence: { status: 'open' } });
+    offices.entries.set('active', { store: { activeClaims: () => [{}] } });
+    expect((await read()).busy).toBe(true);
+    offices.entries.clear();
+    itSpecialist.running = true;
+    expect((await read()).busy).toBe(true);
+    itSpecialist.running = false;
+    const end = offices.operations.begin();
+    expect((await read()).busy).toBe(true);
+    end();
+    offices.fence.acquire('deploy-token-0123456789', 'release x');
+    expect(await read()).toMatchObject({ busy: false, fence: { status: 'held', deployment: 'release x' } });
+});

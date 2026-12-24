@@ -56,8 +56,15 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
             ...summary, hasCodeGraph: Boolean(await codeGraphBlob(offices.get(summary.id).store.project)),
         }))) });
     if (url.pathname === '/api/code-graph') return projectCodeGraph(req.method, store.project);
-    if (url.pathname === '/api/health')
-        return json({ ok: true, loadedHash: loadedRevision.hash, release: releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash }), serviceInstanceId: offices.serviceInstanceId, startedAt: store.state.startedAt, readiness: [...offices.entries.values()].map(entry => projectReadiness(entry, offices.projection(entry), Date.now(), offices.sessions.forProject(entry.store))), dailyCTO: offices.control.summaries()[0] || null, mode: store.state.paused ? 'paused' : 'running', pid: process.pid, uptime: process.uptime(), busy: serviceBusy(offices.capacity,offices.entries.values()) || itSpecialist.running || offices.operations.count > 0, fence: offices.fence.read(), repairResumes: offices.resumes.read(), github: offices.githubCalls?.report() ?? null, storeTimings: [...offices.entries.values()].map(e => ({ project: e.store.project.id, ...e.store.timings.report() })), stepTimings: offices.stepTimings?.report() ?? null, loopDelay: context.loopDelay?.report() ?? null, projects: [...offices.entries.values()].map(e => ({ id: e.store.project.id, busy: e.engine.busy, workers: e.store.state.workLog?.filter(w => w.status === 'running').length || 0, polling: !!e.coordinator?.polling })) });
+    if (url.pathname === '/api/health') {
+        const health = {
+            ok: true, loadedHash: loadedRevision.hash, serviceInstanceId: offices.serviceInstanceId, pid: process.pid,
+            busy: serviceBusy(offices.capacity, offices.entries.values()) || itSpecialist.running || offices.operations.count > 0,
+            fence: offices.fence.read(),
+        };
+        if (req.method === 'GET' && url.searchParams.get('deployment') === '1') return json(health);
+        return json({ ...health, release: releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: loadedRevision.hash }), startedAt: store.state.startedAt, readiness: [...offices.entries.values()].map(entry => projectReadiness(entry, offices.projection(entry), Date.now(), offices.sessions.forProject(entry.store))), dailyCTO: offices.control.summaries()[0] || null, mode: store.state.paused ? 'paused' : 'running', uptime: process.uptime(), repairResumes: offices.resumes.read(), github: offices.githubCalls?.report() ?? null, storeTimings: [...offices.entries.values()].map(e => ({ project: e.store.project.id, ...e.store.timings.report() })), stepTimings: offices.stepTimings?.report() ?? null, loopDelay: context.loopDelay?.report() ?? null, projects: [...offices.entries.values()].map(e => ({ id: e.store.project.id, busy: e.engine.busy, workers: e.store.state.workLog?.filter(w => w.status === 'running').length || 0, polling: !!e.coordinator?.polling })) });
+    }
     if (url.pathname === '/api/office' && url.searchParams.get('diagnostics') === '1')
         return req.method === 'GET' ? json(sanitizeObject({ diagnostics: officeDiagnostics(offices, project) })) : json({ error: 'GET required' }, 405);
     if (url.pathname === '/api/office')

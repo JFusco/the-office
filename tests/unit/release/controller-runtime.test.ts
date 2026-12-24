@@ -33,5 +33,5 @@ test('the service is reached on the port its own plist configures', async () => 
     writeFileSync(w.plistPath, JSON.stringify({ ...JSON.parse(readFileSync(w.plistPath, 'utf8')), EnvironmentVariables: { ...w.plist().EnvironmentVariables, OFFICE_PORT: '4999' } }));
     const { m } = machine(w, (async (url: string) => { urls.push(url); throw new Error('ECONNREFUSED'); }) as any);
     await runController(['deploy', TO, '--operation', OP, '--controller', PIN], m);
-    expect(urls).toEqual(['http://127.0.0.1:4999/api/health']);
+    expect(urls).toEqual(['http://127.0.0.1:4999/api/health?deployment=1']);
 });

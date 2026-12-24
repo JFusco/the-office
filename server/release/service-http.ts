@@ -19,27 +19,40 @@ export type ServiceHealth = z.infer<typeof ServiceHealth>;
 
 export interface OfficeClient {
     /** One fresh `/api/health` read as parsed JSON. Throws when the service does not answer. */
-    health(): Promise<unknown>;
+    health(phase?: 'preflight'): Promise<unknown>;
     fence(): Promise<FenceView>;
     acquireFence(token: string, deployment: string): Promise<FenceView>;
     releaseFence(token: string): Promise<FenceView>;
 }
 
 /** The running Office over loopback HTTP. Every request is bounded; a refusal carries the service's own words. */
-export function officeClient(base: string, request: typeof fetch = fetch, timeoutMs = 10_000): OfficeClient {
-    const call = async (path: string, body?: unknown): Promise<unknown> => {
-        const response = await request(`${base}${path}`, {
-            method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(timeoutMs),
-            ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
-        });
-        const text = await response.text();
-        if (!response.ok) throw new Error(`${path} answered ${response.status}: ${text.slice(0, 300)}`);
-        return JSON.parse(text);
+export function officeClient(base: string, request: typeof fetch = fetch, timeoutMs = 30_000): OfficeClient {
+    const call = async (path: string, body?: object, retryRead = false): Promise<unknown> => {
+        const method = body ? 'POST' : 'GET';
+        const attempts = !body && retryRead ? 2 : 1;
+        for (let attempt = 1; ; attempt++) {
+            const signal = AbortSignal.timeout(timeoutMs);
+            let response: Response;
+            try {
+                response = await request(base + path, {
+                    method, signal, redirect: 'error',
+                    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+                });
+            } catch (error) {
+                if (!signal.aborted) throw error;
+                if (attempt < attempts) continue;
+                throw new Error(`${method} ${path} timed out before headers after ${attempt} attempt(s) of ${timeoutMs}ms`);
+            }
+            // A refusal, incomplete response or malformed document is never retried.
+            const text = await response.text();
+            if (!response.ok) throw new Error(`${path} answered ${response.status}: ${text.slice(0, 300)}`);
+            return JSON.parse(text);
+        }
     };
     const fenceOf = (answer: unknown) => Fence.parse((answer as { fence?: unknown })?.fence);
     return {
-        health: () => call('/api/health'),
-        fence: async () => fenceOf(await call('/api/deployment-fence')),
+        health: phase => call('/api/health?deployment=1', undefined, phase === 'preflight'),
+        fence: async () => fenceOf(await call('/api/deployment-fence', undefined, true)),
         acquireFence: async (token, deployment) => fenceOf(await call('/api/deployment-fence', { action: 'acquire', token, deployment })),
         releaseFence: async token => fenceOf(await call('/api/deployment-fence', { action: 'release', token })),
     };
