@@ -3,6 +3,9 @@ import { pinCourierAccount } from './pin-courier-account';
 export const dashboardBindings = [
     { repository: 'JFusco/accessibility-standards', repositoryNode: 'R_kgDOV5OUxw', number: 8, issueNode: 'I_kwDOV5OUx88AAAABh69apw' },
     { repository: 'JFusco/cms-field-vocabulary', repositoryNode: 'R_kgDOULdu1Q', number: 150, issueNode: 'I_kwDOULdu1c8AAAABdhOvug' },
+    { repository: 'JFusco/brain', repositoryNode: 'R_kgDOVLRqAQ', number: 355, issueNode: 'I_kwDOVLRqAc8AAAABdhQSeA' },
+    { repository: 'JFusco/module-catalog', repositoryNode: 'R_kgDOWE9WcA', number: 23, issueNode: 'I_kwDOWE9WcM8AAAABk94vzg' },
+    { repository: 'JFusco/ui-design-brain', repositoryNode: 'R_kgDOS4GH5Q', number: 107, issueNode: 'I_kwDOS4GH5c8AAAABdhNStQ' },
 ] as const;
 
 export function boundDashboard(repository: string, key: string) {

@@ -9,6 +9,27 @@ const binding = dashboardBindings[1], { repository } = binding;
 const original = { number: binding.number, node_id: binding.issueNode, user, state: 'open', html_url: 'https://github.com/' + repository + '/issues/150',
     repository_url: 'https://api.github.com/repos/' + repository, assignees: [], body, title: 'Dependency Dashboard' };
 describe('authenticated dashboard classification', () => {
+    it.each([
+        ['brain', 355, 'R_kgDOVLRqAQ', 'I_kwDOVLRqAc8AAAABdhQSeA'],
+        ['module-catalog', 23, 'R_kgDOWE9WcA', 'I_kwDOWE9WcM8AAAABk94vzg'],
+        ['ui-design-brain', 107, 'R_kgDOS4GH5Q', 'I_kwDOS4GH5c8AAAABdhNStQ'],
+    ] as const)('recognizes %s after edits and holds identity mismatches', (name, number, repoNode, node_id) => {
+        const repo = 'JFusco/' + name;
+        const issue = { ...original, number, node_id, body: '', title: 'Renamed',
+            repository_url: 'https://api.github.com/repos/' + repo, html_url: 'https://github.com/' + repo + '/issues/' + number };
+        const [row] = githubIssueInventory([[], [issue]], { items: [] } as unknown as GitHubBoard, repo, undefined, repoNode);
+        expect(row.dashboardDisposition).toBe('informational');
+        expect(dashboardDisposition(repo, issue)).toBe('unverified');
+        expect(dashboardDisposition(repo, { ...issue, node_id: 'other' }, repoNode)).toBe('unverified');
+        expect(dashboardDisposition(repo, { ...issue, user: { ...user, id: 1 } }, repoNode)).toBe('unverified');
+    });
+    it('leaves an ordinary issue with the same number and dashboard title eligible in a different repository', () => {
+        const repo = 'JFusco/project-memory';
+        const issue = { ...original, number: 355, node_id: 'other', body: 'Ordinary issue', user: { type: 'User' },
+            repository_url: 'https://api.github.com/repos/' + repo, html_url: 'https://github.com/' + repo + '/issues/355' };
+        expect(dashboardDisposition(repo, issue)).toBeUndefined();
+        expect(dashboardBlock(repo, 'GH-355')).toBeUndefined();
+    });
     it('binds a renamed or empty dashboard through the actual paginated inventory', () => {
         const [issue] = githubIssueInventory([[{ ...original, body: '', title: 'Other' }]], { items: [] } as unknown as GitHubBoard, repository, undefined, binding.repositoryNode);
         expect(issue.dashboardDisposition).toBe('informational');
