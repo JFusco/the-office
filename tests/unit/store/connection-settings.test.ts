@@ -48,3 +48,17 @@ test('a store reopened on the same file reads what the cached statements wrote',
     try { expect(second.replay(0).map(event => event.message)).toContain('first event'); }
     finally { second.close(); }
 });
+
+test('the open effects query uses the partial index and tracks settlement', () => {
+    const store = new Store(':memory:', projectById('brain'));
+    try {
+        const query = "SELECT id, work_key, body FROM effects WHERE status IN ('dispatching','uncertain')";
+        const plan = store.db.prepare('EXPLAIN QUERY PLAN ' + query).all();
+        expect(plan.map(row => row.detail).join(' ')).toContain('effects_unsettled');
+        for (const status of ['dispatching', 'uncertain', 'verified'])
+            store.db.prepare("INSERT INTO effects VALUES(?, 'key', ?, '{}')").run(status, status);
+        expect(store.db.prepare(query).all().map(row => row.id).sort()).toEqual(['dispatching', 'uncertain']);
+        store.db.exec("UPDATE effects SET status='verified' WHERE id='uncertain'");
+        expect(store.db.prepare(query).all().map(row => row.id)).toEqual(['dispatching']);
+    } finally { store.close(); }
+});

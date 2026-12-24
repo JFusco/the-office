@@ -1,3 +1,4 @@
+import { followupIndex, recoveryIndex } from './followup-index';
 import { RETROSPECTIVE_RETRY, RETROSPECTIVE_RETRY_LOST, RETROSPECTIVE_RESOLUTION_LOST, retrospectiveAttempt, savedRetry } from '../it/investigations/retrospective-retry';
 import { vendorReadbackAction, vendorReadbackInvestigation, vendorReadbackInvestigationAlias, requiresVendorReadback } from '../maintenance/vendor-readback-action';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
@@ -81,13 +82,14 @@ export function reconcileBlockerFollowups(store: Store): void {
     const evidence: HandoffEvidence = { projectId: store.project.id, messages: store.state.messages, claims: store.activeClaims(), workLog: store.state.workLog || [], unsettled: unsettledEffects(store) };
     // Before any pending lookup or admission, and whether or not Harper may admit: one hand-off per follow-up stays open.
     const settled = settleHandoffs(records, evidence);
+    const { byId, bySource, index } = followupIndex(records);
     let droppedLessons = 0;
     const observe = (source: LearningSubject, key: string, detail: string, disposition: BlockerFollowup['disposition'], proof: unknown, refs: Partial<BlockerFollowup> = {}, teaches = true, ownerStatus?: BlockerFollowup['history'][number]['ownerStatus'], bounded?: string) => {
         const id = `${source.kind}:${source.id}`, fingerprint = learningDigest([disposition, proof, detail]);
         observed.add(id);
-        let item = records.find(item => item.id === id);
+        let item = byId.get(id);
         if (bounded) detail = bounded;
-        if (!item) { item = { id, source, key, fingerprint: '', owner: 'Morgan', nextAction: detail, evidence: [], disposition, createdAt: now, updatedAt: now, history: [] }; records.push(item); }
+        if (!item) { item = { id, source, key, fingerprint: '', owner: 'Morgan', nextAction: detail, evidence: [], disposition, createdAt: now, updatedAt: now, history: [] }; records.push(item); index(item); }
         const last = item.history.at(-1);
         // The first observation since owner status was recorded is the same observation: filled in, not a transition.
         if (item.fingerprint === fingerprint && ownerStatus && last?.fingerprint === fingerprint && !last.ownerStatus) last.ownerStatus = ownerStatus;
@@ -133,11 +135,12 @@ export function reconcileBlockerFollowups(store: Store): void {
         // The same raw diagnostic IT chose its advice by (`server/it/delivery-recoveries.ts`).
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, materialKey(item, recovery.detail, temporaryReadFailure));
     }
+    const firstRecovery = recoveryIndex(store.state.it?.recoveries);
     for (const job of store.state.coordination?.jobs || []) {
-        const old = records.find(item => item.source.kind === 'job' && item.source.id === job.id);
+        const old = bySource.get('job:' + job.id);
         if (!old && !['blocked', 'interrupted'].includes(job.status)) continue;
         const resolved = nativeDeliveryResolved(store, `native-delivery:${job.id}`);
-        const recovery = Object.entries(store.state.it?.recoveries || {}).find(([id]) => id.split(':').includes(job.id));
+        const recovery = firstRecovery.get(job.id);
         // Only material alert state is fingerprinted; ordinary stage, head and detail progress after the block is not a new incident.
         const blocked = ['blocked', 'interrupted'].includes(job.status);
         const detail = blocked ? job.detail : resolved ? 'Owning delivery source has verified resolution evidence.' : 'Delivery source no longer blocked; recovery proof unknown.';
@@ -163,14 +166,14 @@ export function reconcileBlockerFollowups(store: Store): void {
         }
     }
     for (const ticket of store.state.tickets) {
-        if (!ticket.runId || !ticket.parked && !records.some(item => item.source.kind === 'ticket' && item.source.id === ticket.runId)) continue;
+        if (!ticket.runId || !ticket.parked && !bySource.has('ticket:' + ticket.runId)) continue;
         const completed = ticket.pilot && ticket.stage === 'complete';
         const item = observe({ kind: 'ticket', id: ticket.runId }, ticket.key, completed ? 'Owning Jira pipeline verified staging completion.' : ticket.parked?.reason || 'Jira source no longer blocked; recovery proof unknown.', completed ? 'confirmed' : ticket.parked ? 'unresolved' : 'unknown', { completed, parked: ticket.parked?.marker });
         // An unparked ticket is progressing again; it needs no diagnosis merely because completion is unproved.
         if (ticket.parked && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const run of store.state.maintenance?.runs || []) {
-        const existing = records.find(item => item.source.kind === 'maintenance' && item.source.id === run.id);
+        const existing = bySource.get('maintenance:' + run.id);
         if (run.retirement?.failedNative !== undefined) {
             // Administrative retirement ends the hand-off. It supplies no recovery evidence or new lesson.
             if (existing) observe(existing.source, existing.key, 'Retired as incomplete history. The original native failure stands and its effects remain unverified.',
@@ -183,7 +186,7 @@ export function reconcileBlockerFollowups(store: Store): void {
         if (item.disposition === 'unresolved' && knowledge.enabled) { const key = maintenanceStopKey(run); adoptLegacyKey(item, key); handoff(store, item, evidence, key); }
     }
     for (const feature of store.state.features || []) {
-        if (feature.status !== 'blocked' && !records.some(item => item.source.kind === 'feature' && item.source.id === feature.id)) continue;
+        if (feature.status !== 'blocked' && !bySource.has('feature:' + feature.id)) continue;
         const item = observe({ kind: 'feature', id: feature.id }, '', feature.detail, feature.status === 'blocked' ? 'needs-input' : 'unknown', { phase: feature.phase, status: feature.status }, { owner: 'Morgan' });
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }

@@ -19,9 +19,10 @@ export function gateRegisteredDelivery(store: Store, items: ScheduledWork[]): Sc
                 return {...result,eligible:true};
             return result;
         };
-        const assessment = assess();
+        // Inactive rows keep their existing reason. The claim callback still checks current authority.
+        const assessment = item.eligibility.state === 'runnable' ? assess() : undefined;
         return { ...item, claimEligible: () => (!prior || prior()) && assess().eligible,
-            eligibility: item.eligibility.state === 'runnable' && !assessment.eligible
+            eligibility: assessment && !assessment.eligible
                 ? { state: 'blocked', reason: assessment.blockers.join('; '), owner: 'Morgan', nextCheckAt: null } : item.eligibility };
     });
 }
