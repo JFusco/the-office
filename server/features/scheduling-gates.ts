@@ -15,8 +15,9 @@ export function gateFeatureWork(store: Store, items: ScheduledWork[]): Scheduled
         const original = item.identity, eligible = item.claimEligible;
         item.identity = () => original() + ':' + featureGate(store, key, job).version;
         item.claimEligible = () => (!eligible || eligible()) && featureGate(store, key, job).allowed;
+        if (item.eligibility.state !== 'runnable') continue;
         const gate = featureGate(store, key, job);
-        if (!gate.allowed && item.eligibility.state === 'runnable') item.eligibility = { state: 'waiting', reason: gate.reason, owner: 'Morgan', nextCheckAt: null };
+        if (!gate.allowed) item.eligibility = { state: 'waiting', reason: gate.reason, owner: 'Morgan', nextCheckAt: null };
     }
     return items;
 }

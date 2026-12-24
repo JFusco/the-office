@@ -23,6 +23,7 @@ export function initializeStoreSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS lock (name TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS effects (id TEXT PRIMARY KEY, work_key TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS effects_work_key ON effects(work_key);
+    CREATE INDEX IF NOT EXISTS effects_unsettled ON effects(work_key) WHERE status IN ('dispatching','uncertain');
     CREATE TABLE IF NOT EXISTS work_claims (id TEXT PRIMARY KEY, work_key TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS active_work_claim ON work_claims(work_key) WHERE status IN ('running','stopping');
     CREATE INDEX IF NOT EXISTS unfinished_work_claim ON work_claims(work_key) WHERE status <> 'completed';

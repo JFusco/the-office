@@ -176,3 +176,21 @@ test.each([false, true])('approved feature triage admits the exact cardless PR a
   }
  } finally { template.close(); }
 });
+
+test('inactive intake retains its reason and checks live enrollment on later identity and claim reads', () => {
+    const f = fixture();
+    try {
+        f.store.state.coordination!.listener.reviews.push({ id: 'review', key: 'GH-1' } as never);
+        const eligibility = { state: 'blocked', reason: 'Retained reason', owner: 'Morgan', nextCheckAt: null } as const;
+        const [item] = gateFeatureWork(f.store, [{
+            store: f.store, work: { projectId: f.store.project.id, kind: 'intake', id: 'review' },
+            stage: 'intake', rank: 3, enqueuedAt: '', eligibility, identity: () => '', execute: async () => {}
+        }]);
+        const before = item.identity();
+        expect(item.claimEligible!()).toBe(true);
+        f.feature.sourceTicket = 'GH-1';
+        expect(item.claimEligible!()).toBe(false);
+        expect(item.identity()).not.toBe(before);
+        expect(item.eligibility).toBe(eligibility);
+    } finally { f.close(); }
+});
