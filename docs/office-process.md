@@ -1385,6 +1385,26 @@ and records verified outcomes for future lessons. Only the relevant harness oper
 with its own evidence and ownership checks, can resume a delivery or reconcile a write.
 See [the incident ledger](#incident-ledger) for repair waits and resume decisions.
 
+### Inspecting one stopped delivery after an external closure
+
+Use the local operator command endpoint `POST /api/commands?project=<project>`
+with `action` set to `inspect-closed-job` and the exact issue `key`.
+Check the returned issue URL, closure time, reason, stage, park, card and
+head against the original decision. Check the checkout for unique work.
+An issue closed as not planned requires its own explicit retirement decision.
+
+To accept that single disposition, use the same project and key with
+`action` set to `retire-closed-job` and the exact returned `confirmation`.
+Both calls read GitHub. A change to the closure, job, claims or recorded
+writes invalidates the decision. A published park or an unsent card without
+a route can be acknowledged this way. Active owners, unresolved writes,
+published candidates, incomplete board moves and protected dependencies
+still prevent retirement. Keep uncertain work on hold.
+
+The command records cancellation and retains the original evidence, branch
+and checkout. It schedules no cleanup and makes no provider writes.
+The automatic observer below continues to leave published parks alone.
+
 ### An issue closed as completed retires its job
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office

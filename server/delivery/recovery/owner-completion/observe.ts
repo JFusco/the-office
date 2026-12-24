@@ -12,7 +12,7 @@ import { retirementHold, retirementRecords } from './retirement-hold';
  * pull request, and a saved draft result that names the pull request the Office published counts even when the
  * job's own fields are empty. A number a model wrote into any other result is not the job's pull request.
  */
-function retirable(job: TicketJob) {
+export function retirable(job: TicketJob) {
     return ['queued', 'blocked', 'interrupted'].includes(job.status) && /^GH-[1-9]\d*$/.test(job.key) &&
         !job.pr && !job.prUrl && !job.existingPR && !job.mergeAttempt && !job.mergeIntentId && !job.mergeCommit && !job.mergeApprovalRequired &&
         !job.steps.some(step => step.stage === 'draft' && step.result.prId);

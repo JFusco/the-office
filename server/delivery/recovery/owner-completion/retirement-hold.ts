@@ -19,7 +19,7 @@ const live = (job: TicketJob) => !['completed', 'cancelled'].includes(job.status
  * retirement sends nothing and keeps the run's session, worktree and branch. A park that never published
  * is no hold either; a write it left unsettled holds the job as a write.
  */
-export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores: () => DependencyStores): string {
+export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores: () => DependencyStores, decision?: 'retain-checkout'): string {
     const { store } = delivery, now = store.clock.now(), state = store.state.coordination;
     if (deliveryHumanHeld(store, job) || repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, freezeReads(store, now)))
         return 'A hold or repair wait covers this ticket.';
@@ -37,8 +37,12 @@ export function retirementHold(delivery: GitHubDelivery, job: TicketJob, stores:
     if (pendingCoveredBinding(store, job) || job.dependabotWriterBinding || job.dependabotWriterObservation || job.dependabotWriterWait ||
         state?.alertIssues?.some(row => job.key === 'GH-' + row.issue))
         return 'Dependabot alert closeout owns this job.';
-    if (job.parked?.published || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' && !(job.status === 'cancelled' && job.candidateCleanup.retired) ||
-        job.stoppedCard && !['commented', 'released'].includes(job.stoppedCard.phase) || waitingForCard(job))
+    // An operator can settle a published decision or a still-unsent card on a closed
+    // issue. Never cover a move in progress, uncertain effects or a pending cleanup.
+    const retained = decision === 'retain-checkout';
+    const unsent = retained && job.stoppedCard?.phase === 'pending' && !job.stoppedCard.route;
+    if ((!retained && job.parked?.published) || job.dependsOnPR || job.featureBinding || job.candidateCleanup?.status === 'pending' && !(job.status === 'cancelled' && job.candidateCleanup.retired) ||
+        job.stoppedCard && !unsent && !['commented', 'released'].includes(job.stoppedCard.phase) || waitingForCard(job))
         return 'A park, board move, cleanup or feature still needs settlement.';
     if (delivery.jobs.some(other => live(other) && other.ciFollowupKey === job.key) ||
         [...stores().values()].some(target => target.state.coordination?.jobs?.some(other => other !== job && live(other) &&

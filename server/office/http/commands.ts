@@ -5,6 +5,7 @@ import { GitHubDelivery } from '../../delivery/pipeline/github-delivery';
 import { quotaRestartDecision } from '../../delivery/attempts/quota/operator-restart';
 import { auditStoppedWorkflow } from '../../delivery/recovery/workflow-audit/audit';
 import { admitPublisherRecovery } from '../../delivery/closeout/successor-publication/recover';
+import { decideClosedJob } from '../../delivery/recovery/owner-completion/decision';
 import { enqueueHistoryRetirement } from '../../operations/retire-history';
 import { decideImplementation } from '../../jira-azure/implementation-continuation/intent';
 import { enqueueMetadataRecovery } from '../../delivery/recovery/pr-metadata-intent';
@@ -76,6 +77,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
         if (key && (typeof key !== 'string' || !validTicket(store.project, key)))
             return json({ error: 'Issue key does not belong to this project' }, 400);
         switch (action) {
+            case 'inspect-closed-job':
+            case 'retire-closed-job':
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator)
+                    return json({ error: 'An exact GitHub project is required for delivery retirement' }, 400);
+                return json(await decideClosedJob(new GitHubDelivery(store, engine, coordinator.execute, coordinator.sessionBridge),
+                    key, action, parsed.confirmation, () => coordinator.dependencyStores(), () => offices.fenced()));
             case 'close-office-improvement':
                 if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
                 return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
