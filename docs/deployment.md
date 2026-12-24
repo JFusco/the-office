@@ -10,6 +10,17 @@ from a pinned release: `.local/controller-pin.json` names a release under `.loca
 that tree's `server/release/controller-entry.ts` runs the whole operation. The target release's own
 code never drives its own activation unless the pin names the same commit.
 
+The controller requests `GET /api/health?deployment=1` for the process, loaded hash,
+instance, busy flag and fence. Earlier services return the full report at the same URL.
+The ordinary health report still includes project readiness and diagnostics.
+
+Each loopback request has a 30-second timeout. Only the initial health check and fence
+reads get a second attempt when no response headers arrive before that timeout.
+A refusal, invalid response or lost fence write response never triggers a resend.
+The deployment journal and independent fence read-back determine the outcome of a write.
+Idle detection still needs two separate observations under the same fence and instance.
+Increasing `--idle-minutes` only extends the wait for existing work to settle.
+
 Files, all under the data root (`.local/`):
 
 | Path | Holds |

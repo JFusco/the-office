@@ -34,7 +34,7 @@ export async function planDeployment(ctx: DeployContext, operation: string, targ
     const verification = existsSync(directory) ? verifyRelease(directory, targetCommit) : null;
     if (verification?.status !== 'verified') throw new Error(`Release ${targetCommit} is ${verification ? verification.status : 'not built'}; build it with pnpm office release build`);
 
-    const health = ServiceHealth.safeParse(await ctx.office.health());
+    const health = ServiceHealth.safeParse(await ctx.office.health('preflight'));
     if (!health.success) throw new Error('The running service reports no readable hash, instance, process and deployment fence; a release without the fence is replaced by hand');
     if (health.data.fence.status !== 'open') throw new Error(`The deployment fence is ${health.data.fence.status === 'held' ? `held by ${health.data.fence.deployment}` : 'unreadable'}`);
 
