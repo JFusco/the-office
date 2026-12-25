@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/2356'
+issues: ['https://github.com/jfusco/the-office/issues/2356']
 ---
 # Account for a closed draft after alternate delivery
 
