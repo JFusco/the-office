@@ -12,7 +12,7 @@ describe.each(['claude', 'codex'] as const)('%s fixed replies', provider => {
         expect(second).not.toBe(first);
         expect(first).toContain('Use no tools.');
         if (provider === 'claude') {
-            expect(first).toContain('one plain ASCII line up to 160 characters');
+            expect(first).toContain('one printable ASCII line up to 160 characters');
             expect(first).toContain('Do not use the standalone uppercase words A, B, OK, HELP in the explanation, even to start a sentence.');
         } else expect(first).not.toContain('Optional explanation');
         expect(first).not.toContain('CHOICE');
@@ -33,6 +33,22 @@ describe('Claude explanation before the exact last line', () => {
             expect(choice('claude', tag, 'Empty input returns zero.' + separator + answer)).toBe(key);
             expect(choice('claude', tag, 'x'.repeat(160) + separator + answer)).toBe(key);
         }
+    });
+
+    it('accepts JavaScript punctuation in an explanation without interpreting it', () => {
+        for (const key of ['A', 'B', 'OK', 'HELP']) {
+            const answer = tag + '-' + key;
+            const reason = 'For [2, 3], xs[0] <= 2 && xs.length !== 0.';
+            expect(choice('claude', tag, reason + '\n\n' + answer)).toBe(key);
+            expect(() => choice('codex', tag, reason + '\n' + JSON.stringify({ answer }))).toThrow('review reply format');
+        }
+    });
+
+    it('rejects bracketed labels, embedded codes and invisible bytes even in code examples', () => {
+        for (const prefix of [
+            'Review [B].', 'Expected "OK".', 'Old [' + tag.toUpperCase() + '].',
+            'Value [\x1f].', 'Value [\x7f].', 'Value [\u00a0].',
+        ]) expect(() => choice('claude', tag, prefix + '\n' + line)).toThrow('review reply format');
     });
 
     it('keeps lowercase prose separate from the exact uppercase choice labels', () => {

@@ -7,7 +7,7 @@ export type Choice = z.infer<typeof reviewChoice>;
 // Only the exact uppercase labels are choices. Ordinary words such as
 // "a" and "help" are prose. Never infer a selection from the explanation.
 const choiceWord = new RegExp('\\b(' + reviewChoice.options.join('|') + ')\\b');
-const explanation = z.string().max(160).regex(/^[A-Za-z][A-Za-z0-9 .,;:!?()'-]*$/)
+const explanation = z.string().max(160).regex(/^[A-Za-z][\x20-\x7e]*$/)
     .refine(line => !line.endsWith(' ') && !choiceWord.test(line) && !/[a-f0-9]{24}/i.test(line));
 
 // Choose the contract from the admitted client. Never try a second decoder.
@@ -15,8 +15,8 @@ const format = {
     claude: {
         instruction: [
             'Copy exactly one line below as your final line. Prefer that line alone.',
-            'Optional explanation before it: one plain ASCII line up to 160 characters, then a newline and at most one blank line.',
-            "Start with a letter. Use letters, digits, spaces and . , ; : ! ? ( ) ' - only. No codes, Markdown or trailing whitespace.",
+            'Optional explanation before it: one printable ASCII line up to 160 characters, then a newline and at most one blank line.',
+            'Start with a letter. JavaScript punctuation is allowed. No request codes or trailing whitespace.',
             `Do not use the standalone uppercase words ${reviewChoice.options.join(', ')} in the explanation, even to start a sentence.`,
         ].join(' '),
         render: (answer: string) => answer,
