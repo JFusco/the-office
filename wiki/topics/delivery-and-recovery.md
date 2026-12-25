@@ -277,3 +277,5 @@ The Office resolves the recipient from current directory reads before the sender
 A staging promotion can cover several tickets. Recover an uncertain creation against the same repository and branches before allowing another create. Joining a PR cannot establish which request opened it. A separate, optional comparison observation can reuse a passing result for the same verified inputs. It has no role in accepting a change or authorizing a write. [Evidence and ownership](../journal/2026-12-15-evidence-ownership.md)
 
 [Project recovery and learning](../journal/2026-12-18-project-recovery-ownership.md) keeps delivery decisions with the owning project and verified lessons with Harper.
+
+A stopped card request and a failed writer can both hold the same job. The local report separates automatic and explicit checks and names evidence still needed before retirement. [Explain closed delivery holds](../journal/2026-12-25-retirement-reasons.md)

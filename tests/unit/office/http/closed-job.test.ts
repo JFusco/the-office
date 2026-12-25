@@ -22,6 +22,11 @@ test('operator decisions require one exact project, its coordinator, an open fen
         expect((await post(bad, 'inspect-closed-job')).status).toBe(400);
     expect((await post(query, 'inspect-closed-job', undefined, false)).status).toBe(400);
     expect((await post(query, 'inspect-closed-job', undefined, true, 'wrong')).status).toBe(400);
+    expect((await post('', 'explain-closed-job')).status).toBe(400);
+    expect((await post(query, 'explain-closed-job', undefined, true, '')).status).toBe(400);
+    const local = await (await post(query, 'explain-closed-job')).json();
+    expect(local).toMatchObject({ key: job.key, scope: 'local-only', automatic: [], explicit: [] });
+    expect(local).not.toHaveProperty('confirmation');
     const report = await (await post(query, 'inspect-closed-job')).json();
     expect(job.status).toBe('blocked');
     fenced = true;

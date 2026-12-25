@@ -6,19 +6,37 @@ import { stoppedAt } from '../../stopped-card/eligible';
 import { priorMove } from '../../stopped-card/board-write';
 import { subjectEffects } from '../../harness/subject-effects';
 
+function retirementEffects(store: Store, job: TicketJob) {
+    return subjectEffects(store, job, job.branch ? [store.project.repository + ':' + job.branch] : [], { populatedOnly: true });
+}
+
+function* writeRefusals(effects: ReturnType<typeof retirementEffects>) {
+    for (const e of effects) {
+        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
+            yield { code: 'unsettled-effect', message: `Missing settled Effect ${e.id} (${e.operation}, ${e.status}).` };
+        if ((e.dispatchedAt || e.status === 'verified') && ['git-push','ci-commit-messages','github-pr-create','github-merge'].includes(e.operation))
+            yield { code: 'published-effect', message: 'Office publication or merge must be accounted for: ' + e.id };
+    }
+}
+
+/** Both local explanations share this one scan. The authority still throws on its first refusal. */
+export function writeReasons(store: Store, job: TicketJob) {
+    try {
+        const codes = new Set<string>();
+        for (const refusal of writeRefusals(retirementEffects(store, job))) codes.add(refusal.code);
+        return ['unsettled-effect', 'published-effect'].filter(code => codes.has(code));
+    } catch { return ['effect-or-publication']; }
+}
+
 /**
  * Every Effect that names this job, its ticket, its branch or its worktree is settled: verified, refused before
  * dispatch, or read back as never landed. A push (a CI commit-message rewrite is a force push), pull request
  * creation or merge the Office sent is publication that retirement does not account for.
  */
 export function settledWrites(store: Store, job: TicketJob) {
-    const effects = subjectEffects(store, job, job.branch ? [store.project.repository + ':' + job.branch] : [], { populatedOnly: true });
-    for (const e of effects) {
-        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
-            throw new Error(`Missing settled Effect ${e.id} (${e.operation}, ${e.status}).`);
-        if ((e.dispatchedAt || e.status === 'verified') && ['git-push','ci-commit-messages','github-pr-create','github-merge'].includes(e.operation))
-            throw new Error('Office publication or merge must be accounted for: ' + e.id);
-    }
+    const effects = retirementEffects(store, job);
+    const first = writeRefusals(effects).next().value;
+    if (first) throw new Error(first.message);
     return effects;
 }
 

@@ -1421,6 +1421,14 @@ See [the incident ledger](#incident-ledger) for repair waits and resume decision
 
 ### Inspecting one stopped delivery after an external closure
 
+For a local explanation, send `explain-closed-job` with the exact issue
+`key` to `POST /api/commands?project=<project>`. It lists local reasons
+that hold automatic retirement and the explicit decision separately.
+For example, a queued stopped-card request can coexist with an incomplete
+writer. A published park holds the automatic observer even when the explicit
+decision can acknowledge it. An empty list grants no authority. The explanation
+does not refresh planning ownership, verify closure, or issue a confirmation.
+
 Use the local operator command endpoint `POST /api/commands?project=<project>`
 with `action` set to `inspect-closed-job` and the exact issue `key`.
 The preview omits the issue URL so its output cannot introduce that link into
