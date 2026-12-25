@@ -187,7 +187,7 @@ it.each(['function_call', 'different model', 'completed answer', 'array ID', 'cl
         if (fault === 'function_call') state.log.push({ type: 'response_item', payload: { type: fault } });
         if (fault === 'different model') state.log[2].payload.model = 'other';
         if (fault === 'completed answer') state.log.push({ type: 'event_msg',
-            payload: { type: 'task_complete', turn_id: state.log[2].payload.turn_id, last_agent_message: '{"answer":42}' } });
+            payload: { type: 'task_complete', turn_id: state.log[2].payload.turn_id, last_agent_message: '{"answer":"0a14123456789abcdef01234-50"}' } });
         if (fault === 'array ID') state.rows[0].thread_id = [state.ctx.session];
         expect(await run()).toBe(fault === 'clean' ? 'limit' : 'held');
         expect(state.launches).toHaveLength(1);
@@ -199,7 +199,7 @@ it.each(['function_call', 'different model', 'completed answer', 'array ID', 'cl
 it.each([
     ['conflicting answer', [{ type: 'output_text', text: '{"answer":7}' }], 'held'],
     ['missing text', [{ type: 'output_text' }], 'held'],
-    ['matching answer', [{ type: 'output_text', text: '{"answer":42}' }], 'completed'],
+    ['matching answer', [{ type: 'output_text', text: '{"answer":"0a14123456789abcdef01234-50"}' }], 'completed'],
 ])('checks a Codex assistant response item with %s', async (_label, content, expected) => {
     const { state, run, claim } = fixture('codex');
     state.log.splice(3, 0, { type: 'response_item', payload: { type: 'message', role: 'assistant', content } });

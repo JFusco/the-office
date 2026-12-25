@@ -1,6 +1,6 @@
 # One manual subscription run
 
-The optional [manual command](../scripts/model-launches/manual.ts) asks one native client to return a fixed arithmetic answer. It never accepts a job, arbitrary prompt, checkout, API key or fallback model. It has no scheduler, HTTP endpoint or connection to the Office ticket queue. Existing deliveries, including their quota and recovery policies, continue unchanged.
+The optional [manual command](../scripts/model-launches/manual.ts) asks one native client to solve a fresh addition problem. It never accepts a job, arbitrary prompt, checkout, API key or fallback model. It has no scheduler, HTTP endpoint or connection to the Office ticket queue. Existing deliveries, including their quota and recovery policies, continue unchanged.
 
 ## Before starting
 
@@ -17,6 +17,14 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable claude
 4. Only for the chosen provider, confirm all the displayed conditions by entering the fresh line within one minute. Do not change accounts or spending settings during the attempt.
 
 **The operator checks the spending controls.** Native login status does not expose all of them. The command does not inspect billing pages, change settings or measure individual charges. A false confirmation or a concurrent settings change can expose paid usage. The client can finish a turn already in progress when a limit is reached. Office stops on a refusal and never resubmits or sends the request elsewhere.
+
+## Qualifying one request
+
+Use the same candidate revision throughout. Run the isolated denial tests first with `pnpm exec vitest run tests/unit/workers/subscription/admit.test.ts -t "prevents dispatch"`. A denied configuration must launch zero model requests. Then check the account and run the command above once for Codex. Evaluate Claude separately after the first attempt has ended and the reservation is free. Never clear an uncertain reservation to continue the exercise.
+
+Office generates a fresh 96-bit random code locally. The client gets two numbers and the code, without the sum. It must return a single JSON field containing the same code and correct sum. A reply from another attempt fails even if the numbers happen to match. An extra answer, duplicate field, tool event or unexpected model also prevents acceptance.
+
+For each provider, record the revision, provider, date and outcome privately. Record `completed` as passed for that attempt only. Record `disabled`, `declined`, `busy`, `limit` and `held` as inconclusive and stop. Record a `held` attempt as failed only if separate reconciliation evidence establishes a specific violation. Omit account identifiers, the code, provider output and private settings. A pass covers the local execution and observed client events. It cannot establish the final bill, count hidden provider operations or qualify unattended work.
 
 ## What Office checks
 

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { command } from '../process';
 import { admit, type Decision } from './admit';
 import { confirmSettings } from './approval';
@@ -27,7 +27,7 @@ export async function manual(args: string[], signal: AbortSignal): Promise<Decis
             mkdirSync(join(root, 'temp'));
             mkdirSync(join(root, 'empty'));
             writeFileSync(join(root, 'output.json'), JSON.stringify(schema), { flag: 'wx', mode: 0o600 });
-            return await admit({ root, home, user, provider, session: randomUUID() }, slot, client,
+            return await admit({ root, home, user, provider, session: randomUUID(), tag: randomBytes(12).toString('hex') }, slot, client,
                 command, confirmSettings, Date.now, signal);
         } finally { rmSync(root, { recursive: true, force: true }); }
     } finally { slot.close(); }
