@@ -1,3 +1,6 @@
+import type { Provider } from '../../../telemetry/subscription/boundary';
+import { replyLines } from './reply';
+
 // Fixed JavaScript excerpts only. The answer key stays out of the prompt builder.
 const excerpts = {
     '01': [
@@ -55,7 +58,7 @@ const excerpts = {
 export const cases = Object.freeze(Object.keys(excerpts).sort());
 export type Approach = 'native' | 'checklist';
 
-export function prompt(id: string, approach: Approach, tag: string) {
+export function prompt(provider: Provider, id: string, approach: Approach, tag: string) {
     if (!cases.includes(id) || !['native', 'checklist'].includes(approach) || !/^[a-f0-9]{24}$/.test(tag))
         throw Error('Invalid fixed review');
     const [contract, code, first, second] = excerpts[id as keyof typeof excerpts];
@@ -66,7 +69,6 @@ export function prompt(id: string, approach: Approach, tag: string) {
         'Review this fixed JavaScript excerpt against its contract. Use no tools.',
         contract, code, 'A. ' + first, 'B. ' + second, ...guidance,
         'Choose A or B if that finding is true, OK if neither is true, or HELP if uncertain.',
-        'Copy exactly one of these four lines as your entire reply. Keep the code unchanged. No Markdown.',
-        ...['A', 'B', 'OK', 'HELP'].map(key => JSON.stringify({ answer: tag + '-' + key })),
+        ...replyLines(provider, tag),
     ].join('\n');
 }

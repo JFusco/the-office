@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEVELOPER_MODEL } from '../claude';
 import { providerLimit } from '../provider-limit';
 import { terminalRefusal } from '../quota/refusal';
-import { choice, type ReviewCheck } from './review/selection';
+import { choice, type ReviewCheck } from './review/reply';
 import { exercise } from './exercise';
 import { codexResult, inspectCodexThread } from './codex-result';
 import type { Context } from './request';
@@ -140,7 +140,7 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
     }
     checking(ctx.provider === 'claude' ? 'Claude response' : 'Codex events');
     const result = ctx.provider === 'claude' ? claudeResult(rows) : codexResult(ctx, rows, started, checking);
-    if (ctx.review) return choice(ctx.tag, result, checking);
+    if (ctx.review) return choice(ctx.provider, ctx.tag, result, checking);
     checking('exercise answer');
     if (!exercise(ctx.tag).matches(result)) throw Error('Invalid answer');
     return 'completed';

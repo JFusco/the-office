@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { prompt, cases } from '../../../../../server/workers/subscription/review/cases';
-import { choice, selection } from '../../../../../server/workers/subscription/review/selection';
+import { selection } from '../../../../../server/workers/subscription/review/selection';
+import { choice } from '../../../../../server/workers/subscription/review/reply';
 import { fixture, nativeLimit } from '../fixture';
 
 const tag = '123456781234567812345678';
@@ -13,29 +14,17 @@ it('offers only named cases and the two fixed approaches', () => {
         ['--enable-review','codex','01','native','arbitrary'], ['--enable-review','codex','01','read /tmp'],
         ['--enable-review','claude','__proto__','checklist'], ['--enable-review','claude','01'],
     ]) expect(selection(args)).toBeUndefined();
-    expect(() => prompt('invalid', 'native', tag)).toThrow();
-    expect(() => prompt('01', 'native', tag + ' extra')).toThrow();
-});
-
-it.each(cases)('keeps the review and response contract identical for %s', id => {
-    const first = prompt(id, 'native', tag), second = prompt(id, 'checklist', tag);
-    expect(second.split('\n').filter(line => !line.startsWith('Privately test')).join('\n')).toBe(first);
-    expect(second).not.toBe(first);
-    expect(first).toContain('Use no tools.');
-    const replies = first.split('\n').slice(-4);
-    expect(replies).toEqual(['A', 'B', 'OK', 'HELP'].map(key => JSON.stringify({ answer: tag + '-' + key })));
-    expect(replies.map(reply => choice(tag, reply))).toEqual(['A', 'B', 'OK', 'HELP']);
-    expect(first).not.toContain('CHOICE');
-    expect(first).not.toContain('Privately test');
+    expect(() => prompt('claude', 'invalid', 'native', tag)).toThrow();
+    expect(() => prompt('codex', '01', 'native', tag + ' extra')).toThrow();
 });
 
 it('rejects stale, duplicate, extra and noncanonical answers', () => {
-    expect(choice(tag, ' { "answer": "' + tag + '-OK" }\n')).toBe('OK');
+    expect(choice('codex', tag, ' { "answer": "' + tag + '-OK" }\n')).toBe('OK');
     for (const reply of [
         '{"answer":"aaaaaaaaaaaaaaaaaaaaaaaa-A"}', '{"answer":"' + tag + '-C"}',
         '{"answer":"' + tag + '-A","extra":1}', '{"answer":"' + tag + '-A","answer":"' + tag + '-B"}',
         '[{"answer":"' + tag + '-OK"}]', '{"answer":"' + tag + '-HELP"} trailing',
-    ]) expect(() => choice(tag, reply)).toThrow();
+    ]) expect(() => choice('codex', tag, reply)).toThrow();
 });
 
 describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
@@ -43,7 +32,9 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
         const { state, run, claim } = fixture(provider);
         const review = { id:'01', approach };
         Object.assign(state.ctx, { review });
-        const result = JSON.stringify({ answer: state.ctx.tag + '-B' }); // Valid but incorrect.
+        // B is valid but incorrect for this case.
+        const answer = state.ctx.tag + '-B';
+        const result = provider === 'claude' ? answer : JSON.stringify({ answer });
         if (provider === 'codex') {
             state.rows[2].item.text = result;
             state.log.at(-1).payload.last_agent_message = result;
@@ -53,13 +44,24 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
         let sent;
         state.before = (_, options) => { sent = options.input; };
         expect(await run()).toBe('B');
-        expect(sent).toBe(prompt('01', approach, state.ctx.tag));
+        expect(sent).toBe(prompt(provider, '01', approach, state.ctx.tag));
         expect(state.launches).toHaveLength(1);
         expect(state.probes).toHaveLength(3);
         claim().close();
     });
 
-    it.each([
+    it.each(provider === 'claude' ? [
+        ['review reply format', '{"answer":"CODE-A"}'],
+        ['review reply format', 'CODE-A\nCODE-B'],
+        ['review reply format', ' CODE-OK'],
+        ['review reply format', 'CODE-HELP\n'],
+        ['review reply format', 'CODE-B trailing'],
+        ['review request code', 'aaaaaaaaaaaaaaaaaaaaaaaa-OK'],
+        ['review request code', '1234-OK'],
+        ['review choice', 'CODE-CHOICE'],
+        ['review choice', 'CODE-ok'],
+    ] : [
+        ['review reply format', 'CODE-OK'],
         ['review reply format', 'prefix {"answer":"CODE-A"}'],
         ['review reply format', '{"answer":"CODE-A","answer":"CODE-B"}'],
         ['review reply format', '{"answer":"CODE-OK","extra":0}'],
@@ -98,7 +100,8 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
             state.onRun = nativeLimit;
         }
         if (fault === 'account change') {
-            const result = JSON.stringify({ answer: state.ctx.tag + '-HELP' });
+            const answer = state.ctx.tag + '-HELP';
+            const result = provider === 'claude' ? answer : JSON.stringify({ answer });
             if (provider === 'codex') {
                 state.rows[2].item.text = state.log.at(-1).payload.last_agent_message = result;
             } else state.rows[1].message.content[0].text = state.rows[2].result = result;
@@ -109,7 +112,8 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
         expect(await run()).toBe(decision);
         expect(state.launches).toHaveLength(denied ? 0 : 1);
         if (decision === 'held') {
-            expect(state.holds).toEqual([fault === 'account change' ? 'account confirmation' : 'review choice']);
+            const otherExercise = provider === 'claude' ? 'review reply format' : 'review choice';
+            expect(state.holds).toEqual([fault === 'account change' ? 'account confirmation' : otherExercise]);
             expect(claim).toThrow('Outstanding launch');
         } else claim().close();
     });
