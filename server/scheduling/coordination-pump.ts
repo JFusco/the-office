@@ -25,7 +25,7 @@ import { BrainFollowup } from '../maintenance/brain/brain-followup';
 import type { Coordinator } from './coordination';
 import { deliverySource, withGitHubSource } from '../github/call-scope';
 import { ReviewResult } from './coordination';
-import { captureGitHubFailures } from '../github/refusal-capture';
+import { captureDeliveryFailures } from '../github/failed-invocation';
 import { queuedRetry } from '../delivery/attempts/retry-binding';
 import { enterBoundRetry } from '../delivery/attempts/retry-entry';
 
@@ -54,7 +54,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         // A bound automatic retry enters under its claim before any provider dependency refresh (`retry-entry.ts`).
         const first = next();
         if (first && queuedRetry(first)) {
-            await withGitHubSource(deliverySource(first.stage), () => captureGitHubFailures(() => enterBoundRetry(delivery, first, this.dependencyStores)));
+            await withGitHubSource(deliverySource(first.stage), () => captureDeliveryFailures(first, () => enterBoundRetry(delivery, first, this.dependencyStores)));
             return;
         }
         const tracked = first && trackedFirstWriter(this.store, first) ? first : undefined;
@@ -67,7 +67,7 @@ export async function pump(this: Coordinator, selection?: string | { kind: 'deli
         if (job) {
             if (writer ? job !== tracked || !writer.current() : job.id === tracked?.id) return;
             const step = () => delivery.step(job, this.dependencyStores);
-            await withGitHubSource(deliverySource(job.stage), () => captureGitHubFailures(step));
+            await withGitHubSource(deliverySource(job.stage), () => captureDeliveryFailures(job, step));
             return;
         }
         const notice = (!selected || selected.kind === 'notice') && this.state.notices?.entries.find(n =>

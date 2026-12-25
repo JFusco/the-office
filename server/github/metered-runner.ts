@@ -1,3 +1,4 @@
+import { observeInvocation } from './failed-invocation';
 import { currentGitHubOperation, currentGitHubProject, currentGitHubSource, githubCli, type Runner } from './call-scope';
 import type { CallLedger } from './call-ledger';
 import type { RecoveryReadEvidence } from './recovery-read-evidence';
@@ -41,6 +42,8 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
             const at = ledger.record(source, call.family, counts, project, principal);
             if (capture) recorded = { at, counts };
         };
+        let failure: ReturnType<typeof observeInvocation>;
+        account(() => { failure = observeInvocation(call.family, options.readOnly); });
         let spawned = false;
         const attribute = (counted: boolean) => {
             const meter = capture;
@@ -110,6 +113,7 @@ export function meteredRunner(raw: Runner, ledger: CallLedger, quota?: RateLimit
             if (capture) attribute(true);
             return stdout;
         } catch (error) {
+            account(() => failure?.(error, spawned, status));
             // Refused before dispatch (cancelled, or a live provider under unit tests): no process, nothing counted.
             if (spawned) account(() => {
                 const answer = body === undefined ? undefined : graphqlAnswer(body, call.include);

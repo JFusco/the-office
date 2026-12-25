@@ -35,7 +35,8 @@ export function planDeliveryRetry(job: TicketJob, decision: DeliveryRetryDecisio
     if (r.nextAt && !r.binding) r.binding = bindRetry(job, decision.mode!, decision.reason, decision.updates);
     const needsTimer = !r.nextAt;
     if (needsTimer) {
-        r.history.push({ at: now.toISOString(), detail: job.detail });
+        const githubFailure = job.stop?.githubFailure;
+        r.history.push({ at: now.toISOString(), detail: job.detail, ...(githubFailure ? { githubFailure } : {}) });
         r.latest = { at: now.toISOString(), detail: decision.diagnostic! };
         r.binding = bindRetry(job, decision.mode!, decision.reason, decision.updates);
         delete r.withdrawn;

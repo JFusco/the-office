@@ -87,6 +87,7 @@ export interface ReadRetry {
     history: {
         at: string;
         detail: string;
+        githubFailure?: import('./contracts/work').GitHubFailure;
     }[];
     exhausted: boolean;
     /** Delivery jobs only: the stage and full head this budget belongs to. A record without them predates scoping. */

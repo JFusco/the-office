@@ -1,3 +1,4 @@
+import { failedInvocation } from '../../github/failed-invocation';
 import { stopFailure } from '../../github/refusal-capture';
 import { ghTooManyRequests } from '../../scheduling/temporary-read';
 import { inScope, queuedRetry, scopedRetry } from './retry-binding';
@@ -16,6 +17,8 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * A late window from the shared probe is applied once, and only while this same stop still stands.
  */
 export function noteDeliveryStop(store: Store, job: TicketJob, error: unknown, now: Date): void {
+    const invocation = failedInvocation(job, error);
+    if (job.stop && invocation) job.stop.githubFailure = invocation;
     const failure = stopFailure(String(error)), write = job.stop?.kind === 'uncertain-effect';
     const refusal = !write && failure?.refusal?.readOnly ? failure.refusal : undefined;
     const bare = !write && !refusal && !!failure?.readOnly && ghTooManyRequests.test(failure.text);
