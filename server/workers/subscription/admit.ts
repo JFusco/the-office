@@ -3,6 +3,8 @@ import { easternDay } from '../../office/clock';
 import { CommandFailure, type command } from '../process';
 import { boundary } from './boundary';
 import { account, codexRevision } from './account';
+import { prompt } from './review/cases';
+import type { Choice } from './review/selection';
 import { exercise } from './exercise';
 import { argumentsFor, environment, type Context } from './request';
 import { outcome, type Verification } from './result';
@@ -11,7 +13,7 @@ import type { nativeClient } from './client';
 import type { confirmSettings } from './approval';
 
 export type ReportHold = (step: Verification) => void;
-export type Decision = 'declined' | 'held' | 'limit' | 'completed';
+export type Decision = 'declined' | 'held' | 'limit' | 'completed' | Choice;
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
     execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal,
@@ -42,7 +44,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         active();
         const identity = await identify(), start = now();
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-        if (!await approve(ctx.provider, deadline)) return 'declined';
+        if (!await approve(ctx.provider, deadline, ctx.review)) return 'declined';
         const current = () => {
             active();
             deadline.throwIfAborted();
@@ -56,7 +58,8 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         let stdout = '', failed = false, started = 0;
         try {
             await execute(client.path, argumentsFor(ctx, 'run'), {
-                ...options(), timeout: 75_000, input: exercise(ctx.tag).prompt,
+                ...options(), timeout: 75_000, input: ctx.review
+                    ? prompt(ctx.review.id, ctx.review.approach, ctx.tag) : exercise(ctx.tag).prompt,
                 checkLaunch: boundary(ctx, 'run', client, () => {
                     current();
                     started = now();

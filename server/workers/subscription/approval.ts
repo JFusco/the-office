@@ -1,3 +1,4 @@
+import type { Review } from './review/selection';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import type { Provider } from '../../telemetry/subscription/boundary';
@@ -11,7 +12,7 @@ export function challenge(provider: Provider, nonce: string) {
     return conditions.concat(nonce).join(', ');
 }
 
-export async function confirmSettings(provider: Provider, signal: AbortSignal) {
+export async function confirmSettings(provider: Provider, signal: AbortSignal, review?: Review) {
     const { stdin: input, stdout: output } = process;
     if (!input.isTTY || !output.isTTY) return false;
     const screen = provider === 'codex' ? 'https://chatgpt.com/settings/usage' : 'https://claude.ai/settings/usage';
@@ -20,6 +21,7 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal) {
     try {
         const response = await terminal.question([
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
+            ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
             'Continue only if you verified the same personal account, all conditions below and no custom routing.',
             'Keep those settings unchanged. If unsure or at a limit, press Return to stop.',
             'Type the entire line to approve this request within 60 seconds.', answer, '> ',

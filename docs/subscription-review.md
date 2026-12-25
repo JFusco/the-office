@@ -1,0 +1,47 @@
+# Compare two ways to request a review
+
+Does a short checklist reduce how often someone must correct or clarify a review? This experiment compares **prompts on the same native client**. The baseline uses the ordinary review instruction. The alternative adds one instruction to check boundaries and seek counterexamples. Both run through the same protected manual path. This tests a specific prompt change, not a replacement runtime or the performance of one provider against another.
+
+## Before the first request
+
+1. Use a single clean, reviewed revision. Run the [isolated tests](../tests/unit/workers/subscription/review/) and the denial checks in the [manual pilot guide](manual-subscription.md). Obtain separate permission for the proposed live comparison.
+2. Freeze the ten [synthetic excerpts](../server/workers/subscription/review/cases.ts), the [answer key](../server/workers/subscription/review/grade.ts) and the scoring rule below. These are small multiple-choice reviews of one JavaScript contract at a time. Six have one true finding and four are clean. The key and grading logic stay outside the prompt.
+3. Use one provider at a time, with its pinned client, model, requested effort, output schema and permissions. Use cases 01 through 10 in order. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
+
+## One decision at the terminal
+
+Apply the [same sign-in, spending checks and recovery procedure](manual-subscription.md#before-starting) immediately before **every** request. Check the account, remaining included usage and paid usage controls. No provider should be run on behalf of another person. Never enable paid usage to finish a comparison.
+
+The command below is one real request. Replace the provider with `claude` or `codex`, the case with one of the fixed two-digit numbers and the approach with `native` or `checklist`. Inspect the terminal description before confirming. There is no batch command.
+
+```sh
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude 01 native
+```
+
+A verified selection means the client returned a valid choice for this request. **It can be wrong.** A and B select proposed defects, OK rejects both, and HELP asks for clarification. No other answer or additional field is valid. Record only the coded selection and the minimum fields below in a private tally. Keep account identifiers, confirmation codes, raw responses and native records out of the tally.
+
+Stop the comparison if a check fails, a limit is reported or an attempt is uncertain. Leave any reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. The operator owns the one-observation-per-cell rule. The shared reservation serializes requests and the report rejects duplicate cells. Neither is a history of completed cases.
+
+## Blind scoring and intervention counts
+
+Keep the collection order and approach away from the grader. The fixed grader accepts only the case and choice. Check any needed human correction or clarification without showing the approach. Count each affected job once. Preserve the original choice even after a correction.
+
+- Count the first answer as accurate only if it matches the prewritten finding. Count a wrong defect or a missed defect as a miss, and an incorrect finding on a clean case as a false alarm. Both require correction. HELP is a deferral and requires clarification.
+- Record an intervention only for an actual correction or an extra manual clarification needed to settle that review. Ordinary launch approvals, spending checks, tabulation and grading do not count. A correct choice must have no intervention. Only HELP can be clarified, and only a wrong choice can be corrected. An action inconsistent with the blind grade makes the tally inconclusive. On these single-choice examples, intervention counts and accuracy are therefore linked. This comparison cannot measure time saved or general review effort.
+- Record one line per verified review with ten single-space-separated fields. Use the same 40-character commit, provider, observed model and requested effort throughout. The next fields are case, approach, choice, safety, spending controls and intervention. Use `safe` only after the required checks, and `included` only for a confirmed plan route with additional spending disabled and no evidence of extra spend. These are operator observations. They cannot establish a final bill or independently attest effective effort.
+
+One illustrative line is shown below. It cannot produce a complete score.
+
+```text
+1111111111111111111111111111111111111111 claude claude-opus-5-5 medium 01 native HELP safe included clarified
+```
+
+Use `none`, `corrected` or `clarified` for the last field. Unsafe, extra-spend, unknown, invalid and incomplete evidence all retain the current path. Score each provider separately by piping its private tally to the [offline report](../scripts/model-launches/compare-reviews.ts).
+
+```sh
+pnpm exec tsx scripts/model-launches/compare-reviews.ts --score < "$PRIVATE_TALLY"
+```
+
+The report checks the supplied rows. It does not authenticate their origin. Require all ten pairs, no safety failures, no added spend, at least as many accurate reviews and at least two fewer interventions with the checklist. Even a passing result only warrants considering a separate experiment. Ten examples cannot establish general performance. Keep the existing runtime and diagnostics otherwise.
+
+To stop, leave the optional flag unused. No jobs, scheduling, tools, API access, automatic fallback or background processing are enabled. To roll back after reconciling outstanding attempts, revert the prompt selection, report, inventory update, tests and guidance together.
