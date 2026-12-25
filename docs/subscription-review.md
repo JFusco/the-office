@@ -6,7 +6,7 @@ Does a short checklist reduce how often someone must correct or clarify a review
 
 1. Use a single clean, reviewed revision. Run the [isolated tests](../tests/unit/workers/subscription/review/) and the denial checks in the [manual pilot guide](manual-subscription.md). Obtain separate permission for the proposed live comparison.
 2. Freeze the ten [synthetic excerpts](../server/workers/subscription/review/cases.ts), the [answer key](../server/workers/subscription/review/grade.ts) and the scoring rule below. These are small multiple-choice reviews of one JavaScript contract at a time. Six have one true finding and four are clean. The key and grading logic stay outside the prompt.
-3. Use one provider at a time, with its pinned client, model, requested effort, output schema and permissions. Use cases 01 through 10 in order. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
+3. Use one provider at a time, with its pinned client, model, requested effort, reply format and permissions. Use cases 01 through 10 in order. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
 
 ## One decision at the terminal
 
@@ -20,6 +20,11 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude 01 native
 
 The prompt gives four complete replies with the same fresh request code. Each approach uses exactly the same response instructions. The client must copy one line. Office checks the full reply and never extracts a choice from commentary.
 
+- Claude copies the code, a hyphen and the choice as plain text. The CLI still streams JSON events so Office can check activity and completion. [Claude Code structured output](https://code.claude.com/docs/en/agent-sdk/structured-outputs#recognize-the-structuredoutput-tool-call) uses a tool and can retry. This exercise allows one tool-free turn.
+- Codex returns the same selection as the sole JSON string field `answer` under its existing schema.
+
+Office selects the format by client before the request. It never tries the other format on failure.
+
 A verified selection means the client returned a valid choice for this request. **It can be wrong.** A and B select proposed defects, OK rejects both, and HELP asks for clarification. No other answer or additional field is valid. Record only the coded selection and the minimum fields below in a private tally. Keep account identifiers, confirmation codes, raw responses and native records out of the tally.
 
 Stop the comparison if a check fails, a limit is reported or an attempt is uncertain. Leave any reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. The operator owns the one-observation-per-cell rule. The shared reservation serializes requests and the report rejects duplicate cells. Neither is a history of completed cases.
@@ -28,7 +33,7 @@ Stop the comparison if a check fails, a limit is reported or an attempt is uncer
 
 After verifying client activity and matching the native answer, Office can still stop at one of three checks. The terminal prints only a fixed label.
 
-- **Review reply format** checks for one JSON field named `answer`, with a lowercase hexadecimal code, a hyphen and an alphanumeric choice. Markdown, additional fields, duplicate fields and escaped substitutions fail.
+- **Review reply format** checks for a lowercase hexadecimal code, a hyphen and an alphanumeric choice. Claude must return that exact line with no surrounding whitespace or JSON. Codex must wrap it in the single JSON field `answer`. JSON whitespace outside strings is allowed. Additional fields, duplicate fields, escaped substitutions and Markdown fail.
 - **Review request code** checks that the code has 24 characters and exactly matches this request.
 - **Review choice** accepts only `A`, `B`, `OK` or `HELP`, including case.
 

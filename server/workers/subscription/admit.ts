@@ -4,7 +4,7 @@ import { CommandFailure, type command } from '../process';
 import { boundary } from './boundary';
 import { account, codexRevision } from './account';
 import { prompt } from './review/cases';
-import type { Choice } from './review/selection';
+import type { Choice } from './review/reply';
 import { exercise } from './exercise';
 import { argumentsFor, environment, type Context } from './request';
 import { outcome, type Verification } from './result';
@@ -59,7 +59,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         try {
             await execute(client.path, argumentsFor(ctx, 'run'), {
                 ...options(), timeout: 75_000, input: ctx.review
-                    ? prompt(ctx.review.id, ctx.review.approach, ctx.tag) : exercise(ctx.tag).prompt,
+                    ? prompt(ctx.provider, ctx.review.id, ctx.review.approach, ctx.tag) : exercise(ctx.tag).prompt,
                 checkLaunch: boundary(ctx, 'run', client, () => {
                     current();
                     started = now();

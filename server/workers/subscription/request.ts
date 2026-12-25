@@ -35,7 +35,7 @@ export function argumentsFor(ctx: Context, operation: 'status' | 'run') {
         const common = ['--model', DEVELOPER_MODEL, '--effort', DEVELOPER_EFFORT, '--safe-mode', '--restricted',
             '--strict-mcp-config', '--no-chrome', '--settings', '{"disableAllHooks":true,"fastMode":false,"forceLoginMethod":"claudeai"}',
             '--tools', '', '--permission-mode', 'plan', '--permission-prompts', 'none'];
-        // Plain JSON avoids enabling the StructuredOutput tool.
+        // Read assistant text from the event stream. A schema would add a tool.
         return operation === 'status' ? [...common, 'auth', 'status', '--json'] :
             [...common, '--print', '--verbose', '--output-format', 'stream-json', '--no-session-persistence',
                 '--session-id', session, '--max-turns', '1', '--disable-slash-commands'];

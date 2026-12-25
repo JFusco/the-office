@@ -1,4 +1,4 @@
-import type { Choice } from './selection';
+import type { Choice } from './reply';
 
 // Frozen before observation. Only the case and normalized selection reach the grader.
 // Each annotation supplies a witness or the reason neither proposed finding applies.
