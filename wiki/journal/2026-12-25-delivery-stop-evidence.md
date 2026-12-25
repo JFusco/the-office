@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/2319'
+issues: ['https://github.com/jfusco/the-office/issues/2319']
 ---
 # Identify failed GitHub invocations at delivery stops
 
