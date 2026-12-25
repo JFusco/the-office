@@ -20,6 +20,7 @@ const samples = [
 export function compare(rows: Entry[], trace: { calls: string[]; observed: string[] }) {
     const remaining = [...trace.observed];
     const covered = new Set<Entry>();
+    const adapterIndices: number[] = [];
     if (trace.calls.length !== samples.length) throw Error('Incomplete adapter trace');
     samples.forEach(([trigger, executable, profile, adapter, caller], index) => {
         const injected = !trigger.includes('/');
@@ -34,9 +35,10 @@ export function compare(rows: Entry[], trace: { calls: string[]; observed: strin
                 && row.kind === (injected ? 'process' : 'adapter') && matches(row, route));
             if (!target) throw Error('Missing adapter route at ' + trigger);
             covered.add(target);
+            if (!injected) adapterIndices.push(rows.indexOf(target));
         }
     });
     if (remaining.length) throw Error('Unexpected activity');
     return { nativeStubs: trace.observed.length, injected: samples.length - trace.observed.length,
-        matched: rows.map(row => covered.has(row)) };
+        adapterIndices, matched: rows.map(row => covered.has(row)) };
 }

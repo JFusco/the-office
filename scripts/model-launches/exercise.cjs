@@ -7,6 +7,8 @@ const { slackDesktopArguments } = require('./workers/slack-desktop-tools');
 const { resolveModelRoute } = require('./telemetry/model-routes');
 const assert = require('node:assert/strict');
 
+const { select } = require('./observe.cjs');
+
 async function exercise() {
     const calls = [];
     const mock = async (program, args) => {
@@ -31,6 +33,7 @@ async function exercise() {
                     mode === 'restricted' ? '/blocked' : undefined);
         if (bound) args.push(...await boundCodexArguments({ cwd: '.' }, mock));
         args.push(...slackDesktopArguments(program, profile.name));
+        select({ provider: program, model: bound ? 'fixture' : route.model, effort: bound ? 'high' : route.effort, root: __dirname, args });
         const received = execFileSync(__dirname + '/' + program, ['--no-addons', __dirname + '/stub.cjs', ...args], { encoding: 'utf8' });
         const line = received.join(' ');
         const flag = program === 'codex' ? 'exec' : '--print';

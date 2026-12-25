@@ -50,4 +50,8 @@ These runs could not advance while the recorded condition held. A later observat
 
 ## Evidence limits
 
-The tests use isolated stores, controlled clocks, disposable local Git repositories, synthetic receipts, simulated process liveness and fake providers. They exercise selected Office operations, including technical review as the result acceptance path. SQLite snapshots reproduce saved crash states. No real worker is killed and no model, remote write or running service is exercised. Case 20 belongs with the later reporting change that introduces new receipt fields.
+The tests use isolated stores, controlled clocks, disposable local Git repositories, synthetic receipts, simulated process liveness and fake providers. They exercise selected Office operations, including technical review as the result acceptance path. SQLite snapshots reproduce saved crash states. No real worker is killed and no model, remote write or running service is exercised. The separate [subscription report](subscription-report.md) projects additional fields without changing stored receipts.
+
+## Case 20 after reporting
+
+Run `pnpm exec vitest run tests/unit/telemetry/subscription/compatibility.test.ts`. After reopening an isolated store the original reader and the report both read the old launch policy. The saved bytes remain unchanged and the job stays blocked. The original reader rejects the projected report as a receipt. The checker rejects a seeded authorization.

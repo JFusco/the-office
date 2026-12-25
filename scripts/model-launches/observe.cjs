@@ -4,7 +4,8 @@ const cp = require('node:child_process');
 const net = require('node:net');
 const assert = require('node:assert/strict');
 const { basename } = require('node:path');
-const events = [];
+const events = [], boundaries = [];
+let check;
 const exec = cp.execFileSync;
 cp.execFileSync = function (executable, args, options) {
     const name = basename(executable);
@@ -15,6 +16,11 @@ cp.execFileSync = function (executable, args, options) {
     assert.equal(receipt.name, name);
     assert.equal(receipt.denied, true);
     assert.deepEqual(receipt.args, args.slice(2));
+    const count = boundaries.length;
+    check(executable, receipt.args, options.cwd ?? process.cwd(), options.env ?? process.env);
+    check = undefined;
+    assert.equal(boundaries.length, count + 1);
+    assert.equal(boundaries[count].matches, true);
     events.push(name);
     return receipt.args;
 };
@@ -26,4 +32,7 @@ net.Socket.prototype.connect = function (...args) {
     events.push('network');
     return connect.apply(this, args);
 };
-process.on('exit', () => console.log(JSON.stringify(events)));
+process.on('exit', () => console.log(JSON.stringify({ events, boundaries })));
+
+const { observeLaunch } = require('./telemetry/subscription/boundary');
+exports.select = request => { check = observeLaunch(request, facts => boundaries.push(facts)); };

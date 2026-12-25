@@ -224,7 +224,11 @@ it('checks both the adapter report and the independently observed subprocess seq
         'slack-send/ordinary/codex/slack-native', 'transition/ordinary/codex/jira-native',
     ];
     const observed = ['codex','claude','claude','codex','claude','codex','codex','codex','codex','codex','codex'];
-    const { nativeStubs, injected, matched } = compare(entries, { calls, observed });
+    const { nativeStubs, injected, matched, adapterIndices } = compare(entries, { calls, observed });
+    const mapped = adapterIndices.map(i => entries[i]);
+    expect(new Set(adapterIndices).size).toBe(11);
+    expect(mapped.every(row => row.kind === 'adapter')).toBe(true);
+    expect(mapped.map(row => [row.trigger, row.executable, row.profile].join('/'))).toEqual(calls.filter(call => call.includes('/')));
     expect({ nativeStubs, injected }).toEqual({ nativeStubs: 11, injected: 2 });
     const sampled = entries.filter((_, index) => matched[index]);
     expect(sampled).toHaveLength(12);
