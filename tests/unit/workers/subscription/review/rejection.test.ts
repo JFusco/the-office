@@ -14,6 +14,7 @@ function review(provider: 'claude' | 'codex' = 'claude') {
 describe('local evidence for a held Claude review', () => {
     it.each([
         ['review reply format', 'CODE-A\r\n'],
+        ['review reply format', 'Select B.\n\nCODE-A'],
         ['review reply format', 'pre\u200bfix\u001b[2J"\\\t😀\u202eCODE-HELP'],
         ['review request code', '0123-B'],
         ['review choice', 'CODE-OTHER'],
@@ -39,6 +40,7 @@ describe('local evidence for a held Claude review', () => {
 
     it.each([
         ['successful', 'A', []],
+        ['explained', 'B', []],
         ['unmatched', 'held', ['Claude response']],
         ['tool', 'held', ['Claude response']],
         ['account change', 'held', ['account confirmation']],
@@ -54,6 +56,9 @@ describe('local evidence for a held Claude review', () => {
         }
         if (scenario === 'unmatched') state.rows[2].result = 'different';
         if (scenario === 'tool') state.rows[1].message.content.unshift({type:'tool_use'});
+        if (scenario === 'explained') {
+            state.rows[1].message.content[0].text = state.rows[2].result = 'The last page is missing.\n\n' + tag + '-B';
+        }
         if (scenario === 'account change' || scenario === 'successful') {
             state.rows[1].message.content[0].text = state.rows[2].result = tag + '-A';
             if (scenario === 'account change') state.onRun = () => { state.login.email = 'changed@example.invalid'; };
