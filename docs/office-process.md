@@ -1423,7 +1423,14 @@ See [the incident ledger](#incident-ledger) for repair waits and resume decision
 
 Use the local operator command endpoint `POST /api/commands?project=<project>`
 with `action` set to `inspect-closed-job` and the exact issue `key`.
-Check the returned issue URL, closure time, reason, stage, park, card and
+The preview omits the issue URL so its output cannot introduce that link into
+current-turn ownership checks. The confirmation proof and receipt keep the URL.
+For the latest inventory use `GET /api/sessions?project=<project>&ticket=<key>&diagnostics=1`.
+It shows scan times, match reasons and any unaccounted Codex process IDs from
+a fresh scan. Verify process identity separately. A match or incomplete inventory
+still protects the ticket. This view never exempts the inspecting session.
+
+Check the returned key, issue node ID, closure time, reason, stage, park, card and
 head against the original decision. Check the checkout for unique work.
 An issue closed as not planned requires its own explicit retirement decision.
 

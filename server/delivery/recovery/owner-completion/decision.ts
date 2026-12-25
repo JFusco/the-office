@@ -62,7 +62,8 @@ export async function decideClosedJob(delivery: GitHubDelivery, key: string, act
     };
     unchanged();
     if (action === 'inspect-closed-job')
-        return { key, stage: job.stage, closure, parked: !!job.parked?.published, card: job.stoppedCard?.phase,
+        return { key, stage: job.stage, closure: { node: closure.node, closedAt: closure.closedAt, reason: closure.reason },
+            parked: !!job.parked?.published, card: job.stoppedCard?.phase,
             head: job.head, retainCheckout: !!job.worktree, confirmation: proof };
     if (action !== 'retire-closed-job' || confirmation !== proof) throw Error('Inspect the current delivery and closure before confirming');
     store.transaction(() => {

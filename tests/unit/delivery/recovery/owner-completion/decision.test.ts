@@ -1,3 +1,4 @@
+import { sessionScope } from '../../../../../server/workers/session-scope';
 import { afterEach, expect, test } from 'vitest';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { resumeParked } from '../../../../../server/delivery/parking/resume';
@@ -24,7 +25,14 @@ test.each(['completed', 'not_planned'])('only an explicit decision settles a pub
     const original = structuredClone(job);
     await retireCompletedIssues(f.delivery);
     const report = await inspect();
-    expect(report.closure).toMatchObject({ issue: f.issueUrl, reason });
+    expect(report.closure).toEqual({ node: 'issue-node', closedAt: f.state.issue.closed_at, reason });
+    const issues = (output: string) => sessionScope([
+        { type: 'session_meta', payload: { id: 'preview' } },
+        { type: 'event_msg', payload: { type: 'task_started' } },
+        { type: 'response_item', payload: { type: 'function_call_output', output } },
+    ].map(row => JSON.stringify(row)).join('\n'), 'preview', [f.store.project]).scopes.flatMap(s => s.issues);
+    expect(issues(f.issueUrl)).toEqual([5]);
+    expect(issues(JSON.stringify(report))).toEqual([]);
     expect(job).toEqual(original);
     await expect(apply(undefined)).rejects.toThrow('Inspect');
     await expect(apply(report.confirmation)).resolves.toMatchObject({ retired: true });
@@ -34,7 +42,7 @@ test.each(['completed', 'not_planned'])('only an explicit decision settles a pub
     expect(job.parked).toEqual(original.parked);
     expect(job.candidateCleanup).toBeUndefined();
     const receipt = job.steps.at(-1)!.result.receipts[0];
-    expect(JSON.parse(receipt.detail)).toMatchObject({ closure: { reason }, confirmation: report.confirmation });
+    expect(JSON.parse(receipt.detail)).toMatchObject({ closure: { issue: f.issueUrl, reason }, confirmation: report.confirmation });
     expect(f.state.mutations).toEqual([]);
     await expect(apply(report.confirmation)).rejects.toThrow('One stopped');
     expect(f.reopen().delivery.jobs[0].status).toBe('cancelled');

@@ -11,6 +11,13 @@ function unexplained(native: PromiseSettledResult<LiveSession[]>, desktop: Repor
     return native.status === 'fulfilled' && Array.isArray(desktop.besideRuntime) ? desktop.besideRuntime : desktop.unaccounted;
 }
 
+/** Local operator diagnostics only. Public source details remain count-only. */
+export function missingProcessIds(results: PromiseSettledResult<LiveSession[]>[]) {
+    const [native, , desktop] = results;
+    const ids = desktop.status === 'fulfilled' ? unexplained(native, desktop.value) : undefined;
+    return ids?.filter(pid => Number.isSafeInteger(pid) && pid > 0);
+}
+
 /** Coverage requires every Codex PID accounted for and known current-turn activity for every loaded session. */
 export function completeSessionCoverage(results: PromiseSettledResult<LiveSession[]>[]): boolean {
     const [native, claude, desktop] = results;

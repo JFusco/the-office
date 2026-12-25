@@ -26,3 +26,5 @@ Worker context keeps human decisions and open evidence when settled conversation
 - [Session ownership](https://github.com/JFusco/the-office/pull/21), [point-in-time capture](https://github.com/JFusco/the-office/pull/185), and [incremental capture](https://github.com/JFusco/the-office/pull/196)
 
 A grouped investigation records each completed read and carries the missing results forward. A tool receipt proves only its own outcome. A discussion acknowledgment carries no proof of resolution. [Delegation and budgets](../journal/2026-12-15-delegation-budgets.md)
+
+The preview identifies the issue by key and node ID because returned issue links can create a current-turn match. Ownership diagnostics explain the existing gate without excluding the inspecting session. [Closed delivery ownership diagnostics](../journal/2026-12-25-ownership-preview.md)
