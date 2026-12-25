@@ -1478,9 +1478,17 @@ must follow the request. Confirmation records the original request and completes
 locally as withdrawn in the same transaction as cancellation. It leaves the writer
 failed and the result superseded. No card moves, result replay or cleanup follow.
 
+For a published draft stopped at preparation because the issue closed, set `resolution`
+to `alternate-publication` on both requests. Only the verified original push and
+draft creation can be acknowledged. The Office PR must still be closed unmerged
+at that head, branch, repository and target, with the stopped card released. A
+different PR must have merged after publication and closed the issue. That merge
+can precede the stop that observed the closure. Both PR identities and the original
+publication receipts remain bound to the cancellation. No branch is removed.
+
 An explicit resolution requires fresh, complete, clear session ownership on each read.
-The latest closure must follow the stop and identify the exact merged PR into this
-repository's target branch. The preview's evidence binds the closing event, PR and
+The latest closure must identify the exact merged PR into this repository's target
+branch. For an unpublished repair or superseded writer the merge must follow the stop. The preview's evidence binds the closing event, PR and
 commit to the confirmation. A different resolution or changed evidence requires a
 new inspection. A Done card alone cannot establish closure or settle a write.
 

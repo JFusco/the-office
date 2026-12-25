@@ -1,3 +1,4 @@
+import { alternatePublication, closedPublication } from './alternate-publication';
 import { supersededWriter } from './superseded-writer';
 import { historicalValidation } from './historical-validation';
 import { closingMerge } from './closing-merge';
@@ -20,18 +21,20 @@ function confirmable(delivery: GitHubDelivery, key: string, stores: () => Depend
     const jobs = delivery.observableJobs().filter(j => j.key === key && ['blocked', 'interrupted'].includes(j.status));
     const job = jobs[0];
     const writer = resolution === 'superseded-writer' && jobs.length === 1 ? supersededWriter(store, job) : undefined;
-    if (!writer && resolution !== undefined && (resolution !== 'historical-validation' || jobs.length !== 1 || !historicalValidation(job)))
+    const publication = resolution === 'alternate-publication' && jobs.length === 1 ? alternatePublication(delivery, job) : undefined;
+    if (!writer && !publication && resolution !== undefined && (resolution !== 'historical-validation' || jobs.length !== 1 || !historicalValidation(job)))
         throw Error('Expected a parked historical validation repair');
     const waived = writer ? 'incomplete-writer' : resolution === 'historical-validation' ? 'repair-cycle' : undefined;
-    if (jobs.length !== 1 || !retirable(job) || [...decisionReasons(store, job)].some(reason => reason !== waived))
+    if (jobs.length !== 1 || (!publication && !retirable(job)) || [...decisionReasons(store, job)].some(reason =>
+        publication ? !['unsupported-stage', 'result-names-pr'].includes(reason) : reason !== waived))
         throw Error('One stopped unpublished delivery with settled work is required');
     // Only the exact unclaimed request checked above can remain queued until the atomic decision.
-    const hold = writer ? [...retirementReasons(delivery, job, stores, 'retain-checkout')]
-        .find(r => r.code !== 'stopped-card-request')?.message : retirementHold(delivery, job, stores, 'retain-checkout');
+    const hold = writer || publication ? [...retirementReasons(delivery, job, stores, 'retain-checkout')]
+        .find(r => !writer || r.code !== 'stopped-card-request')?.message : retirementHold(delivery, job, stores, 'retain-checkout');
     if (hold) throw Error(hold);
-    // retirementRecords always verifies that every relevant write settled.
-    const subject = digest([store.project.id, store.project.repository, job, retirementRecords(store, job), ...(writer ? [writer.proof] : [])]);
-    return { job, subject, writer };
+    // Alternate delivery binds the complete publication ledger instead of the unpublished-only check.
+    const subject = digest([store.project.id, store.project.repository, job, publication ?? retirementRecords(store, job), ...(writer ? [writer.proof] : [])]);
+    return { job, subject, writer, publication };
 }
 
 // Preview and confirm each make their own canonical read. The confirmation
@@ -40,7 +43,7 @@ function confirmable(delivery: GitHubDelivery, key: string, stores: () => Depend
 export async function decideClosedJob(delivery: GitHubDelivery, key: string, action: Decision, confirmation: unknown,
     stores: () => DependencyStores, fenced: () => boolean, resolution?: unknown) {
     const { store, sessionBridge } = delivery;
-    const { job, subject, writer } = confirmable(delivery, key, stores, fenced, resolution);
+    const { job, subject, writer, publication } = confirmable(delivery, key, stores, fenced, resolution);
     const planning = protectedPlanning(job), requireClear = planning || resolution !== undefined;
     const clear = () => clearPlanningOwner(sessionBridge?.forProject(store, key), store.project.id, key);
     if (requireClear) {
@@ -55,9 +58,11 @@ export async function decideClosedJob(delivery: GitHubDelivery, key: string, act
         !Number.isFinite(Date.parse(issue.closed_at)) || !issue.node_id || typeof issue.node_id !== 'string')
         throw Error('Expected the exact closed issue and its closure reason');
     const closure = { issue: url, node: issue.node_id, closedAt: issue.closed_at, reason: issue.state_reason };
-    const evidence = resolution === undefined ? undefined :
-        { resolution, ...(writer ? { writer: writer.proof } : {}), closing: await closingMerge(delivery, number, closure,
-            writer ? writer.request.requestedAt : job.parked!.at, writer ? { branch: job.branch, head: writer.proof.candidate } : job) };
+    const closing = resolution === undefined ? undefined : await closingMerge(delivery, number, closure,
+        publication?.dispatchedAt ?? writer?.request.requestedAt ?? job.parked!.at,
+        writer ? { branch: job.branch, head: writer.proof.candidate } : job);
+    const evidence = closing && { resolution, closing, ...(writer ? { writer: writer.proof } : {}),
+        ...(publication ? { publication: await closedPublication(delivery, publication, closing) } : {}) };
     const proof = digest(evidence ? [subject, closure, evidence] : [subject, closure]);
     if (requireClear) await sessionBridge?.refresh();
     const unchanged = () => {

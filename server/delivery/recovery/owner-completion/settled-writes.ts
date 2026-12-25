@@ -10,7 +10,7 @@ function retirementEffects(store: Store, job: TicketJob) {
     return subjectEffects(store, job, job.branch ? [store.project.repository + ':' + job.branch] : [], { populatedOnly: true });
 }
 
-function* writeRefusals(effects: ReturnType<typeof retirementEffects>) {
+export function* writeRefusals(effects: ReturnType<typeof retirementEffects>) {
     for (const e of effects) {
         if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
             yield { code: 'unsettled-effect', message: `Missing settled Effect ${e.id} (${e.operation}, ${e.status}).` };
