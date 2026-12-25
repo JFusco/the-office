@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+Run the [offline recovery baseline](../../docs/recovery-baseline.md) before changing dispatch. It checks ownership, retained work, restart limits, completion proof and external writes. A queued retry starts a new attempt. A blocked run must stay stopped until its cause is resolved.
+
 Before changing worker dispatch, check the [offline model launch inventory](../../docs/model-launches.md). Review, QA and project helpers can start separate processes outside the shared worker command. A fixture match grants no permission to run a job.
 
 On an opted-in GitHub publisher, the Office checks the target’s release before merging. A pending release defers the merge through normal observation. See the [publisher wait](../journal/2026-12-14-publisher-merge-wait.md).
