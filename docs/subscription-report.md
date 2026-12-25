@@ -2,6 +2,8 @@
 
 **No live route has been verified by this report.** It uses the [reviewed inventory](model-launches.md) and synthetic evidence. Every row has `authorized: false`. Nothing here changes the scheduler, a worker, an account or an external write.
 
+The [manual subscription command](manual-subscription.md) performs its own checks. It does not accept this report as permission. The manual pilot requires spending controls and omits per-request billing attribution.
+
 ## Run locally
 
 From the Office checkout with the pinned Node and pnpm versions, run the [report](../scripts/model-launches/subscriptions.ts).

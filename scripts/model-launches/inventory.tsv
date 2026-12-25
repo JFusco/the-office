@@ -268,7 +268,7 @@ server/workers/quota/account.ts	policy	d78817b1eeb1f554	policy	account	codex|cla
 server/workers/quota/account.ts	process	326d201b8e2ab38f	probe	quota-login	claude	auth-status
 server/workers/quota/assignment.ts	policy	d7ca99bf6d8b9e34	policy	assignment	codex|claude	by-stage-and-access
 server/workers/quota/observations.ts	policy	f5966a64765d13d5	policy	observations	codex|claude	by-stage-and-access
-server/workers/quota/refusal.ts	policy	92132718571f142d	policy	refusal	codex|claude	by-stage-and-access
+server/workers/quota/refusal.ts	policy	1734400ce1e03d9e	policy	refusal	codex|claude	by-stage-and-access
 server/workers/quota/routes.ts	policy	9d377cb67fb5e64f	policy	routes	codex|claude	by-stage-and-access
 server/workers/quota/routing.ts	policy	02bd6dfb2639ee92	policy	routing	codex|claude	by-stage-and-access
 server/workers/quota/writer-proof.ts	policy	b2b465a8231afc4a	policy	writer-proof	codex|claude	by-stage-and-access
@@ -292,6 +292,11 @@ server/workers/worker-profiles.ts	adapter	4c411c53853f6919	worker	brain-maintena
 server/workers/worker-profiles.ts	adapter	8fe34584c765bc2c	worker	slack-send/ordinary	codex	slack-native
 server/workers/worker-profiles.ts	adapter	7893b73159f10c40	worker	transition/ordinary	codex	jira-native
 server/workers/worker-profiles.ts	adapter	06c5e5249bec7f2c	worker	qa/ordinary	codex	qa-native
+server/workers/subscription/admit.ts	process	63a0a2c5927d1965	manual-status	manual-auth	codex|claude	login-status
+server/workers/subscription/admit.ts	process	82e6bf144ad0d42a	manual	manual-subscription	codex|claude	tool-free
+server/workers/subscription/boundary.ts	provider	99aa55591f5113e1	manual-policy	manual-preferences	codex|claude	managed-policy
+server/workers/subscription/request.ts	provider	0a4f46574eb0e9c2	manual-policy	manual-selection	codex	tool-free
+server/workers/subscription/result.ts	provider	c5e44dd7434146af	manual-policy	manual-limit	codex	refusal
 server/workers/worker-runtime.ts	policy	4d9e2c767b51bed0	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	c04157b9bc51584c	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	97bd199ba72ea128	policy	worker-runtime	codex|claude	by-stage-and-access

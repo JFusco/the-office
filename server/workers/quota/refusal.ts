@@ -30,7 +30,7 @@ export function refusalProof(login: Subscription, project: string, worker: strin
     } catch { return; }
 }
 
-function terminalRefusal(terminal: Record<string,unknown> | null, worker: string): terminal is Record<string,unknown> {
+export function terminalRefusal(terminal: Record<string,unknown> | null, worker: string): terminal is Record<string,unknown> {
     if (!terminal || terminal.type !== 'result' || terminal.session_id !== worker || terminal.is_error !== true ||
         terminal.terminal_reason !== 'api_error' || terminal.api_error_status !== 429 || terminal.api_error_origin !== 'first_party' ||
         terminal.api_error_type !== 'rate_limit_error' || terminal.api_error !== 'usage_limit_reached' ||

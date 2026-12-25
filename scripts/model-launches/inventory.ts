@@ -18,7 +18,15 @@ const local = {
 const scriptHelper = { ...helper, account: local.account, environment: local.environment };
 const qualificationCapture = { ...local, environment: 'disposable qualification home' };
 
+const manual = {
+    account: 'local operator, native login and fresh spending confirmation',
+    environment: 'fixed replacement environment in a disposable directory',
+    endpoint: 'native CLI, first-party subscription required', fallback: 'none',
+    stop: 'limit, cancellation or uncertain outcome',
+};
 const families = {
+    manual, 'manual-status': { ...manual, endpoint: 'native login status only' },
+    'manual-policy': { ...manual, endpoint: 'selection only' },
     worker, discussion: { ...worker, fallback: 'none, discussion arguments' },
     dispatch: {
         account: service, environment: 'caller-selected command options (inherit, extend or replace)',
