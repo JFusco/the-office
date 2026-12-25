@@ -1,3 +1,4 @@
+import { historicalLinkEdit } from './historical-link-edit';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { createHash } from 'node:crypto';
 import { holdReason } from '../../../office/project-holds';
@@ -16,8 +17,14 @@ import { workKey, type DependabotAdoption, type EffectIntent, type TicketJob } f
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const editorMatches = (editor: any) => editor?.__typename === 'Bot' && editor.login === 'pin-courier' && editor.databaseId === 351979519;
 
+export function outstandingBodyEdit(store: Store, record: DependabotAdoption) {
+    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: record.id });
+    const rows = store.db.prepare("SELECT id FROM effects WHERE work_key=? AND status IN ('dispatching','uncertain')").all(key);
+    return rows.some(row => String(row.id).startsWith(`harness:${record.id}:pr-body:${record.pr}:`));
+}
+
 /** A bot may replace its description without changing commits. Preserve the old receipt; link this observed body revision once. */
-export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink): Promise<void> {
+export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR & { branch?: string }, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink, readOnly = false): Promise<void> {
     const issue = record.issue, job = jobs.find(j => j.key === `GH-${issue}` && j.pr === pr.number && !['completed', 'cancelled'].includes(j.status));
     const guard = () => {
         const owned = job ? jobs.includes(job) && job.key === `GH-${issue}` && job.pr === pr.number && !['completed', 'cancelled'].includes(job.status) : pending?.eligible();
@@ -45,15 +52,42 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
         if (effect.operation !== 'github-pr-body' || effect.target !== pr.url || effect.payload?.issue !== issue)
             throw new Error('Prior PR link intent identity changed');
         const head = /^pr-body:\d+:([a-f0-9]{40})(?::|$)/.exec(String((effect.expectedState as any)?.key))?.[1];
+        const saved = effect.receipt as { kind?: string; historicalHead?: string } | null;
+        if (head && effect.status === 'verified' && saved?.kind === 'historical-body-edit' && saved.historicalHead === head) continue;
         if (!head || effect.status === 'verified' && (effect.receipt as any)?.head !== head) throw new Error('Prior PR link receipt/head changed');
         if (['dispatching', 'uncertain'].includes(effect.status)) {
-            if (!await reconcileGitHubWrite(store, effect.id, async () => ({ verified: linked(p, head), receipt: { head } })))
+            if (!await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
+                guard();
+                if (!linked(p, pr.head) || (readOnly && job && job.head !== pr.head))
+                    return { verified: false, receipt: null };
+                if (head === pr.head) {
+                    if (readOnly && !job) return { verified: false, receipt: null };
+                    return { verified: true, receipt: { head } };
+                }
+                const branch = job ? job.branch : readOnly ? pr.branch : undefined;
+                if (!branch || (job && job.head !== pr.head)) return { verified: false, receipt: null };
+                const receipt = await historicalLinkEdit(store, execute, intent, {
+                    adoption: record.id, number: pr.number, issue, node: p.id, current: pr.head, branch,
+                });
+                if (!receipt) return { verified: false, receipt: null };
+                guard();
+                if (!job) {
+                    await pending?.verifyCard();
+                    guard();
+                }
+                const current = await read();
+                guard();
+                if ((job && (job.head !== pr.head || job.branch !== branch)) || current?.id !== p.id || !linked(current, pr.head))
+                    return { verified: false, receipt: null };
+                return { verified: true, receipt, requireUnchangedIntent: true };
+            }))
                 throw new Error('Prior PR link PATCH remains unverified; it will not be resent');
         } else if (effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))
             throw new Error('Prior PR link intent requires reconciliation');
     }
+    if (readOnly) return;
     if (linked(p, pr.head)) { guard(); if (job) resumeLinkedDelivery(store, job, pr.head); return; }
-    if (!prior().some(e => e.status === 'verified')) throw new Error('No verified original Office link to restore');
+    if (!prior().some(e => e.status === 'verified' && (e.receipt as any)?.kind !== 'historical-body-edit')) throw new Error('No verified original Office link to restore');
     if (p?.url !== pr.url || p.state !== 'OPEN' || p.headRefOid !== pr.head || p.body !== pr.body || !p.id || !Number.isFinite(Date.parse(p.lastEditedAt)) || !editorMatches(p.editor))
         throw new Error('Only a current Pin Courier body rewrite may restore the original issue link; preserve human/unknown edits');
     const snapshot = sha(p), body = `Closes #${issue}\n\n${p.body}`;

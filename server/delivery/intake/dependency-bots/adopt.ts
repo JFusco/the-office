@@ -5,7 +5,7 @@ import { ensureReviewCards, ensureTrackingIssue } from '../dependabot/tracking-i
 import { closesIssue, linkPR } from '../dependabot/link-pr';
 import { autoAdoptable, autoAdopts, waitsQuietly } from './auto-adopt';
 import type { PendingTrackerLink } from './pending-tracker-link';
-import { relinkPinCourier } from './relink-pin-courier';
+import { outstandingBodyEdit, relinkPinCourier } from './relink-pin-courier';
 import { MISSING_NATIVE_LINK } from './resume-linked-delivery';
 import type { Execute } from '../../board/project-graphql';
 import type { PullInventory } from '../shared-pr-inventory';
@@ -112,17 +112,29 @@ async function reverify(store: Store, execute: Execute, records: DependabotAdopt
         const live = jobs.some(job => job.key === `GH-${record.issue}` && job.pr === record.pr && !['completed', 'cancelled'].includes(job.status));
         if (!p) continue;
         try {
-            const pending = !live && bot.id === 'pin-courier' && !closesIssue(p.body || '', record.issue) ? await pendingLink?.(record) : undefined;
-            if (!live && !pending) continue;
+            const pinCourier = bot.id === 'pin-courier';
+            const hasClosingDirective = closesIssue(p.body || '', record.issue);
+            const reconcile = pinCourier && hasClosingDirective && (live || pendingLink) && outstandingBodyEdit(store, record);
+            let pending: PendingTrackerLink;
+            if (!live) {
+                if (!pinCourier || !pendingLink || (hasClosingDirective && !reconcile)) continue;
+                pending = hasClosingDirective ? await pendingLink(record).catch(() => undefined) : await pendingLink(record);
+                if (!pending) continue;
+            }
             const refused = await bot.refusal(store, execute, p);
             if (refused) {
                 settle(store, record, 'blocked', `${bot.label} PR #${record.pr} no longer qualifies for adoption: ${refused}. Sam's bot-specific guidance is withdrawn.`, `${bot.id}-blocked`);
                 continue;
             }
-            const lostLink = jobs.some(j => j.pr === record.pr && j.key === `GH-${record.issue}` && j.status === 'blocked' && j.detail === MISSING_NATIVE_LINK);
-            if (!closesIssue(p.body || '', record.issue) || bot.id === 'pin-courier' && lostLink) {
-                const pr = { ...dependabotPR(p), bot: bot.id }, writeGuard = headGuard(store, execute, p, bot, guard);
-                if (bot.id === 'pin-courier') await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending);
+            const lostLink = pinCourier && jobs.some(j => j.pr === record.pr && j.key === `GH-${record.issue}` && j.status === 'blocked' && j.detail === MISSING_NATIVE_LINK);
+            const repair = !hasClosingDirective || lostLink;
+            if (repair || reconcile) {
+                const pr = { ...dependabotPR(p), bot: bot.id, branch: p.head?.ref }, writeGuard = headGuard(store, execute, p, bot, guard);
+                if (!repair) {
+                    try { await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending, true); }
+                    catch { /* Incomplete read-back leaves the original Effect for the next poll. */ }
+                }
+                else if (pinCourier) await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending);
                 else await linkPR(store, execute, record, pr, record.issue, writeGuard, inventory);
             }
             delete record.relinkError;
