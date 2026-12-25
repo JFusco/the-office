@@ -1,3 +1,4 @@
+import { beginAlertScan } from './alert-scan-health';
 import { observeCoveredAlert, type AlertContext } from '../../closeout/covered-alert/observe';
 import { isDeepStrictEqual } from 'node:util';
 import { HistoryRefusal } from '../../closeout/covered-alert/history-budget';
@@ -35,12 +36,14 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
     const guard = () => { if (store.state.paused || store.state.draining) throw new Error('Office paused before a Dependabot alert write'); };
     // With no unsettled record the list is read at most every 15 minutes; a skipped poll still observes covered alerts.
     const scan = alertScanDue(store, jobs, now, !!underWay);
+    const observation = scan ? beginAlertScan(store, now, !!underWay) : undefined;
     let open: DependabotAlert[] = [], complete = scan && !underWay;
     if (scan) try {
         open = (await readRepo(store, execute, 'dependabot/alerts?state=open&per_page=100', true)).map(dependabotAlert).filter((a: DependabotAlert | null): a is DependabotAlert => !!a);
         unavailable.delete(store);
     }
     catch (error) {
+        observation?.failed('alerts');
         const detail = `Dependabot alerts could not be read; skipped this poll: ${String(error)}`;
         if (unavailable.get(store) !== detail) store.emit('dependabot-alerts-unavailable', detail, 'pm', '');
         unavailable.set(store, detail);
@@ -54,9 +57,10 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
     const listed = () => issues ??= listOwnIssues(store, execute);
     if (untracked.length) {
         let due: DependabotAlert[] = [];
-        try { due = unansweredAlerts(untracked, await openDependabotPulls(store, execute, inventory), now); }
+        try { due = unansweredAlerts(untracked, await openDependabotPulls(store, execute, inventory), now, observation?.counts); }
         catch (error) {
             complete = false;
+            observation?.failed('pulls');
             const detail = `Dependabot pull requests could not be read; alerts wait for the next poll: ${String(error)}`;
             if (unavailable.get(store) !== detail) store.emit('dependabot-alerts-unavailable', detail, 'pm', '');
             unavailable.set(store, detail);
@@ -126,6 +130,7 @@ export async function trackDependabotAlerts(store: Store, execute: Execute, jobs
         catch (error) { settle(store, record, 'blocked', `Issue #${record.issue} for the resolved Dependabot alert #${record.alert} could not be closed: ${String(error)}`); }
     }
     store.save();
+    observation?.finished(open.length);
     if (complete) recordAlertScan(store, now);
     return retired.size ? retired : undefined;
 }

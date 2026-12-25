@@ -520,7 +520,7 @@ test('the disabled runner invokes no capture hooks and preserves the full health
         const { recoveryReadAttribution, ...legacyGitHub } = body.github;
         const expected = { ok: true, loadedHash: 'fixture', release: releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: 'fixture' }),
             serviceInstanceId: 'same', startedAt: timestamp, readiness: [], dailyCTO: null, mode: 'running', pid: process.pid,
-            uptime: 12, busy: false, fence: null, repairResumes: null, storeTimings: [], stepTimings: null, loopDelay: null, projects: [],
+            uptime: 12, busy: false, fence: null, repairResumes: null, storeTimings: [], stepTimings: null, loopDelay: null, alertScans: [], projects: [],
             github: { serviceInstanceId: 'same', ...github.ledger.report(), pollTimings: [{ project, ...timing.report() }],
                 mergeNoticeEvidence: [], quota: github.quota.report(), app: app.readiness() } };
         if (enabled) expect(recoveryReadAttribution).toMatchObject({ project });

@@ -1,3 +1,4 @@
+import { alertScanHealth } from '../../../../../server/delivery/intake/dependabot/alert-scan-health';
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes, fakeGitHub } from '../../support/fake-github';
 import { trackDependabotAlerts } from '../../../../../server/delivery/intake/dependabot/track-alerts';
@@ -44,6 +45,7 @@ const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 test('an alert with no pull request after a day becomes one issue in the pickup lane, once', async () => {
     const { f, run } = office([raw(22)]);
     await run();
+    expect(alertScanHealth(f.store, NOW)?.lastComplete?.untracked.unanswered).toBe(1);
     expect(f.state.issue).toMatchObject({ title: '[Bug] Resolve Dependabot alert #22: minimatch', assignees: [{ login: 'JFusco' }] });
     expect(f.state.issue.body).toContain(alertMarker(22));
     expect(f.state.issue.body).toContain('First fixed version: `11.0.1`');

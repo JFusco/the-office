@@ -25,9 +25,7 @@ export function unsettledAlert(record: DependabotAlertIssue, jobs: readonly Tick
  */
 export function alertScanDue(store: Store, jobs: readonly TicketJob[], now: Date, held: boolean): boolean {
     if (held) return true;
-    const last = scanned.get(store), at = now.getTime();
-    const due = last === undefined || at - last >= ALERT_SCAN_INTERVAL_MS || at < last ||
-        (store.state.coordination?.alertIssues ?? []).some(record => unsettledAlert(record, jobs));
+    const due = alertScanWindow(store, jobs, now).due;
     if (due) scanned.delete(store);
     return due;
 }
@@ -35,4 +33,15 @@ export function alertScanDue(store: Store, jobs: readonly TicketJob[], now: Date
 /** Records a full scan that read the list, and the Dependabot pull requests when it needed them, and completed. */
 export function recordAlertScan(store: Store, now: Date): void {
     scanned.set(store, now.getTime());
+}
+
+/** The interval rule alone, without consuming a due read or predicting when the next poll runs. */
+export function alertScanWindow(store: Store, jobs: readonly TicketJob[], now: Date) {
+    const last = scanned.get(store), at = now.getTime();
+    if (last === undefined) return { due: true, reason: 'no-clock' };
+    if (at < last) return { due: true, reason: 'clock-reversal' };
+    if (at - last >= ALERT_SCAN_INTERVAL_MS) return { due: true, reason: 'interval-elapsed' };
+    if ((store.state.coordination?.alertIssues ?? []).some(record => unsettledAlert(record, jobs)))
+        return { due: true, reason: 'unsettled' };
+    return { due: false, reason: 'interval-wait', intervalEndsAt: new Date(last + ALERT_SCAN_INTERVAL_MS).toISOString() };
 }
