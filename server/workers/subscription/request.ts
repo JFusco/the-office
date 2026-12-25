@@ -7,14 +7,14 @@ import { codexNotifyArguments } from '../codex-notify';
 import { assertWorkerSchema } from '../structured-output';
 
 export const schema = { type: 'object', additionalProperties: false, required: ['answer'],
-    properties: { answer: { type: 'integer', enum: [42] } } };
-export const prompt = 'Compute six times seven. Reply only with the JSON object {"answer":42}. Use no tools.';
+    properties: { answer: { type: 'string' } } };
 export interface Context {
     provider: Provider;
     home: string;
     user: string;
     root: string;
     session: string;
+    tag: string;
 }
 
 export function environment({ provider, home, user, root }: Context) {

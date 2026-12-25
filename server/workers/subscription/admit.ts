@@ -3,7 +3,8 @@ import { easternDay } from '../../office/clock';
 import { CommandFailure, type command } from '../process';
 import { boundary } from './boundary';
 import { account, codexRevision } from './account';
-import { argumentsFor, environment, prompt, type Context } from './request';
+import { exercise } from './exercise';
+import { argumentsFor, environment, type Context } from './request';
 import { outcome } from './result';
 import type { reserve } from './slot';
 import type { nativeClient } from './client';
@@ -52,7 +53,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         let stdout = '', failed = false, started = 0;
         try {
             await execute(client.path, argumentsFor(ctx, 'run'), {
-                ...options(), timeout: 75_000, input: prompt,
+                ...options(), timeout: 75_000, input: exercise(ctx.tag).prompt,
                 checkLaunch: boundary(ctx, 'run', client, () => {
                     current();
                     started = now();

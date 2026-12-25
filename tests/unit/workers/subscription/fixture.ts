@@ -26,7 +26,7 @@ export function fixture(provider: Context['provider']) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pilot-')));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const home = join(dir, 'home'), root = join(dir, 'scratch'), session = randomUUID();
-    const ctx = { home, root, user: 'operator', provider, session };
+    const ctx = { home, root, user: 'operator', provider, session, tag: '0a14123456789abcdef01234' };
     const markers = ['/etc/codex', '/Library/Application Support/ClaudeCode'];
     for (const domain of ['com.openai.codex.plist','com.anthropic.claudecode.plist']) {
         markers.push(join('/Library/Managed Preferences',domain),join('/Library/Managed Preferences',ctx.user,domain));
@@ -48,7 +48,7 @@ export function fixture(provider: Context['provider']) {
     const login = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', storedClaudeAiLogin: true,
         subscriptionType: 'max', planTier: 'max_20x', configDirectory: join(home,'.claude'), orgId: organization,
         storedLoginOrganizationUuid: organization, email: 'test@example.invalid', loginExpiresAt: new Date(now+3600000).toISOString() };
-    const answer = '{"answer":42}', model = 'claude-opus-5-5';
+    const answer = '{"answer":"0a14123456789abcdef01234-50"}', model = 'claude-opus-5-5';
     const rows: any[] = provider === 'claude' ? [
         { type:'system', subtype:'init', tools:[], mcp_servers:[], session_id:session, model },
         { type:'assistant', session_id:session, message:{ model, content:[{type:'text',text:answer}] } },
