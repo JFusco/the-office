@@ -283,3 +283,5 @@ A stopped card request and a failed writer can both hold the same job. The local
 A delivery stop can identify a failed GitHub CLI invocation by error identity and candidate. The process and first response header are observations only. They cannot establish dispatch or settle a write. Historical stops remain unchanged. [Identify failed GitHub invocations at delivery stops](../journal/2026-12-25-delivery-stop-evidence.md)
 
 Alert scan health separates a complete empty scan from a limited poll or a failed read. It preserves the previous completed counts, counts repeated failures and never consumes the interval clock. The deployment health check stays lightweight. [Report Dependabot alert scan health](../journal/2026-12-25-alert-scan-health.md)
+
+Historical validation requires the original refusal, evidence of independent verification and a matching closing merge. Both reads require clear ownership. The confirmation retains the checkout and records the prior job without restarting work. [Retain historical validation repairs on closure](../journal/2026-12-25-historical-validation.md)

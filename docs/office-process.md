@@ -1463,6 +1463,18 @@ The command records cancellation and retains the original evidence, branch
 and checkout. It schedules no cleanup and makes no provider writes.
 The automatic observer below continues to leave published parks alone.
 
+For a parked historical validation repair, set `resolution` to `historical-validation`
+on both requests. The explicit decision requires a blocked review, a passing update
+on a new head, independent verification of the pending findings and blocked validation
+of that same candidate. It keeps the repair cycle and published refusal. It never
+schedules another validation. The ordinary local explanation still reports the repair.
+
+An explicit resolution requires fresh, complete, clear session ownership on each read.
+The latest closure must follow the stop and identify the exact merged PR into this
+repository's target branch. The preview's evidence binds the closing event, PR and
+commit to the confirmation. A different resolution or changed evidence requires a
+new inspection. A Done card alone cannot establish closure or settle a write.
+
 ### An issue closed as completed retires its job
 
 Closing an issue as completed is the person's decision that the work is done. On observation the Office
