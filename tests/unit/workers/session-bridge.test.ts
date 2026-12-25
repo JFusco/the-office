@@ -143,3 +143,23 @@ test('a key outside the project prefix matches no session and is never clear, an
  expect(other.forProject(unbound).ownership.status).toBe('not-requested');
  expect(()=>other.forProject(unbound,'ACME-1')).toThrow('Project "acme" has no Jira/Azure binding');
 });
+
+test('local ownership diagnostics explain matches without sharing session evidence or stale process IDs', async () => {
+ const store:any={project:{id:'brain',provider:'github',repo:'/brain',repository:'Joe/brain'},state:{workLog:[]}};
+ const execute:any=async(program:string)=>program==='claude'?'[]':'/brain/.git';
+ const bridge=new SessionBridge(()=>[store],execute,async()=>[],async()=>Object.assign([], {unaccounted:[31,32],besideRuntime:[32]}));
+ await bridge.refresh();
+ const key='GH-42';
+ expect(bridge.ownershipDiagnostics(store,key)).toMatchObject({status:'unavailable',missingPids:[32]});
+ expect(bridge.forProject(store,key)).not.toHaveProperty('missingPids');
+ bridge.current.sessions=[{id:'private',provider:'codex',cwd:'/other',title:'private',branch:'private',source:'test',status:'active',
+  context:{activity:'active',userMessages:[],scopes:[{project:'brain',issues:[42],prs:[],evidence:[{at:'',reference:'private',issue:42,kind:'reference'}]}]}}];
+ bridge.current.complete=true;
+ expect(bridge.ownershipDiagnostics(store,key)).toMatchObject({status:'uncertain',matches:[{reason:'reference'}]});
+ bridge.current.sessions[0].context!.scopes[0].evidence[0].kind='command';
+ const diagnostic=bridge.ownershipDiagnostics(store,key);
+ expect(diagnostic).toMatchObject({status:'owned',matches:[{reason:'command'}]});
+ expect(JSON.stringify(diagnostic)).not.toContain('private');
+ bridge.current.expiresAt='2000-01-01T00:00:00Z';
+ expect(bridge.ownershipDiagnostics(store,key).missingPids).toBeUndefined();
+});

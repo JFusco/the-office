@@ -75,6 +75,8 @@ export async function apiRoute(req: Request, url: URL, context: ServiceContext &
         const key = url.searchParams.get('ticket') || '';
         if (key && !validTicket(store.project, key))
             return json({ error: 'Invalid ticket key' }, 400);
+        if (url.searchParams.get('diagnostics') === '1')
+            return json(offices.sessions.ownershipDiagnostics(store, key));
         // Workers bound this read at 15 seconds; a slow live inventory must not outlast it.
         await refreshUntilComplete(offices.sessions);
         return json(sanitizeObject(offices.sessions.forProject(store, key, url.searchParams.get('requestId') || '')));

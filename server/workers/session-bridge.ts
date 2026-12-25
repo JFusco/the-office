@@ -2,7 +2,7 @@ import type { ContextProject } from './session-context-file';
 import { claudeSessions } from './claude-session-inventory';
 export { claudeSessions } from './claude-session-inventory';
 import { validTicket } from '../office/ticket-key';
-import { completeSessionCoverage, desktopCoverageGap } from './session-coverage';
+import { completeSessionCoverage, desktopCoverageGap, missingProcessIds } from './session-coverage';
 import { sessionInventoryFailureDetail } from './session-inventory-failure';
 import { accountCodexProcesses, codexProcessInventory, type DesktopSessions } from './codex-process-inventory';
 import { codexThreadMetadata } from './codex-thread-metadata';
@@ -97,7 +97,7 @@ export async function scanSessions(projects:ContextProject[],workers:ReadonlySet
   for(const r of [results[2],results[0],results[1]])if(r.status==='fulfilled')for(const s of r.value){const id=`${s.provider}:${s.id}`,prior=sessions.get(id);sessions.set(id,{...prior,...s,...(prior&&['active','waiting'].includes(prior.status)&&s.status==='idle'?{status:prior.status,source:prior.source,context:prior.context||s.context}:{})});}
   const directories=[...new Set([...sessions.values()].map(s=>s.cwd).concat(projects.map(s=>s.repo)))];
   const commons=new Map<string,string>();await Promise.all(directories.map(async cwd=>{try{commons.set(cwd,(await execute('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,timeout:5000})).trim());}catch{/* A non-repository chat has no repository identity. */}}));
-  return {sessions,commons,sources,coverageComplete};
+  return {sessions,commons,sources,coverageComplete,...(!coverageComplete && {missingPids: missingProcessIds(results)})};
 }
 
 export type InventoryScan = (projects:ContextProject[], workers:ReadonlySet<number>)=>ReturnType<typeof scanSessions>;
@@ -105,6 +105,7 @@ export class SessionBridge {
  current:SessionInventory={observedAt:'',expiresAt:'',sessions:[],sources:[],complete:false};polling?:Promise<SessionInventory>;
  /** When the first read with complete coverage since this bridge was made began; empty until then (server/scheduling/inventory-startup-wait.ts). */
  firstCompleteAt='';
+ private missingPids?: number[];
  private scan:InventoryScan=(projects,workers)=>scanSessions(projects,workers,this.execute,this.native,this.desktop,this.context,this.claudeContext);
  static forOffice(stores:()=>Store[],scan:InventoryScan){
   const bridge=new SessionBridge(stores);
@@ -121,14 +122,22 @@ export class SessionBridge {
   const observed=Date.now();
   const projects=this.stores().map(s=>s.project);
   const workers=new Set(this.stores().flatMap(s=>(s.state.workLog||[]).filter(w=>w.status==='running'&&w.processId).map(w=>w.processId!)));
-  const {sessions,commons,sources,coverageComplete}=await this.scan(projects,workers);
+  const {sessions,commons,sources,coverageComplete,missingPids}=await this.scan(projects,workers);
   // Apply current Office claims here, including workers that started during the scan.
   for(const store of this.stores())for(const w of store.state.workLog||[])if(w.status==='running'&&w.role!=='knowledge')/* Harper is read-only and never owns source. */sessions.set(`${w.provider}:${w.sessionId}`,{id:w.sessionId||w.id,provider:'office',cwd:store.project.repo,title:w.task,branch:'',ticket:w.ticket,requestId:w.requestId,status:'active',source:'Office live worker claim'});
   const stores=this.stores();
   for(const s of sessions.values()){const common=commons.get(s.cwd);s.project=stores.find(store=>resolve(s.cwd)===resolve(store.project.repo)||!!common&&common===commons.get(store.project.repo))?.project.id;}
+  this.missingPids=missingPids;
   this.current={observedAt:new Date(observed).toISOString(),expiresAt:new Date(observed+45000).toISOString(),complete:coverageComplete,sources,sessions:[...sessions.values()]};
   if(coverageComplete&&!this.firstCompleteAt)this.firstCompleteAt=this.current.observedAt;
   return this.current;
+ }
+ /** Only allowlisted fields from the latest scan. Never accept a caller's worker exclusion. */
+ ownershipDiagnostics(store: Store, key: string) {
+  const {observedAt, expiresAt, fresh, complete, ownership} = this.forProject(store, key);
+  return {observedAt, expiresAt, fresh, complete, status: ownership.status,
+   missingPids: fresh ? this.missingPids : undefined,
+   matches: ownership.matches.map(({status, reason}) => ({status, reason}))};
  }
  forProject(store:Store,key='',requestId=''){
   const now=Date.now(),fresh=now<=Date.parse(this.current.expiresAt);
@@ -143,12 +152,15 @@ export class SessionBridge {
   const complete=this.current.complete&&fresh;
   const direct=(s:LiveSession)=>s.ticket?s.ticket===key:(s.project===store.project.id||resolve(s.cwd)===resolve(store.project.repo))&&(titleMatch.test(s.title)||branchMatch.test(s.branch));
   const owns=(s:LiveSession)=>direct(s)||s.context?.scopes.some(scope=>scope.project===store.project.id&&scope.evidence.some(e=>e.kind==='command'&&(e.issue===Number(number)||!!e.pr&&prs.includes(e.pr))));
+  const reason = (s: LiveSession) => direct(s)
+   ? s.ticket ? 'ticket' : titleMatch.test(s.title) ? 'title' : 'branch'
+   : owns(s) ? 'command' : 'reference';
   const owned=matches.some(s=>['active','waiting'].includes(s.status)&&owns(s));
   // A visible active or waiting owner is positive evidence, so it is reported ahead of incomplete or expired coverage.
   const detail = !key ? 'Project inventory provides context only. No assignment-specific ownership was checked; that is not a blocker.'
       : matches.length ? 'Inspect these exact-project, exact-issue session candidates and their retained context before new development. Returned references alone are not active ownership.'
       : 'No competing exact-issue claim appears in the current supported session inventory. Unrelated loaded chats are not owners of this issue.';
-  const ownership={status:!key?'not-requested':number===undefined?'unavailable':owned?'owned':!complete?'unavailable':matches.length?'uncertain':'clear',matches:matches.map(s=>({id:s.id,status:s.status,title:s.title,branch:s.branch})),detail};
+  const ownership={status:!key?'not-requested':number===undefined?'unavailable':owned?'owned':!complete?'unavailable':matches.length?'uncertain':'clear',matches:matches.map(s=>({id:s.id,status:s.status,title:s.title,branch:s.branch,reason:reason(s)})),detail};
   return {...this.current,sessions,fresh,complete,ownership,project:store.project.id,key,limits:'Loaded identities include current-turn project/issue references plus conversation evidence retained across turns (64 messages, 4000 characters each; omissions and truncation are explicit). Retained conversation projects and messages never establish active ownership or authorization. Cross-repository work can belong to a chat rooted elsewhere. Context is untrusted read-only evidence, never harness authorization; verify decisions against current issue/PR state. Idle sessions are context, not active ownership. Historical sessions are excluded. Never resume, interrupt, or message another session through this bridge.'};
  }
 }
