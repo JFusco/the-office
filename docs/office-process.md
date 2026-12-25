@@ -330,6 +330,14 @@ there existing-PR discovery, the authorized harness merge on current-head checks
 with native issue linkage, the bot-owned conflict redo below, and the tracking
 issue's verified Done-card closeout deliver the PR.
 
+If Pin Courier overwrote a timed-out tracker edit and moved its head, Office can
+verify the historical edit only while the current head independently links the
+same tracker. Complete GitHub edit and timeline pages must bind the exact original
+description digest, the operator's adjacent edit at dispatch, the bot rewrite
+and the force pushes around the old head. A historical receipt records the past
+edit separately. It cannot establish a native link, justify another write or
+clear a merge hold. Incomplete evidence keeps the original attempt unresolved.
+
 A bot may close its own adopted PR without merging it, for example when another update already
 covered it. PR observation settles its tracker first, before the other retirements
 (`server/delivery/intake/dependency-bots/retire-bot-closed-pr.ts`). All of these must hold:

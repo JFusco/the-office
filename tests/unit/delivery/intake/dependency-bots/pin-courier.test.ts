@@ -1,3 +1,6 @@
+import { relinkPinCourier } from '../../../../../server/delivery/intake/dependency-bots/relink-pin-courier';
+import { dependabotPR } from '../../../../../server/delivery/intake/dependabot/qualify';
+
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, fakeGitHub, BASE, HEAD, REPOSITORY } from '../../support/fake-github';
 import { adoptDependencyBot } from '../../../../../server/delivery/intake/dependency-bots/adopt';
@@ -328,4 +331,58 @@ test('under triage a tracker GitHub moved to In progress gets its link restored 
     expect(queries.some(query => query.includes('pullRequest(number:$number)'))).toBe(true);
     expect(queries.filter(query => query.includes('RelinkedTrackerLane'))).toEqual([]);
     expect(card.status).toBe('progress');
+});
+
+test.each([true, false])('historical reconciliation requires a current native tracker link at read-back (%s)', async retained => {
+    const x = await adoptedRewrite(), record = x.f.store.state.coordination!.adoptions![0], job = x.f.delivery.jobs[0];
+    const last = 'd'.repeat(40), next = 'e'.repeat(40), before = x.pr.body;
+    x.f.state.fail = (_program, args) => args.includes('PATCH') ? 'timeout' : false;
+    await x.adopt();
+    const row = x.f.store.db.prepare("SELECT body FROM effects WHERE id LIKE ?").get(`harness:${record.id}:pr-body:314:${HEAD}:body-%`) as { body: string };
+    const effect = JSON.parse(row.body);
+    expect(effect.status).toBe('uncertain');
+    const at = (seconds: number) => new Date(Date.parse(x.pr.lastEditedAt) + seconds * 1000).toISOString();
+    effect.dispatchedAt = at(1);
+    x.f.store.putEffect(effect);
+    const bot = x.pr.editor, viewer = { __typename: 'User', login: 'JFusco', databaseId: 101 };
+    const page = (nodes: object[]) => ({ totalCount: nodes.length, nodes, pageInfo: { hasNextPage: false } });
+    const edits = page([
+        { id: 'after', diff: 'refreshed', editedAt: at(8), deletedAt: null, editor: bot },
+        { id: 'saved', diff: 'Closes #5\n\n' + before, editedAt: at(2), deletedAt: null, editor: viewer },
+        { id: 'before', diff: before, editedAt: x.pr.lastEditedAt, deletedAt: null, editor: bot },
+    ]);
+    const events = page([
+        { __typename: 'HeadRefForcePushedEvent', id: 'first', createdAt: at(-2), beforeCommit: { oid: last }, afterCommit: { oid: HEAD } },
+        { __typename: 'HeadRefForcePushedEvent', id: 'last', createdAt: at(5), beforeCommit: { oid: HEAD }, afterCommit: { oid: next } },
+    ]);
+    job.head = next; job.branch = x.pr.head.ref;
+    const original = { id: 'original-pr', number: 314, url: x.pr.html_url, state: 'OPEN', headRefOid: next, headRefName: job.branch,
+        baseRefName: 'main', body: 'refreshed', lastEditedAt: at(8), includesCreatedEdit: true, userContentEdits: edits, timelineItems: events };
+    let reads = 0;
+    const execute = async (program: string, args: string[], options?: any) => {
+        if (args[1] !== 'graphql') return x.execute(program, args, options);
+        const links = ++reads < 3 || retained ? [{ number: 5, url: x.f.issueUrl }] : [];
+        return JSON.stringify({ data: { viewer, repository: { nameWithOwner: REPOSITORY, pullRequest: {
+            ...original, closingIssuesReferences: page(links),
+        } } } });
+    };
+    const check = () => relinkPinCourier(x.f.store, execute, record, { ...dependabotPR(x.pr), head: next }, [job], async () => {});
+    const writes = x.f.state.calls.filter(call => call.includes('PATCH')).length;
+    if (!retained) {
+        await expect(check()).rejects.toThrow('remains unverified');
+        expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'uncertain', receipt: null });
+    } else {
+        await check();
+        expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
+        await check();
+        const initial = x.f.store.getEffect(`harness:${record.id}:pr-body:314:${HEAD}`)!;
+        x.f.store.putEffect({ ...initial, status: 'rejected', receipt: null, dispatchedAt: '' });
+        const unlinked = async (program: string, args: string[], options?: any) => {
+            if (args[1] !== 'graphql') return x.execute(program, args, options);
+            return JSON.stringify({ data: { repository: { pullRequest: { ...original, closingIssuesReferences: page([]) } } } });
+        };
+        await expect(relinkPinCourier(x.f.store, unlinked, record, { ...dependabotPR(x.pr), head: next }, [job], async () => {}))
+            .rejects.toThrow('No verified original Office link');
+    }
+    expect(x.f.state.calls.filter(call => call.includes('PATCH'))).toHaveLength(writes);
 });
