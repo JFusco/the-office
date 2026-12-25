@@ -1,7 +1,6 @@
 import type { TicketJob } from '../../../../src/shared';
 import { digest } from '../../../store/readback-evidence';
-import { pendingQuotaWriter } from '../../attempts/quota/pending-writer';
-import { incompleteDeliveryWriters } from '../../harness/delivery-authority';
+import { decisionReasons } from './explain-retirement';
 import type { DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { clearPlanningOwner, protectedPlanning } from '../../pipeline/planning-reroute';
@@ -17,10 +16,7 @@ function confirmable(delivery: GitHubDelivery, key: string, stores: () => Depend
         throw Error('A running GitHub project and exact ticket are required');
     const jobs = delivery.observableJobs().filter(j => j.key === key && ['blocked', 'interrupted'].includes(j.status));
     const job = jobs[0];
-    if (jobs.length !== 1 || !retirable(job) || !['implement', 'review', 'validate'].includes(job.stage) ||
-        job.steps.some(s => s.result.prId) || job.repairCycle || job.implementationContinuation ||
-        job.parked?.metadata || job.parked?.unconfirmed?.length || job.parked?.readBackQueued || job.parked?.continuationQueued ||
-        job.candidateCleanup || pendingQuotaWriter(store, job) || incompleteDeliveryWriters(store, job).length)
+    if (jobs.length !== 1 || !retirable(job) || !decisionReasons(store, job).next().done)
         throw Error('One stopped unpublished delivery with settled work is required');
     const hold = retirementHold(delivery, job, stores, 'retain-checkout');
     if (hold) throw Error(hold);
