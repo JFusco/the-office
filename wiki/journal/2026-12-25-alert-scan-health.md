@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/2326'
+issues: ['https://github.com/jfusco/the-office/issues/2326']
 ---
 # Report Dependabot alert scan health
 
