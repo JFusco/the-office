@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEVELOPER_MODEL } from '../claude';
 import { providerLimit } from '../provider-limit';
 import { terminalRefusal } from '../quota/refusal';
-import { choice } from './review/selection';
+import { choice, type ReviewCheck } from './review/selection';
 import { exercise } from './exercise';
 import { codexResult, inspectCodexThread } from './codex-result';
 import type { Context } from './request';
@@ -13,7 +13,7 @@ type Event = Record<string, any>;
 // Only fixed labels may reach the terminal. Provider errors can contain the
 // entire answer, account or working directory.
 export type Verification = 'client exit' | 'event stream' | 'Claude activity' | 'Claude response' |
-    'Codex events' | 'Codex receipt' | 'Codex request count' | 'exercise answer' | 'review selection' |
+    'Codex events' | 'Codex receipt' | 'Codex request count' | 'exercise answer' | ReviewCheck |
     'executable identity' | 'account confirmation' | 'reservation release';
 
 const overageFlags = ['isUsingOverage', 'is_using_overage', 'overageEnabled', 'overage_enabled'];
@@ -140,10 +140,7 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
     }
     checking(ctx.provider === 'claude' ? 'Claude response' : 'Codex events');
     const result = ctx.provider === 'claude' ? claudeResult(rows) : codexResult(ctx, rows, started, checking);
-    if (ctx.review) {
-        checking('review selection');
-        return choice(ctx.tag, result);
-    }
+    if (ctx.review) return choice(ctx.tag, result, checking);
     checking('exercise answer');
     if (!exercise(ctx.tag).matches(result)) throw Error('Invalid answer');
     return 'completed';

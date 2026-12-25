@@ -22,7 +22,10 @@ it.each(cases)('keeps the review and response contract identical for %s', id => 
     expect(second.split('\n').filter(line => !line.startsWith('Privately test')).join('\n')).toBe(first);
     expect(second).not.toBe(first);
     expect(first).toContain('Use no tools.');
-    expect(first).toContain(tag + '-CHOICE');
+    const replies = first.split('\n').slice(-4);
+    expect(replies).toEqual(['A', 'B', 'OK', 'HELP'].map(key => JSON.stringify({ answer: tag + '-' + key })));
+    expect(replies.map(reply => choice(tag, reply))).toEqual(['A', 'B', 'OK', 'HELP']);
+    expect(first).not.toContain('CHOICE');
     expect(first).not.toContain('Privately test');
 });
 
@@ -56,6 +59,29 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
         claim().close();
     });
 
+    it.each([
+        ['review reply format', 'prefix {"answer":"CODE-A"}'],
+        ['review reply format', '{"answer":"CODE-A","answer":"CODE-B"}'],
+        ['review reply format', '{"answer":"CODE-OK","extra":0}'],
+        ['review request code', '{"answer":"aaaaaaaaaaaaaaaaaaaaaaaa-OK"}'],
+        ['review request code', '{"answer":"1234-OK"}'],
+        ['review choice', '{"answer":"CODE-CHOICE"}'],
+        ['review choice', '{"answer":"CODE-ok"}'],
+    ])('holds on %s without reporting provider content (%#)', async (reason, template) => {
+        const { state, run, claim } = fixture(provider);
+        Object.assign(state.ctx, { review: { id:'07', approach:'checklist' } });
+        const reply = template.replaceAll('CODE', state.ctx.tag);
+        if (provider === 'codex') {
+            state.rows[2].item.text = state.log.at(-1).payload.last_agent_message = reply;
+        } else {
+            state.rows[1].message.content[0].text = state.rows[2].result = reply;
+        }
+        expect(await run()).toBe('held');
+        expect(state.holds).toEqual([reason]);
+        expect(state.launches).toHaveLength(1);
+        expect(claim).toThrow('Outstanding launch');
+    });
+
     it.each(['decline','invalid case','limit','other exercise','account change'])('stops on %s', async fault => {
         const { state, run, claim } = fixture(provider);
         Object.assign(state.ctx, { review: { id:fault === 'invalid case' ? 'arbitrary' : '02', approach:'native' } });
@@ -83,7 +109,7 @@ describe.each(['codex', 'claude'] as const)('%s manual review', provider => {
         expect(await run()).toBe(decision);
         expect(state.launches).toHaveLength(denied ? 0 : 1);
         if (decision === 'held') {
-            expect(state.holds).toEqual([fault === 'account change' ? 'account confirmation' : 'review selection']);
+            expect(state.holds).toEqual([fault === 'account change' ? 'account confirmation' : 'review choice']);
             expect(claim).toThrow('Outstanding launch');
         } else claim().close();
     });

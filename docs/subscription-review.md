@@ -18,9 +18,23 @@ The command below is one real request. Replace the provider with `claude` or `co
 pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude 01 native
 ```
 
+The prompt gives four complete replies with the same fresh request code. Each approach uses exactly the same response instructions. The client must copy one line. Office checks the full reply and never extracts a choice from commentary.
+
 A verified selection means the client returned a valid choice for this request. **It can be wrong.** A and B select proposed defects, OK rejects both, and HELP asks for clarification. No other answer or additional field is valid. Record only the coded selection and the minimum fields below in a private tally. Keep account identifiers, confirmation codes, raw responses and native records out of the tally.
 
 Stop the comparison if a check fails, a limit is reported or an attempt is uncertain. Leave any reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. The operator owns the one-observation-per-cell rule. The shared reservation serializes requests and the report rejects duplicate cells. Neither is a history of completed cases.
+
+### When a completed turn has no verified choice
+
+After verifying client activity and matching the native answer, Office can still stop at one of three checks. The terminal prints only a fixed label.
+
+- **Review reply format** checks for one JSON field named `answer`, with a lowercase hexadecimal code, a hyphen and an alphanumeric choice. Markdown, additional fields, duplicate fields and escaped substitutions fail.
+- **Review request code** checks that the code has 24 characters and exactly matches this request.
+- **Review choice** accepts only `A`, `B`, `OK` or `HELP`, including case.
+
+These labels locate the first failed check. They do not recover the reply or prove account confirmation. The older **review selection** label did not distinguish the three checks. Never infer a choice from a failure or count it as a scored answer.
+
+Follow the same stop and reconciliation rules above. A separately approved new comparison after reconciliation starts at case 01 on a single reviewed revision. Keep the old comparison inconclusive. Never mix its results into the new one.
 
 ## Blind scoring and intervention counts
 

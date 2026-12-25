@@ -66,6 +66,7 @@ export function prompt(id: string, approach: Approach, tag: string) {
         'Review this fixed JavaScript excerpt against its contract. Use no tools.',
         contract, code, 'A. ' + first, 'B. ' + second, ...guidance,
         'Choose A or B if that finding is true, OK if neither is true, or HELP if uncertain.',
-        'Return only {"answer":"' + tag + '-CHOICE"} replacing CHOICE with A, B, OK or HELP. No Markdown.',
+        'Copy exactly one of these four lines as your entire reply. Keep the code unchanged. No Markdown.',
+        ...['A', 'B', 'OK', 'HELP'].map(key => JSON.stringify({ answer: tag + '-' + key })),
     ].join('\n');
 }
