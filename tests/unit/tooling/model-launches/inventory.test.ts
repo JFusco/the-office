@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { expect, it } from 'vitest';
 import { inventory, matches, reconcile, type Entry } from '../../../../scripts/model-launches/inventory.ts';
@@ -35,7 +36,7 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/features/review-run.ts', 'process', '8a2171a2109337fb', 'review', 'review-step', 'python+review_cli', 'external-review'],
     ['server/features/workflow.ts', 'worker', 'developer/selected/selected/45a6cd2fc45ba888/daec9995102da5c5', 'worker', 'feature-plan/ordinary', 'claude', 'reader'],
     ['server/features/workflow.ts', 'worker', 'analyst/selected/selected/19372d4540e9c017/daec9995102da5c5', 'worker', 'feature-discovery/ordinary', 'codex', 'reader'],
-    ['server/github/metered-runner.ts', 'policy', '1106f6b2dabc6cff', 'dispatch', 'metered-runner', 'caller-selected', 'forwarded'],
+    ['server/github/metered-runner.ts', 'policy', '196cb5750950f822', 'dispatch', 'metered-runner', 'caller-selected', 'forwarded'],
     ['server/initiative/schedule.ts', 'worker', 'selected/selected/selected/b2051d0e15ac1223', 'discussion', 'initiative-turn', 'codex|claude', 'reader'],
     ['server/jira-azure/qa/continue-access-only-plan.ts', 'process', 'e7a77e8fe419cb5b', 'batch', 'qa-run-next', 'python3+qa_harness', 'external-qa'],
     ['server/maintenance/maintenance.ts', 'worker', 'selected/selected/selected/2a02edbb33740f4c', 'worker', 'maintenance/ordinary', ...selectedWorker],
@@ -183,8 +184,24 @@ it('reports local operator context and no fallback for manual policy sites', () 
     });
 });
 
+it('checks the GitHub runner source against the reviewed dispatch policy', () => {
+    const file = 'server/github/metered-runner.ts';
+    const source = readFileSync(new URL('../../../../' + file, import.meta.url), 'utf8');
+    const reviewed = entries.filter(row => row.file === file);
+    const current = reconcile(discover(file, source), reviewed);
+    expect(current.ok).toBe(true);
+    expect(current.rows).toContainEqual(expect.objectContaining({
+        kind: 'policy', family: 'dispatch', executable: 'caller-selected', profile: 'forwarded',
+    }));
+
+    const edited = reconcile(discover(file, source + '\n// unreviewed edit'), reviewed);
+    expect(edited.ok).toBe(false);
+    expect(edited.unmapped).toContainEqual(expect.objectContaining({ file, kind: 'policy' }));
+    expect(edited.stale).toContainEqual(expect.objectContaining({ file, kind: 'policy' }));
+});
+
 it.each([
-    ['server/github/metered-runner.ts', 'policy', '1106f6b2dabc6cff'],
+    ['server/github/metered-runner.ts', 'policy', '196cb5750950f822'],
     ['server/workers/process.ts', 'process', '6cb5f56fa832754c'],
     ['server/workers/spawn-command.ts', 'process', 'cfd6ec5ad9239fc1'],
 ])('reports command dispatch metadata for %s', (file, kind, key) => {
