@@ -1469,6 +1469,15 @@ on a new head, independent verification of the pending findings and blocked vali
 of that same candidate. It keeps the repair cycle and published refusal. It never
 schedules another validation. The ordinary local explanation still reports the repair.
 
+For one superseded implementation, set `resolution` to `superseded-writer` on both
+requests. The sole failed writer must have completed execution under its retired claim.
+Its sealed result must match the unlinked superseded step, including the retained branch,
+checkout and candidate commit. The only stopped-card request must still be queued for
+that episode, admitted once, never claimed and never routed or attempted. The merge
+must follow the request. Confirmation records the original request and completes it
+locally as withdrawn in the same transaction as cancellation. It leaves the writer
+failed and the result superseded. No card moves, result replay or cleanup follow.
+
 An explicit resolution requires fresh, complete, clear session ownership on each read.
 The latest closure must follow the stop and identify the exact merged PR into this
 repository's target branch. The preview's evidence binds the closing event, PR and

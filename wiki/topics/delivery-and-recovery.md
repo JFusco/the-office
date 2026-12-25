@@ -285,3 +285,5 @@ A delivery stop can identify a failed GitHub CLI invocation by error identity an
 Alert scan health separates a complete empty scan from a limited poll or a failed read. It preserves the previous completed counts, counts repeated failures and never consumes the interval clock. The deployment health check stays lightweight. [Report Dependabot alert scan health](../journal/2026-12-25-alert-scan-health.md)
 
 Historical validation requires the original refusal, evidence of independent verification and a matching closing merge. Both reads require clear ownership. The confirmation retains the checkout and records the prior job without restarting work. [Retain historical validation repairs on closure](../journal/2026-12-25-historical-validation.md)
+
+The explicit superseded-writer decision preserves the failed worker, retained result and checkout. It withdraws the exact unsent card request only inside the cancellation transaction after a distinct closing merge. [Retain superseded writers on explicit closure](../journal/2026-12-25-superseded-writer.md)
