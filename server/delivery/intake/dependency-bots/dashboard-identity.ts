@@ -6,6 +6,7 @@ export const dashboardBindings = [
     { repository: 'JFusco/brain', repositoryNode: 'R_kgDOVLRqAQ', number: 355, issueNode: 'I_kwDOVLRqAc8AAAABdhQSeA' },
     { repository: 'JFusco/module-catalog', repositoryNode: 'R_kgDOWE9WcA', number: 23, issueNode: 'I_kwDOWE9WcM8AAAABk94vzg' },
     { repository: 'JFusco/ui-design-brain', repositoryNode: 'R_kgDOS4GH5Q', number: 107, issueNode: 'I_kwDOS4GH5c8AAAABdhNStQ' },
+    { repository: 'JFusco/project-memory', repositoryNode: 'R_kgDOWRsS8g', number: 439, issueNode: 'I_kwDOWRsS8s8AAAABsU3bDw' },
 ] as const;
 
 export function boundDashboard(repository: string, key: string) {

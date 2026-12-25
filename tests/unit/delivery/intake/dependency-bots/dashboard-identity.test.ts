@@ -13,6 +13,7 @@ describe('authenticated dashboard classification', () => {
         ['brain', 355, 'R_kgDOVLRqAQ', 'I_kwDOVLRqAc8AAAABdhQSeA'],
         ['module-catalog', 23, 'R_kgDOWE9WcA', 'I_kwDOWE9WcM8AAAABk94vzg'],
         ['ui-design-brain', 107, 'R_kgDOS4GH5Q', 'I_kwDOS4GH5c8AAAABdhNStQ'],
+        ['project-memory', 439, 'R_kgDOWRsS8g', 'I_kwDOWRsS8s8AAAABsU3bDw'],
     ] as const)('recognizes %s after edits and holds identity mismatches', (name, number, repoNode, node_id) => {
         const repo = 'JFusco/' + name;
         const issue = { ...original, number, node_id, body: '', title: 'Renamed',
