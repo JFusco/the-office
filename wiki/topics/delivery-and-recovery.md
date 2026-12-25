@@ -287,3 +287,5 @@ Alert scan health separates a complete empty scan from a limited poll or a faile
 Historical validation requires the original refusal, evidence of independent verification and a matching closing merge. Both reads require clear ownership. The confirmation retains the checkout and records the prior job without restarting work. [Retain historical validation repairs on closure](../journal/2026-12-25-historical-validation.md)
 
 The explicit superseded-writer decision preserves the failed worker, retained result and checkout. It withdraws the exact unsent card request only inside the cancellation transaction after a distinct closing merge. [Retain superseded writers on explicit closure](../journal/2026-12-25-superseded-writer.md)
+
+A separate closing merge can precede the source-closed stop. The operator must confirm a closed, unmerged Office PR and its exact publication alongside the PR that closed the issue. Cancellation keeps both histories and never schedules cleanup. [Account for a closed draft after alternate delivery](../journal/2026-12-25-alternate-publication.md)
