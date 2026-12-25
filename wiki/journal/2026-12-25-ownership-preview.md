@@ -1,5 +1,7 @@
 ---
 topics: [session-evidence]
+issue: 'https://github.com/jfusco/the-office/issues/2308'
+issues: ['https://github.com/jfusco/the-office/issues/2308']
 ---
 # Closed delivery ownership diagnostics
 
