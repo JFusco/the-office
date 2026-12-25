@@ -2,6 +2,8 @@
 date: 2026-12-24
 topics: [delivery-and-recovery]
 plans: [2026-12-24-inventory-model-launches-offline-d71549a4ba.md]
+issue: 'https://github.com/jfusco/the-office/issues/2277'
+issues: ['https://github.com/jfusco/the-office/issues/2277']
 ---
 
 # Map Office launches before changing dispatch
