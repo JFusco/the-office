@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/2344'
+issues: ['https://github.com/jfusco/the-office/issues/2344']
 ---
 # Retain historical validation repairs on closure
 
