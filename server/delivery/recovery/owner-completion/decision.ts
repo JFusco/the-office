@@ -1,3 +1,4 @@
+import { supersededWriter } from './superseded-writer';
 import { historicalValidation } from './historical-validation';
 import { closingMerge } from './closing-merge';
 import type { TicketJob } from '../../../../src/shared';
@@ -7,7 +8,7 @@ import type { DependencyStores } from '../../pipeline/dependencies';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import { clearPlanningOwner, protectedPlanning } from '../../pipeline/planning-reroute';
 import { retirable } from './observe';
-import { retirementHold, retirementRecords } from './retirement-hold';
+import { retirementHold, retirementReasons, retirementRecords } from './retirement-hold';
 
 type Decision = 'inspect-closed-job' | 'retire-closed-job';
 
@@ -18,19 +19,19 @@ function confirmable(delivery: GitHubDelivery, key: string, stores: () => Depend
         throw Error('A running GitHub project and exact ticket are required');
     const jobs = delivery.observableJobs().filter(j => j.key === key && ['blocked', 'interrupted'].includes(j.status));
     const job = jobs[0];
-    if (resolution !== undefined && (resolution !== 'historical-validation' || jobs.length !== 1 || !historicalValidation(job)))
+    const writer = resolution === 'superseded-writer' && jobs.length === 1 ? supersededWriter(store, job) : undefined;
+    if (!writer && resolution !== undefined && (resolution !== 'historical-validation' || jobs.length !== 1 || !historicalValidation(job)))
         throw Error('Expected a parked historical validation repair');
-    if (jobs.length !== 1 || !retirable(job) || [...decisionReasons(store, job)].some(reason =>
-        !(resolution === 'historical-validation' && reason === 'repair-cycle')))
+    const waived = writer ? 'incomplete-writer' : resolution === 'historical-validation' ? 'repair-cycle' : undefined;
+    if (jobs.length !== 1 || !retirable(job) || [...decisionReasons(store, job)].some(reason => reason !== waived))
         throw Error('One stopped unpublished delivery with settled work is required');
-    const hold = retirementHold(delivery, job, stores, 'retain-checkout');
+    // Only the exact unclaimed request checked above can remain queued until the atomic decision.
+    const hold = writer ? [...retirementReasons(delivery, job, stores, 'retain-checkout')]
+        .find(r => r.code !== 'stopped-card-request')?.message : retirementHold(delivery, job, stores, 'retain-checkout');
     if (hold) throw Error(hold);
-    return job;
-}
-
-function snapshot(delivery: GitHubDelivery, job: TicketJob) {
-    const { store } = delivery;
-    return digest([store.project.id, store.project.repository, job, retirementRecords(store, job)]);
+    // retirementRecords always verifies that every relevant write settled.
+    const subject = digest([store.project.id, store.project.repository, job, retirementRecords(store, job), ...(writer ? [writer.proof] : [])]);
+    return { job, subject, writer };
 }
 
 // Preview and confirm each make their own canonical read. The confirmation
@@ -39,8 +40,7 @@ function snapshot(delivery: GitHubDelivery, job: TicketJob) {
 export async function decideClosedJob(delivery: GitHubDelivery, key: string, action: Decision, confirmation: unknown,
     stores: () => DependencyStores, fenced: () => boolean, resolution?: unknown) {
     const { store, sessionBridge } = delivery;
-    const job = confirmable(delivery, key, stores, fenced, resolution);
-    const subject = snapshot(delivery, job);
+    const { job, subject, writer } = confirmable(delivery, key, stores, fenced, resolution);
     const planning = protectedPlanning(job), requireClear = planning || resolution !== undefined;
     const clear = () => clearPlanningOwner(sessionBridge?.forProject(store, key), store.project.id, key);
     if (requireClear) {
@@ -56,11 +56,13 @@ export async function decideClosedJob(delivery: GitHubDelivery, key: string, act
         throw Error('Expected the exact closed issue and its closure reason');
     const closure = { issue: url, node: issue.node_id, closedAt: issue.closed_at, reason: issue.state_reason };
     const evidence = resolution === undefined ? undefined :
-        { resolution, closing: await closingMerge(delivery, number, closure, job.parked!.at, job) };
+        { resolution, ...(writer ? { writer: writer.proof } : {}), closing: await closingMerge(delivery, number, closure,
+            writer ? writer.request.requestedAt : job.parked!.at, writer ? { branch: job.branch, head: writer.proof.candidate } : job) };
     const proof = digest(evidence ? [subject, closure, evidence] : [subject, closure]);
     if (requireClear) await sessionBridge?.refresh();
     const unchanged = () => {
-        if (confirmable(delivery, key, stores, fenced, resolution) !== job || snapshot(delivery, job) !== subject || (requireClear && !clear()))
+        const current = confirmable(delivery, key, stores, fenced, resolution);
+        if (current.job !== job || current.writer?.request !== writer?.request || current.subject !== subject || (requireClear && !clear()))
             throw Error('Work or ownership changed during inspection');
     };
     unchanged();
@@ -73,6 +75,11 @@ export async function decideClosedJob(delivery: GitHubDelivery, key: string, act
         unchanged();
         const prior = structuredClone(job);
         const observedAt = store.clock.now().toISOString();
+        const withdrawn = writer && structuredClone(writer.request);
+        if (writer) {
+            writer.request.status = 'completed';
+            writer.request.detail = 'Withdrawn on confirmed external closure. No card write was sent.';
+        }
         job.status = 'cancelled';
         if (planning && job.stop) job.stop = { ...job.stop, planningHold: true };
         job.updatedAt = observedAt;
@@ -81,7 +88,7 @@ export async function decideClosedJob(delivery: GitHubDelivery, key: string, act
         job.steps.push({ stage: 'external-delivery-readback', result: {
             outcome: 'passed', summary: job.detail, commit: job.head || '', evidence: [], findings: [],
             receipts: [{ id: 'external-delivery:' + job.id, action: 'external-delivery-readback', target: url,
-                verified: true, uncertain: false, detail: JSON.stringify({ prior, closure, confirmation, observedAt, evidence }) }],
+                verified: true, uncertain: false, detail: JSON.stringify({ prior, closure, confirmation, observedAt, evidence, withdrawn }) }],
             previewUrl: '', worktree: job.worktree, branch: job.branch, prId: 0, qaRunDir: '', paidRuns: 0, blocker: '',
         } });
         store.emit('github-delivery-retired', job.detail, 'pm', key);
