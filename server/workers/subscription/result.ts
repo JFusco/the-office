@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEVELOPER_MODEL } from '../claude';
 import { providerLimit } from '../provider-limit';
 import { terminalRefusal } from '../quota/refusal';
+import { exercise } from './exercise';
 import { codexResult, inspectCodexThread } from './codex-result';
 import type { Context } from './request';
 
@@ -81,6 +82,6 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
     } else if (codexRefusal(ctx, rows, started)) return 'limit';
     if (failed) throw Error('Uncertain failure');
     const result = ctx.provider === 'claude' ? claudeResult(rows) : codexResult(ctx, rows, started);
-    if (typeof result !== 'string' || !isDeepStrictEqual(JSON.parse(result), {answer: 42})) throw Error('Invalid answer');
+    if (!exercise(ctx.tag).matches(result)) throw Error('Invalid answer');
     return 'completed';
 }
