@@ -89,7 +89,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                         () => coordinator.dependencyStores(), offices.fenced()));
                 }
                 return json(await decideClosedJob(new GitHubDelivery(store, engine, coordinator.execute, coordinator.sessionBridge),
-                    key, action, parsed.confirmation, () => coordinator.dependencyStores(), () => offices.fenced()));
+                    key, action, parsed.confirmation, () => coordinator.dependencyStores(), () => offices.fenced(), parsed.resolution));
             case 'close-office-improvement':
                 if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
                 return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
