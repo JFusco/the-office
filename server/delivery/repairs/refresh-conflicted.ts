@@ -1,3 +1,5 @@
+import { TEST_MERGE_MISMATCH } from '../readiness/publisher-target';
+import { projectPolicy } from '../../office/project-policy';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { conflictRefreshesUsed } from './conflict-refresh-budget';
 import { holdReason } from '../../office/project-holds';
@@ -36,13 +38,25 @@ export function refreshSettled(store: Store, job: TicketJob, ownClaimId?: string
         && !(intent && (intent.dispatchedAt || !['prepared', 'rejected'].includes(intent.status)));
 }
 
+export function stoppedPublisher(store: Store, job: TicketJob) {
+    const mismatch = 'Error: ' + TEST_MERGE_MISMATCH;
+    const stageStop = job.stop?.kind === 'unclassified' && job.detail === mismatch;
+    const observationStop = job.stage === 'merge' && (!job.stop || job.stop.kind === 'unclassified') &&
+        job.detail === 'PR observation unavailable: ' + mismatch;
+    return job.existingPR === false && (job.stage === 'lead-pr' || job.stage === 'merge') && job.status === 'blocked' &&
+        (stageStop || observationStop) &&
+        !job.mergeCommit && !job.baseRefreshResume && !job.baseBoardPreflight && !job.mergeAuthorization &&
+        !holdReason(store.project, `GH-${job.pr}`) && !!projectPolicy(store.project).npmPublisher;
+}
+
 /**
  * Whether a refresh may replace conflict repair for this job, apart from in-flight work settling.
  * At merge the head was reviewed. At Sam's readiness review the head must be team-reviewed or an
  * accepted refresh head; `claimed` also admits the job while its own review step holds the claim, and
- * `stopped` a readiness review that stopped (`refresh-stopped-conflicts.ts`).
+ * `stopped` a stopped review or stale publisher merge (`refresh-stopped-conflicts.ts`).
  */
-export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = false, stopped = false): boolean {
+export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = false, stopped = false, stale = false): boolean {
+    if (stale && (!stopped || !stoppedPublisher(store, job))) return false;
     if (currentAttestedRecheck(job) || !harnessDelivers(store, job) || !(job.stage === 'merge' ? ['blocked', 'interrupted', 'watching'].includes(job.status)
         : job.stage === 'lead-pr' && (job.status === 'watching' || claimed && job.status === 'working' || stopped && ['blocked', 'interrupted'].includes(job.status))))
         return false;
@@ -52,7 +66,7 @@ export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = 
         return false;
     if (!store.state.coordination?.merges?.enabled && job.mergeAuthorization?.head !== job.head)
         return false;
-    if (p.state !== 'open' || p.draft || p.merged_at || p.mergeable !== false || p.head?.sha !== job.head || p.head?.ref !== job.branch || p.base?.ref !== store.project.target)
+    if (p.state !== 'open' || p.draft || p.merged_at || p.mergeable !== stale || p.head?.sha !== job.head || p.head?.ref !== job.branch || p.base?.ref !== store.project.target)
         return false;
     if (conflictRefreshesUsed(job) >= MAX_BASE_UPDATES)
         return false;
@@ -68,11 +82,13 @@ export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = 
  * forward-merges current main and runs required checks, the harness updates the same PR, and Sam
  * reviews the merged head before the guarded merge. Returns true when the job was requeued.
  */
-export function refreshConflicted(store: Store, job: TicketJob, p: any, stopped = false): boolean {
-    if (!refreshEligible(store, job, p, false, stopped) || !refreshSettled(store, job))
+export function refreshConflicted(store: Store, job: TicketJob, p: any, stopped = false, stale = false): boolean {
+    if (!refreshEligible(store, job, p, false, stopped, stale) || !refreshSettled(store, job))
         return false;
     const target = store.project.target, supersedes = stopped && job.stage === 'lead-pr';
-    const detail = supersedes
+    const detail = stale
+        ? `PR #${job.pr} has a stale GitHub test merge. Alex merges current ${target} into the same branch and runs required checks. Sam reviews the refreshed head before any merge.`
+        : supersedes
         ? `PR #${job.pr} conflicts with ${target} after its readiness review stopped. This refresh supersedes the stopped review, whose verdict stays in the saved steps. Alex merges current ${target} into the same branch and runs required checks; the harness updates the same PR and Sam reviews the merged head.`
         : `PR #${job.pr} conflicts with ${target} after another merge. Alex merges current ${target} into the same branch and runs required checks; the harness updates the same PR and Sam reviews the merged head before the guarded merge.`;
     store.transition('pr-conflict-refresh-queued', `${job.key}: ${detail}`, () => {
@@ -80,7 +96,8 @@ export function refreshConflicted(store: Store, job: TicketJob, p: any, stopped 
         job.stage = 'update-base';
         job.status = 'queued';
         job.detail = detail;
-        if (supersedes) delete job.stop;
+        if (supersedes || stale) delete job.stop;
+        if (stale) { delete job.reviewContext; delete job.reviewInputSha256; }
     }, 'developer', job.key);
     return true;
 }

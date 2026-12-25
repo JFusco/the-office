@@ -18,8 +18,30 @@ function requireClean(pr: any) {
     throw Error(reason);
 }
 
-/** The PR's recorded base can lag its test merge. Leave the historical base intact for diffs. */
+export const TEST_MERGE_MISMATCH = 'GitHub test merge does not bind the live target and candidate';
+
+async function proveAdvance(delivery: GitHubDelivery, base: string, tip: string) {
+    const ancestry = await delivery.api('compare/' + base + '...' + tip);
+    if (ancestry.status !== 'ahead' || ancestry.base_commit?.sha !== base || ancestry.merge_base_commit?.sha !== base ||
+        !Number.isSafeInteger(ancestry.ahead_by) || ancestry.ahead_by < 1 || ancestry.behind_by !== 0)
+        throw Error('Publisher target is not a proven advance from the PR base');
+}
+
+/** A stale parent may request a refresh only. It is never a publisher target. */
+export async function stalePublisher(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+    if (pr.merged_at !== null || !pr.updated_at || !job.branch || job.branch === delivery.store.project.target) return;
+    const result = await inspectTarget(delivery, job, pr, true);
+    return result?.stale ? result : undefined;
+}
+
 export async function publisherTarget(delivery: GitHubDelivery, job: TicketJob, pr: any): Promise<Target> {
+    const result = await inspectTarget(delivery, job, pr, false);
+    if (result?.stale) throw Error(TEST_MERGE_MISMATCH);
+    if (result) return { tip: result.tip, merge: result.merge };
+}
+
+/** The PR's recorded base can lag its test merge. Leave the historical base intact for diffs. */
+async function inspectTarget(delivery: GitHubDelivery, job: TicketJob, pr: any, recovery: boolean) {
     const project = delivery.store.project;
     if (!projectPolicy(project).npmPublisher || job.mergeAttempt || job.mergeCommit ||
         pr.state !== 'open' || pr.draft !== false || pr.mergeable !== true || pr.base?.ref !== project.target ||
@@ -39,21 +61,26 @@ export async function publisherTarget(delivery: GitHubDelivery, job: TicketJob, 
     if (!oid(tip) || !Number.isSafeInteger(number) || number < 1 || !valid(pr))
         throw Error('Advanced publisher target lacks a clean same-repository pull request');
     requireClean(pr);
-    const ancestry = await delivery.api('compare/' + base + '...' + tip);
-    if (ancestry.status !== 'ahead' || ancestry.base_commit?.sha !== base || ancestry.merge_base_commit?.sha !== base ||
-        !Number.isSafeInteger(ancestry.ahead_by) || ancestry.ahead_by < 1 || ancestry.behind_by !== 0)
-        throw Error('Publisher target is not a proven advance from the PR base');
+    await proveAdvance(delivery, base, tip);
     const test = await delivery.api('git/commits/' + merge);
     const ref = await delivery.api('git/ref/pull/' + number + '/merge');
     if (test.sha !== merge || !Array.isArray(test.parents) || test.parents.length !== 2 ||
-        test.parents[0]?.sha !== tip || test.parents[1]?.sha !== head || ref.ref !== 'refs/pull/' + number + '/merge' ||
+        test.parents[1]?.sha !== head || ref.ref !== 'refs/pull/' + number + '/merge' ||
         ref.object?.type !== 'commit' || ref.object.sha !== merge)
-        throw Error('GitHub test merge does not bind the live target and candidate');
+        throw Error(TEST_MERGE_MISMATCH);
+    const previous = test.parents[0]?.sha, stale = previous !== tip;
+    if (stale) {
+        if (!recovery || !oid(previous) || previous === head || tip === head) throw Error(TEST_MERGE_MISMATCH);
+        if (previous !== base) {
+            await proveAdvance(delivery, base, previous);
+            await proveAdvance(delivery, previous, tip);
+        }
+    }
     const fresh = await delivery.api('pulls/' + number);
-    if (!valid(fresh) || (await delivery.api(branch)).sha !== tip || job.head !== head)
+    if (!valid(fresh) || stale && (fresh.merged_at !== null || fresh.body !== pr.body || fresh.user?.id !== pr.user?.id) || (await delivery.api(branch)).sha !== tip || job.head !== head)
         throw Error('Publisher target changed during verification');
     requireClean(fresh);
-    return { tip, merge };
+    return { tip, merge, stale, previous };
 }
 
 export async function publisherReviewStart(delivery: GitHubDelivery, job: TicketJob) {

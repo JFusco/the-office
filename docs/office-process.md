@@ -81,8 +81,8 @@ background authority is activated:
   settled, and its tracker issue is not closed;
 - `resumeProviderReviews`: an old provider wait is not returned to review;
 - `observeMetadataParks`: the writes of an unfinished metadata park are not read back;
-- `refreshStoppedConflicts`: a conflict that develops after the readiness review stopped starts no
-  base update.
+- `refreshStoppedConflicts`: a later conflict on a stopped readiness review or a stale publisher
+  test merge on an eligible stopped job starts no base update.
 
 ## Whole Office
 
@@ -1064,13 +1064,15 @@ A conflict that develops after the readiness review stopped (`blocked` or `inter
 `lead-pr`, for a reason other than the conflict) is refreshed the same way
 (`server/delivery/repairs/refresh-stopped-conflicts.ts`).
 
-- **Trigger.** Only a cached project row for the job's exact head and the target that reports
-  `mergeable: false` costs a provider read, and only when the existing refresh rules could admit
-  the job on that cached conflict. A job they refuse on local state alone (its budget, head proof,
-  merge authority or saved worktree) is never read. A live strict read must then confirm an open,
-  unmerged, non-draft PR that still conflicts on the same SHA and branch, with its native issue
-  link, and queuing still runs every check after that read.
-- **Eligible head.** The head must be one the team reviewed, or an accepted refresh head.
+- **Trigger.** The sweep reads GitHub when a cached open, non-draft PR row matches the job's exact
+  head and target, the local refresh rules admit it, and the row reports `mergeable: false` for
+  a stopped readiness review or `mergeable: true` for an Office-created npm publisher blocked at
+  readiness or merge on the [test-merge mismatch](#publisher-readiness-after-the-target-advances).
+  The live PR must still be open, unmerged and non-draft on the same SHA and branch, with its native
+  issue link. The sweep confirms the conflict or proves the stale test merge and rechecks eligibility
+  before queueing.
+- **Eligible head.** At readiness, the head must be one the team reviewed or an accepted refresh head.
+  At merge, a stale publisher head needs a passing team or readiness review for that head.
 - **Budget.** The reviewed PR can refresh up to three times. An unpublished source repair costs no refresh
   when its typed request, writer result and next review agree on the candidate and named findings,
   and the first publication has a verified harness receipt for this PR. All other saved base updates
@@ -1112,6 +1114,23 @@ Before an Office merge and during final preflight, the harness checks the curren
 ### Publisher readiness after the target advances
 
 GitHub sometimes records an older base on an open PR while its clean test merge already uses a newer branch tip. For npm publishers the Office keeps the recorded base and independently proves the current target for Lead review. It checks the exact same-repository PR, branch and candidate, a strict advance from the recorded base, the live test merge ref and its two ordered parents, then reads the PR and target again. A different target or test merge invalidates the saved review. The next Lead sees both commits, the candidate and a fresh read-only result from the publisher coverage check. A wait or incomplete read keeps coverage unresolved for the review. Release coverage must pass for that verified tip. The merge preflight repeats the proof before dispatch. Conflicts, unpublished drafts, changed ownership, attempted writes and unresolved evidence keep their existing safeguards.
+
+A clean test merge can itself be old. For an npm publisher, Office may request
+a refresh only if its live merge ref still points to a two-parent commit with
+the exact candidate second and a proven ancestor of the target first. That
+ancestor must equal or descend from the recorded base. Office rechecks the
+same PR and target. This evidence cannot satisfy release or merge checks.
+
+- An Office-created PR blocked at readiness or merge for this mismatch may spend one
+  of the existing base updates on its reviewed branch. The original verdict
+  stays in the steps. Alex updates and tests the branch and Sam reviews again.
+- An adopted Pin Courier PR with settled tracker edits and passing head checks
+  uses the same bot-owned rebase control and per-head allowance as a conflict.
+  The merge claim checks the stale evidence again before dispatch. Office never
+  pushes to that branch. The replacement must qualify and pass ordinary checks.
+- Ambiguous history, changed identities, holds and unresolved writes remain
+  blockers. No new automatic retry or merge permission is granted.
+
 
 ### Release-marker check
 

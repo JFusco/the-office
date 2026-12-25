@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { stalePinCourier, assertRefreshOwner } from './stale-publisher';
 import { executeGitHubWrite } from '../../../github/identity/write-boundary';
 import { savedAuthor } from '../../../github/identity/office-authors';
 import { requireDeliveryAuthority } from '../../harness/delivery-authority';
@@ -29,8 +31,8 @@ function selectRoute(repository: string, pr: any, bot: string): Route {
     return control.route === 'renovate-checkbox' ? { route: control.route, args: checkboxArgs(repository, pr.number, control.body) } : control;
 }
 
-const stillConflicted = (pr: any, sent: RedoPayload) => pr.number === sent.pr && pr.state === 'open' && !pr.draft &&
-    !pr.merged_at && !pr.merged && pr.head?.sha === sent.sha && pr.head.ref === sent.branch && pr.mergeable === false &&
+const stillBound = (pr: any, sent: RedoPayload, stale: boolean) => pr.number === sent.pr && pr.state === 'open' && !pr.draft &&
+    !pr.merged_at && !pr.merged && pr.head?.sha === sent.sha && pr.head.ref === sent.branch && pr.mergeable === stale &&
     pr.head.repo?.full_name === sent.repository && pr.base?.ref === sent.target && pr.base.repo?.full_name === sent.repository;
 
 function assertRedoRoute(pr: any, sent: RedoPayload): void {
@@ -71,7 +73,8 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
         }
         assertAutomationEffects(store, job); waitOnBot(job, waitingDetail(job, redo)); return true;
     }
-    if (pr.mergeable !== false) return false;
+    const proof = pr.mergeable === false ? undefined : await stalePinCourier(delivery, job, pr, record);
+    if (pr.mergeable !== false && !proof) return false;
     if (store.state.draining) { waitOnBot(job, `Office is draining; the ${bot} redo for PR #${job.pr} is requested on a later claim.`); return true; }
     requireDeliveryAuthority(store, job);
     if (pr.head.ref !== job.branch || pr.head.ref !== redo.branch || redo.issue !== record.issue || redo.issueUrl !== `https://github.com/${store.project.repository}/issues/${record.issue}`)
@@ -111,15 +114,28 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
             payload: sent, expectedState: intent?.expectedState ?? { head: sent.sha, base: sent.target, branch: sent.branch },
             preflight: async () => {
                 const live = await delivery.verifyPR(job, true);
-                if (!stillConflicted(live, sent))
+                if (!stillBound(live, sent, !!proof))
                     throw new Error('The conflicted bot PR changed before its redo request');
                 if (await automationMergePolicy(delivery, job, live) !== sent.bot) throw new Error('Bot qualification changed before its redo request');
                 assertRedoRoute(live, sent);
                 if ((await findTrackingIssue(store, execute, sent.pr, sent.issue, sent.bot))?.number !== sent.issue) throw new Error('The bot PR’s own tracking issue no longer matches');
                 const last = await delivery.api(`pulls/${sent.pr}`);
-                if (!stillConflicted(last, sent) || last.user?.login !== live.user?.login || last.user?.id !== live.user?.id)
+                if (!stillBound(last, sent, !!proof) || last.user?.login !== live.user?.login || last.user?.id !== live.user?.id)
                     throw new Error('The conflicted bot PR changed before its redo request');
                 assertRedoRoute(last, sent);
+                if (proof) {
+                    if (!isDeepStrictEqual(proof, await stalePinCourier(delivery, job, last, record)))
+                        throw Error('Publisher test merge changed before the rebase request');
+                    const final = await delivery.verifyPR(job, true);
+                    if (!stillBound(final, sent, true) || final.html_url !== last.html_url ||
+                        final.draft !== false || final.merged !== false || final.merged_at !== null ||
+                        final.mergeable_state !== 'clean' || final.base.sha !== last.base.sha ||
+                        final.updated_at !== last.updated_at || final.merge_commit_sha !== proof.merge ||
+                        final.user?.id !== live.user?.id || final.user?.login !== live.user?.login)
+                        throw Error('Publisher PR changed before the rebase request');
+                    assertRedoRoute(final, sent);
+                    assertRefreshOwner(delivery, job, record);
+                }
                 assertAutomationAuthority(store, delivery.jobs, job, sent.sha, sent);
                 assertAutomationEffects(store, job, false, attempt.id);
             },
