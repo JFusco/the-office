@@ -1,13 +1,16 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { laggingMerge } from '../support/stale-publisher';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { markAwaitingRepair } from '../../incidents/repair/mark-fixture';
 import { cleanupFakes, fakeGitHub, BASE, HEAD } from '../support/fake-github';
 import { refreshStoppedConflicts } from '../../../../server/delivery/repairs/refresh-stopped-conflicts';
 import { refreshConflicted } from '../../../../server/delivery/repairs/refresh-conflicted';
+import { conflictRefreshesUsed } from '../../../../server/delivery/repairs/conflict-refresh-budget';
+import { TEST_MERGE_MISMATCH } from '../../../../server/delivery/readiness/publisher-target';
 import { HOLDS } from '../../../../server/office/config';
 import type { StageResult, TicketJob } from '../../../../src/shared';
 
-afterEach(() => { delete HOLDS['GH-5']; delete HOLDS['GH-200']; cleanupFakes(); });
+afterEach(() => { vi.restoreAllMocks(); delete HOLDS['GH-5']; delete HOLDS['GH-200']; cleanupFakes(); });
 
 const OLD = 'c'.repeat(40), MOVED = 'e'.repeat(40), URL = 'https://github.com/JFusco/cms-field-vocabulary/pull/200';
 const result = (job: TicketJob, commit: string, extra: Partial<StageResult> = {}): StageResult => ({ outcome: 'passed', summary: 'ok', commit, blocker: '', evidence: [], findings: [], receipts: [], previewUrl: '', worktree: job.worktree, branch: job.branch, prId: 200, qaRunDir: '', paidRuns: 0, ...extra } as StageResult);
@@ -306,4 +309,110 @@ test('disabled merges with an authorization for exactly the job head still verif
     await f.sweep();
     expect(f.reads()).toBe(calls + 2);
     expect(f.job).toMatchObject({ stage: 'update-base', status: 'queued' });
+});
+
+function stoppedPublisherFixture(proof?: Parameters<typeof stopped>[0]) {
+    const f = stopped(proof);
+    f.row.mergeable = true;
+    f.job.detail = 'Error: ' + TEST_MERGE_MISMATCH;
+    f.job.existingPR = false;
+    f.pr.user = { id: 42, login: 'JFusco' };
+    return { ...f, ...laggingMerge(f.delivery, f.pr, OLD) };
+}
+
+test.each(['older', 'diverged', 'base-to-parent', 'parent-to-tip', 'unrelated', 'bad-ref', 'wrong-parent', 'current', 'held', 'exhausted', 'bot'] as const)(
+    'publisher refresh for %s test merge keeps the original verdict and requires a reviewed head', async scenario => {
+        const f = stoppedPublisherFixture(), { job, testMerge, comparisons, ref, branch, api } = f;
+        const baseToTip = `compare/${BASE}...${branch.sha}`;
+        const baseToParent = `compare/${BASE}...${OLD}`, parentToTip = `compare/${OLD}...${branch.sha}`;
+        if (scenario === 'diverged') comparisons.set(baseToTip, { behind_by: 1 });
+        if (scenario === 'base-to-parent') comparisons.set(baseToParent, { behind_by: 1 });
+        if (scenario === 'parent-to-tip') comparisons.set(parentToTip, { behind_by: 1 });
+        if (scenario === 'unrelated') job.detail = 'Error: worker unavailable';
+        if (scenario === 'bad-ref') ref.object.sha = MOVED;
+        if (scenario === 'wrong-parent') testMerge.parents.reverse();
+        if (scenario === 'current') testMerge.parents[0].sha = branch.sha;
+        if (scenario === 'held') markRepairWait(f);
+        if (scenario === 'exhausted') job.steps.push(job.steps[1], job.steps[1]);
+        if (scenario === 'bot') job.existingPR = true;
+        const before = structuredClone(job);
+        await f.sweep();
+        const compared = api.mock.calls.map(([path]) => path).filter(path => path.startsWith('compare/'));
+        if (scenario === 'older') {
+            expect(job).toMatchObject({ stage: 'update-base', status: 'queued', head: HEAD, steps: before.steps });
+            expect(job.detail).toContain('stale GitHub test merge');
+            expect(compared).toEqual([baseToTip, baseToParent, parentToTip]);
+            expect(f.events()).toBe(1);
+        } else {
+            expectUntouched(f, before);
+            if (scenario === 'base-to-parent') expect(compared).toEqual([baseToTip, baseToParent]);
+            if (scenario === 'parent-to-tip') expect(compared).toEqual([baseToTip, baseToParent, parentToTip]);
+        }
+        expect(f.state.mutations).toHaveLength(0);
+    });
+
+function stoppedMergePublisher() {
+    const f = stoppedPublisherFixture('team');
+    f.job.stage = 'merge';
+    f.job.steps.pop(); // A team-reviewed head went straight to merge.
+    f.job.steps.unshift({ stage: 'update-base', result: result(f.job, OLD) });
+    return f;
+}
+
+test.each(['merge stage', 'PR observation'])('a reviewed publisher stopped by %s queues one base update', async source => {
+    const f = stoppedMergePublisher(), { job } = f;
+    if (source === 'PR observation') {
+        job.status = 'watching';
+        delete job.stop;
+        await f.delivery.observe();
+        expect(job).toMatchObject({ stage: 'merge', status: 'blocked', detail: 'PR observation unavailable: Error: ' + TEST_MERGE_MISMATCH });
+        expect(f.events()).toBe(0);
+    }
+    const steps = structuredClone(job.steps), budgetUsed = conflictRefreshesUsed(job);
+    await f.sweep();
+    expect(job).toMatchObject({ stage: 'update-base', status: 'queued', repairReason: 'conflicts', head: HEAD, steps });
+    expect(job.stop).toBeUndefined();
+    expect(conflictRefreshesUsed(job)).toBe(budgetUsed);
+    await f.sweep();
+    expect(f.events()).toBe(1);
+    expect(f.state.mutations).toHaveLength(0);
+});
+
+test.each(['unrelated stop', 'bad merge ref', 'pending approval', 'outstanding merge write', 'spent budget', 'unreviewed head', 'cached conflict'])(
+    'a stopped merge publisher with %s stays stopped', async scenario => {
+        const f = stoppedMergePublisher(), { job } = f;
+        if (scenario === 'unrelated stop') job.detail = 'PR observation unavailable: Error: worker unavailable';
+        if (scenario === 'bad merge ref') f.ref.object.sha = MOVED;
+        if (scenario === 'pending approval') job.mergeApprovalRequired = true;
+        if (scenario === 'outstanding merge write') f.store.putEffect({
+            id: `merge:${job.id}:${job.head}`, work: { projectId: f.store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
+            operation: 'github-merge', target: URL, authorization: 'office-harness', payload: {}, expectedState: {}, status: 'uncertain',
+            createdAt: '', dispatchedAt: '2026-11-25T00:00:00Z', verifiedAt: '', receipt: null, error: 'lost response', elapsedMs: null,
+        });
+        if (scenario === 'spent budget') job.steps.unshift(job.steps[0], job.steps[0]);
+        if (scenario === 'unreviewed head') job.steps.pop();
+        if (scenario === 'cached conflict') f.row.mergeable = false;
+        const before = structuredClone(job), calls = f.reads();
+        await f.sweep();
+        expectUntouched(f, before);
+        if (scenario !== 'bad merge ref') expect(f.reads()).toBe(calls);
+        expect(f.state.mutations).toHaveLength(0);
+    });
+
+test.each([
+    ['draft state missing', { draft: undefined }],
+    ['merged state missing', { merged: undefined }],
+    ['merge timestamp missing', { merged_at: undefined }],
+    ['body changed', { body: 'Updated description. Closes #5' }],
+    ['author changed', { user: { id: 43, login: 'JFusco' } }],
+] as const)('stale publisher refresh is refused when the final PR read has %s', async (_case, drift) => {
+    const f = stoppedPublisherFixture(), before = structuredClone(f.job);
+    const verify = f.delivery.verifyPR.bind(f.delivery);
+    const reads = vi.spyOn(f.delivery, 'verifyPR')
+        .mockImplementationOnce(verify)
+        .mockImplementationOnce(async (...args) => ({ ...await verify(...args), ...drift }));
+    await f.sweep();
+    expect(reads).toHaveBeenCalledTimes(2);
+    expectUntouched(f, before);
+    expect(f.state.mutations).toHaveLength(0);
 });
