@@ -10,7 +10,7 @@ function fingerprint(expression: string) {
 }
 
 // Include decisions made before a call (even when the forwarding expression stays unchanged).
-const policy = /^server\/(?:workers\/(?:worker-runtime|worker-profiles|process|launch-policy|bound-writer|codex|claude|slack-desktop-tools|spawn-command|quota\/[^/]+)|telemetry\/model-routes|office\/service-health|scheduling\/scheduled-work|features\/review-(?:evidence|run))\.ts$/;
+const policy = /^server\/(?:workers\/(?:worker-runtime|worker-profiles|process|launch-policy|bound-writer|codex|claude|slack-desktop-tools|spawn-command|quota\/[^/]+)|telemetry\/model-routes|office\/service-health|scheduling\/scheduled-work|features\/review-(?:evidence|run)|github\/metered-runner)\.ts$/;
 const sdk = /^(?:@openai\/|openai$|@anthropic-ai\/|@xai-org\/|@ai-sdk\/|ai$|@google\/genai|@deepseek-ai\/|ollama$)/;
 const endpoint = /(?:api\.(?:openai|anthropic|deepseek|x\.ai)\b|\/(?:v1|v1beta)\/(?:chat\/completions|responses|messages|models\/[^/]+:generateContent)\b)/i;
 const cli = /(?:^|[\\/])(?:codex|claude|grok|dsh|ollama)(?:\.exe)?$/i;

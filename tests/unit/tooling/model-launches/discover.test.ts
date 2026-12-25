@@ -81,6 +81,9 @@ describe('unregistered model launches', () => {
         ['server/features/review-run.ts', 'policy',
             'const install = helperInstallation();\nexecute(install.python, [install.helper])',
             'helperInstallation()', 'alternateInstallation()'],
+        ['server/github/metered-runner.ts', 'policy',
+            'const runner = (raw: Runner) => (program, args, options) => raw(program, args, options);',
+            'raw(program, args, options)', 'raw(program, args, replacement)'],
     ])('reports revision drift in %s', (file, kind, source, oldValue, newValue) => {
         const baseline = discover(file, source);
         const reviewed = reviewedFixture(baseline);

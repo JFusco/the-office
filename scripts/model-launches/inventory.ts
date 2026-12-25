@@ -15,11 +15,17 @@ const local = {
     account: 'invoking user or automation', environment: 'caller controlled', endpoint: 'no model request identified',
     fallback: 'none identified', stop: 'caller error or timeout',
 };
+const scriptHelper = { ...helper, account: local.account, environment: local.environment };
 const qualificationCapture = { ...local, environment: 'disposable qualification home' };
 
 const families = {
     worker, discussion: { ...worker, fallback: 'none, discussion arguments' },
-    dispatch: worker, policy: { ...worker, endpoint: 'selection only' },
+    dispatch: {
+        account: service, environment: 'caller-selected command options (inherit, extend or replace)',
+        endpoint: 'caller-selected command, destination unverified',
+        fallback: 'no dispatcher-level model fallback', stop: 'command failure, cancellation or timeout',
+    },
+    policy: { ...worker, endpoint: 'selection only' },
     review: helper, batch: helper, brain: helper, delegated: helper,
     probe: { ...helper, endpoint: 'status or metadata only', fallback: 'none' },
     'qualification-capture': qualificationCapture,
@@ -58,7 +64,9 @@ export function reconcile(sites: Site[], entries = inventory()) {
             return [];
         }
         remaining.splice(index, 1);
-        return [{ ...expected, line: site.line, ...families[expected.family], owner: site.file,
+        const metadata = expected.family === 'delegated' && site.kind === 'process' && site.file.startsWith('scripts/')
+            ? scriptHelper : families[expected.family];
+        return [{ ...expected, line: site.line, ...metadata, owner: site.file,
             suggestionOrigin: 'unverified', approved: false }];
     });
     return { rows, unmapped, stale: remaining, ok: !remaining.length && !unmapped.length };

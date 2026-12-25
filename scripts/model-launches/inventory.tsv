@@ -168,6 +168,7 @@ server/features/workflow.ts	worker	analyst/selected/selected/19372d4540e9c017/da
 server/github/identity/app-trial/trial-command.ts	network	301a0f6cc341d18e	support	trial-command	HTTP	non-model
 server/github/identity/installation-token.ts	network	356d1a17e140f740	support	installation-token	HTTP	non-model
 server/github/identity/write-boundary.ts	process	371422396af7bacb	support	write-boundary	non-model	local-or-service-operation
+server/github/metered-runner.ts	policy	1106f6b2dabc6cff	dispatch	metered-runner	caller-selected	forwarded
 server/github/pr-observation-graphql.ts	process	a5f8f263e2347144	support	pr-observation-graphql	non-model	local-or-service-operation
 server/github/pr-observation-graphql.ts	network	2e9dd58fbe8702c1	support	pr-observation-graphql	HTTP	non-model
 server/github/pr-observation-graphql.ts	network	0ee95dfef5d5a363	support	pr-observation-graphql	HTTP	non-model

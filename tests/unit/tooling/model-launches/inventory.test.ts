@@ -35,6 +35,7 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/features/review-run.ts', 'process', '8a2171a2109337fb', 'review', 'review-step', 'python+review_cli', 'external-review'],
     ['server/features/workflow.ts', 'worker', 'developer/selected/selected/45a6cd2fc45ba888/daec9995102da5c5', 'worker', 'feature-plan/ordinary', 'claude', 'reader'],
     ['server/features/workflow.ts', 'worker', 'analyst/selected/selected/19372d4540e9c017/daec9995102da5c5', 'worker', 'feature-discovery/ordinary', 'codex', 'reader'],
+    ['server/github/metered-runner.ts', 'policy', '1106f6b2dabc6cff', 'dispatch', 'metered-runner', 'caller-selected', 'forwarded'],
     ['server/initiative/schedule.ts', 'worker', 'selected/selected/selected/b2051d0e15ac1223', 'discussion', 'initiative-turn', 'codex|claude', 'reader'],
     ['server/jira-azure/qa/continue-access-only-plan.ts', 'process', 'e7a77e8fe419cb5b', 'batch', 'qa-run-next', 'python3+qa_harness', 'external-qa'],
     ['server/maintenance/maintenance.ts', 'worker', 'selected/selected/selected/2a02edbb33740f4c', 'worker', 'maintenance/ordinary', ...selectedWorker],
@@ -160,6 +161,31 @@ it('classifies the model subprocess at the worker runtime dispatch', () => {
     const site = { file: 'server/workers/worker-runtime.ts', kind: 'process', key: '779407a36333b4b1/092b1735ebd62627', line: 271 };
     expect(reconcile([site], entries).rows[0]).toMatchObject({
         family: 'worker', trigger: 'worker-launch', executable: 'codex|claude', profile: 'by-stage-and-access',
+        environment: 'service process plus launch overrides', endpoint: 'native CLI configuration, unverified',
+        fallback: 'developer binding only after quota and proof checks', stop: 'refusal, budget, cancellation or invalid result',
+    });
+});
+
+it.each([
+    ['server/github/metered-runner.ts', 'policy', '1106f6b2dabc6cff'],
+    ['server/workers/process.ts', 'process', '6cb5f56fa832754c'],
+    ['server/workers/spawn-command.ts', 'process', 'cfd6ec5ad9239fc1'],
+])('reports command dispatch metadata for %s', (file, kind, key) => {
+    expect(reconcile([{ file, kind, key, line: 1 }], entries).rows[0]).toMatchObject({
+        family: 'dispatch', environment: 'caller-selected command options (inherit, extend or replace)',
+        endpoint: 'caller-selected command, destination unverified',
+        fallback: 'no dispatcher-level model fallback', stop: 'command failure, cancellation or timeout',
+    });
+});
+
+it.each([
+    ['scripts/ci/unit-test-scope.mjs', 'c63748786e40ac25', 'invoking user or automation', 'caller controlled'],
+    ['scripts/graphify/refresh.cjs', '7320b346064f2cd8', 'invoking user or automation', 'caller controlled'],
+    ['server/delivery/candidate/install-dependencies.ts', '80c1d2b10e062fb3',
+        'Office service user, sign-in and billing unverified', 'Office command options'],
+])('reports delegated process context for %s', (file, key, account, environment) => {
+    expect(reconcile([{ file, kind: 'process', key, line: 1 }], entries).rows[0]).toMatchObject({
+        family: 'delegated', account, environment, endpoint: 'delegated, descendants and destination unknown',
     });
 });
 
