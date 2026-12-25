@@ -21,14 +21,19 @@ export const ALERT_GRACE_MS = 24 * 60 * 60 * 1000;
 /** Dependabot's own wording for an update of the package, in a title or a grouped body: "Bump x from", "Updates `x` from". A changelog that merely mentions the name does not count. */
 const updates = (pull: any, name: string) => new RegExp(`\\b(?:bump|update)s?\\s+\`?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`?\\s+from\\b`, 'i').test(`${pull.title || ''}\n${pull.body || ''}`);
 
+export type AlertCounts = { grace: number; unknownDate: number; matchingPull: number; unanswered: number };
+
 /**
- * Alerts Dependabot has left without a pull request: open for longer than the grace period, with no
+ * Alerts Dependabot has left without a pull request: open for at least the grace period, with no
  * open Dependabot pull request that updates the package. An alert with an unreadable date waits.
  */
-export function unansweredAlerts(alerts: readonly DependabotAlert[], pulls: readonly any[], now: Date): DependabotAlert[] {
+export function unansweredAlerts(alerts: readonly DependabotAlert[], pulls: readonly any[], now: Date, counts?: AlertCounts): DependabotAlert[] {
     const bot = pulls.filter(pull => pull.user?.login === DEPENDABOT);
     return alerts.filter(alert => {
         const age = now.getTime() - Date.parse(alert.createdAt);
-        return Number.isFinite(age) && age >= ALERT_GRACE_MS && !bot.some(pull => updates(pull, alert.package));
+        const reason = !Number.isFinite(age) ? 'unknownDate' : age < ALERT_GRACE_MS ? 'grace'
+            : bot.some(pull => updates(pull, alert.package)) ? 'matchingPull' : 'unanswered';
+        if (counts) counts[reason]++;
+        return reason === 'unanswered';
     });
 }

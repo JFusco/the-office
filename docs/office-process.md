@@ -397,6 +397,15 @@ the covered-alert observation described below. The clock is held in memory: a re
 and a scan whose list or Dependabot pull request read fails does not count. A call under a GitHub
 quota hold reads the list every time and does not count as a scan.
 
+The full `GET /api/health` reports `alertScans` for hands-off GitHub projects. Each process starts with
+no scan history. Times identify polls. A quota-limited attempt or failed read leaves the last complete
+result intact. Failures count every failed list or PR lookup even if the notification was suppressed.
+Open counts include only recognized, actionable list entries. Untracked counts classify unreadable dates,
+alerts still within grace, then alerts at least 24 hours old with or without a matching bot update.
+These counts describe intake before ticket creation. They say nothing about whether a dependency can ship.
+The interval rule is separate from background authority, pause, drain and the listener's reported quota
+deferral. A due read can still wait for a poll. Reading health never starts a scan or consumes the clock.
+
 Before a tracked alert issue starts its first implementation writer, the delivery claim reads the exact
 alert and verifies the marked issue, its admitted owner and any automatic pickup card. An actionable
 open alert enters ordinary delivery. A fixed alert leaves a receipt on the original queued job and

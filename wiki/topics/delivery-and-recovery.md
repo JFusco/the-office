@@ -281,3 +281,5 @@ A staging promotion can cover several tickets. Recover an uncertain creation aga
 A stopped card request and a failed writer can both hold the same job. The local report separates automatic and explicit checks and names evidence still needed before retirement. [Explain closed delivery holds](../journal/2026-12-25-retirement-reasons.md)
 
 A delivery stop can identify a failed GitHub CLI invocation by error identity and candidate. The process and first response header are observations only. They cannot establish dispatch or settle a write. Historical stops remain unchanged. [Identify failed GitHub invocations at delivery stops](../journal/2026-12-25-delivery-stop-evidence.md)
+
+Alert scan health separates a complete empty scan from a limited poll or a failed read. It preserves the previous completed counts, counts repeated failures and never consumes the interval clock. The deployment health check stays lightweight. [Report Dependabot alert scan health](../journal/2026-12-25-alert-scan-health.md)
