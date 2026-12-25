@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+Before changing worker dispatch, check the [offline model launch inventory](../../docs/model-launches.md). Review, QA and project helpers can start separate processes outside the shared worker command. A fixture match grants no permission to run a job.
+
 On an opted-in GitHub publisher, the Office checks the target’s release before merging. A pending release defers the merge through normal observation. See the [publisher wait](../journal/2026-12-14-publisher-merge-wait.md).
 
 A stopped candidate review runs again when a person puts its card back in In review after the stop; one placement answers one stop, and no other stage is rerun this way. [A card return runs a stopped review again](../journal/2026-12-06-card-return-runs-a-stopped-review-again.md)
