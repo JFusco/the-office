@@ -4,6 +4,7 @@ import { CommandFailure, type command } from '../process';
 import { boundary } from './boundary';
 import { account, codexRevision } from './account';
 import { prompt } from './review/cases';
+import { saveRejection } from './review/rejection';
 import type { Choice } from './review/reply';
 import { exercise } from './exercise';
 import { argumentsFor, environment, type Context } from './request';
@@ -12,7 +13,8 @@ import type { reserve } from './slot';
 import type { nativeClient } from './client';
 import type { confirmSettings } from './approval';
 
-export type ReportHold = (step: Verification) => void;
+type RecordStatus = 'saved' | 'unavailable';
+export type ReportHold = (step: Verification, record?: RecordStatus) => void;
 export type Decision = 'declined' | 'held' | 'limit' | 'completed' | Choice;
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
@@ -39,6 +41,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
     }
 
     let dispatched = false;
+    let record: RecordStatus | undefined;
     let step: Verification = 'client exit';
     try {
         active();
@@ -73,7 +76,11 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
             failed = true;
         }
         if (!dispatched || signal.aborted) throw Error('Unverified launch');
-        const decision = outcome(ctx, stdout, started, failed, name => { step = name; });
+        const decision = outcome(ctx, stdout, started, failed, name => { step = name; }, rejection => {
+            record = 'unavailable';
+            saveRejection(slot.heldDirectory(), rejection);
+            record = 'saved';
+        });
         step = 'executable identity';
         client.verify();
         step = 'account confirmation';
@@ -84,7 +91,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         return decision;
     } catch {
         if (!dispatched) return 'declined';
-        reportHold?.(step);
+        reportHold?.(step, record);
         return 'held';
     }
 }

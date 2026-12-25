@@ -22,6 +22,8 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal, r
         const response = await terminal.question([
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
             ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
+            ...(review && provider === 'claude'
+                ? ['Office saves a rejected final answer and expected lines locally with the hold.'] : []),
             'Continue only if you verified the same personal account, all conditions below and no custom routing.',
             'Keep those settings unchanged. If unsure or at a limit, press Return to stop.',
             'Type the entire line to approve this request within 60 seconds.', answer, '> ',

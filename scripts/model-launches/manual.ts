@@ -17,8 +17,10 @@ const messages = {
 };
 
 try {
-    const result = await manual(process.argv.slice(2), controller.signal, step => {
+    const result = await manual(process.argv.slice(2), controller.signal, (step, record) => {
         console.error('Could not verify ' + step + '.');
+        if (record === 'saved') console.error('Saved the rejected answer in ~/.office-subscription/rejected-review.json.');
+        if (record === 'unavailable') console.error('Could not confirm saving the rejected answer. Keep the hold.');
     });
     console.log(messages[result]);
     if (!['completed', 'A', 'B', 'OK', 'HELP'].includes(result)) process.exitCode = 1;

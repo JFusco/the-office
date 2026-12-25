@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEVELOPER_MODEL } from '../claude';
 import { providerLimit } from '../provider-limit';
 import { terminalRefusal } from '../quota/refusal';
-import { choice, type ReviewCheck } from './review/reply';
+import { choice, offeredReplies, type ReviewCheck } from './review/reply';
+import type { Rejection } from './review/rejection';
 import { exercise } from './exercise';
 import { codexResult, inspectCodexThread } from './codex-result';
 import type { Context } from './request';
@@ -120,7 +121,7 @@ function codexRefusal(ctx: Context, rows: Event[], started: number, checking: (s
 }
 
 export function outcome(ctx: Context, stdout: string, started: number, failed: boolean,
-    checking: (step: Verification) => void = () => {}) {
+    checking: (step: Verification) => void = () => {}, rejected?: (record: Rejection) => void) {
     checking(failed ? 'client exit' : 'event stream');
     let rows: Event[] = stdout.trim().split('\n').map(line => JSON.parse(line));
     if (ctx.provider === 'claude') {
@@ -140,7 +141,13 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
     }
     checking(ctx.provider === 'claude' ? 'Claude response' : 'Codex events');
     const result = ctx.provider === 'claude' ? claudeResult(rows) : codexResult(ctx, rows, started, checking);
-    if (ctx.review) return choice(ctx.provider, ctx.tag, result, checking);
+    const review = ctx.review;
+    if (review) return choice(ctx.provider, ctx.tag, result, reason => {
+        checking(reason);
+        if (ctx.provider === 'claude') rejected?.({
+            review, expected: offeredReplies(ctx.provider, ctx.tag), reason, answer: result,
+        });
+    });
     checking('exercise answer');
     if (!exercise(ctx.tag).matches(result)) throw Error('Invalid answer');
     return 'completed';

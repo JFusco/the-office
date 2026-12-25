@@ -30,6 +30,13 @@ export function reserve(directory: string, now: () => number) {
             db.exec('INSERT INTO pending VALUES(1); COMMIT');
             dispatched = true;
         },
+        heldDirectory() {
+            const current = lstatSync(directory);
+            if (!dispatched || !current.isDirectory() || realpathSync(directory) !== directory ||
+                current.dev !== dir.dev || current.ino !== dir.ino || current.uid !== dir.uid || (current.mode & 0o077))
+                throw Error('Unsafe evidence directory');
+            return directory;
+        },
         release() {
             if (!dispatched || db.prepare('DELETE FROM pending WHERE id=1').run().changes !== 1)
                 throw Error('Cannot clear launch');

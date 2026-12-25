@@ -17,9 +17,12 @@ const format = {
     },
 };
 
+export function offeredReplies(provider: Provider, tag: string) {
+    return choices.map(key => format[provider].render(tag + '-' + key));
+}
+
 export function replyLines(provider: Provider, tag: string) {
-    const { instruction, render } = format[provider];
-    return [instruction, ...choices.map(key => render(tag + '-' + key))];
+    return [format[provider].instruction, ...offeredReplies(provider, tag)];
 }
 
 // Verify only the response contract. A wrong but valid finding is an
@@ -27,16 +30,15 @@ export function replyLines(provider: Provider, tag: string) {
 export type ReviewCheck = 'review reply format' | 'review request code' | 'review choice';
 
 export function choice(provider: Provider, tag: string, result: string,
-    checking: (step: ReviewCheck) => void = () => {}): Choice {
-    checking('review reply format');
+    rejected?: (step: ReviewCheck) => void): Choice {
+    function reject(step: ReviewCheck): never {
+        rejected?.(step);
+        throw Error('Invalid ' + step);
+    }
     const match = format[provider].pattern.exec(result);
-    if (!match) throw Error('Invalid review reply');
-
-    checking('review request code');
-    if (match[1].length !== 24 || match[1] !== tag) throw Error('Incorrect review code');
-
-    checking('review choice');
+    if (!match) return reject('review reply format');
+    if (match[1].length !== 24 || match[1] !== tag) return reject('review request code');
     const key = choices.find(value => value === match[2]);
-    if (!key) throw Error('Invalid review choice');
+    if (!key) return reject('review choice');
     return key;
 }
