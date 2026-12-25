@@ -1,14 +1,16 @@
 import type { ProcessTable } from './process-table';
 
-/**
- * True when the first argument that is neither a flag nor the value of `-c`/`--config` is `exec-server` and a flag
- * follows it, as the service is started. A prompt that merely begins with the word is followed by more words, and
- * any other value-taking global flag yields a non-match.
- */
-const isExecServer = (command: string[]) => {
-    const args = command.slice(1), at = args.findIndex((token, i) => !token.startsWith('-') && !['-c', '--config'].includes(args[i - 1]));
-    return args[at] === 'exec-server' && !!args[at + 1]?.startsWith('--');
-};
+// Consume only known pairs before the subcommand. Never search through a prompt or a flag terminator.
+function isExecServer(command: string[]): boolean {
+    for (let at = 1; at < command.length; at += 2) {
+        const flag = command[at], value = command[at + 1] || '';
+        if (flag === 'exec-server') return /^--[a-z]/.test(value);
+        if (flag === '--enable' && /^[a-z][a-z0-9_]*$/.test(value)) continue;
+        if ((flag === '-c' || flag === '--config') && /^[a-zA-Z0-9_.-]+=/.test(value)) continue;
+        return false;
+    }
+    return false;
+}
 
 /**
  * Codex `exec-server` processes that are running nothing. An exec-server registers this machine as a remote

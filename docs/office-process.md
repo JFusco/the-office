@@ -2510,7 +2510,9 @@ Morgan or Joe:
   started by its Computer Use service (`server/workers/computer-history-writers.ts`), and a
   `codex login status` query such as the Office's own health check runs
   (`server/workers/login-status-queries.ts`). Each is recognised by its exact start-up arguments, never by
-  words in a prompt.
+  words in a prompt. The exec-server check accepts configuration overrides and named
+  `--enable` flags before the subcommand. A child process disqualifies the server, and
+  a bare interactive CLI still needs independent session evidence.
 - Claude’s native active list covers interactive sessions and working or blocked background tasks,
   including those between processes. When a completed task still reports a busy process, the Office
   keeps the background session active if the task, process and session identities all verify.
