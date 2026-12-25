@@ -361,7 +361,8 @@ test.each([true, false])('historical reconciliation requires a current native tr
     let reads = 0;
     const execute = async (program: string, args: string[], options?: any) => {
         if (args[1] !== 'graphql') return x.execute(program, args, options);
-        const links = ++reads < 3 || retained ? [{ number: 5, url: x.f.issueUrl }] : [];
+        const native = JSON.parse(options.input).query.includes('closingIssuesReferences');
+        const links = !native || ++reads === 1 || retained ? [{ number: 5, url: x.f.issueUrl }] : [];
         return JSON.stringify({ data: { viewer, repository: { nameWithOwner: REPOSITORY, pullRequest: {
             ...original, closingIssuesReferences: page(links),
         } } } });
@@ -372,7 +373,12 @@ test.each([true, false])('historical reconciliation requires a current native tr
         await expect(check()).rejects.toThrow('remains unverified');
         expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'uncertain', receipt: null });
     } else {
-        await check();
+        x.pr.head.sha = next;
+        x.pr.body = 'Closes #5\n\nrefreshed';
+        Object.assign(edits.nodes[0], { diff: x.pr.body });
+        original.body = x.pr.body;
+        await adoptDependencyBot(x.f.store, execute, x.f.delivery.jobs, x.f.store.state.coordination!.pickup!, pinCourier);
+        expect(reads).toBe(2);
         expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
         await check();
         const initial = x.f.store.getEffect(`harness:${record.id}:pr-body:314:${HEAD}`)!;

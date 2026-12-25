@@ -43,9 +43,22 @@ test('an exact overwritten edit proves only the historical write and does not re
     expect(JSON.stringify(result)).not.toContain('Closes');
 });
 
-test.each(['actor', 'writer', 'target', 'digest', 'text', 'deleted', 'page', 'missing', 'unbound', 'late', 'overlap', 'new-head', 'branch', 'edited'])(
+test('the bot may overwrite text before the next force push', async () => {
+    const { events, read } = fixture();
+    events.nodes[1].createdAt = time(7);
+    expect(await read()).toMatchObject({ kind: 'historical-body-edit', historicalHead: old });
+});
+
+test.each(['human-overwrite', 'unordered', 'tied', 'return', 'actor', 'writer', 'target', 'digest', 'text', 'deleted', 'page', 'missing', 'unbound', 'late', 'overlap', 'new-head', 'branch', 'edited'])(
     'ambiguous %s evidence never settles a write', async reason => {
         const { effect, edits, events, pr, read } = fixture();
+        if (reason === 'human-overwrite') edits.nodes[0].editor = { ...operator };
+        if (reason === 'unordered') events.nodes.reverse();
+        if (reason === 'tied') events.nodes[1].createdAt = time(6);
+        if (reason === 'return') {
+            events.nodes.push({ ...events.nodes[0], id: 'return', createdAt: time(8) });
+            events.totalCount++;
+        }
         if (reason === 'actor') edits.nodes[1].editor.databaseId++;
         if (reason === 'writer') effect.writer!.login = 'someone-else';
         if (reason === 'target') effect.target += '0';

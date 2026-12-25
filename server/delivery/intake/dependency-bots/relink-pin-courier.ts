@@ -17,8 +17,14 @@ import { workKey, type DependabotAdoption, type EffectIntent, type TicketJob } f
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const editorMatches = (editor: any) => editor?.__typename === 'Bot' && editor.login === 'pin-courier' && editor.databaseId === 351979519;
 
+export function outstandingBodyEdit(store: Store, record: DependabotAdoption) {
+    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: record.id });
+    const rows = store.db.prepare("SELECT id FROM effects WHERE work_key=? AND status IN ('dispatching','uncertain')").all(key);
+    return rows.some(row => String(row.id).startsWith(`harness:${record.id}:pr-body:${record.pr}:`));
+}
+
 /** A bot may replace its description without changing commits. Preserve the old receipt; link this observed body revision once. */
-export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink): Promise<void> {
+export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink, readOnly = false): Promise<void> {
     const issue = record.issue, job = jobs.find(j => j.key === `GH-${issue}` && j.pr === pr.number && !['completed', 'cancelled'].includes(j.status));
     const guard = () => {
         const owned = job ? jobs.includes(job) && job.key === `GH-${issue}` && job.pr === pr.number && !['completed', 'cancelled'].includes(job.status) : pending?.eligible();
@@ -66,6 +72,7 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
         } else if (effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt))
             throw new Error('Prior PR link intent requires reconciliation');
     }
+    if (readOnly) return;
     if (linked(p, pr.head)) { guard(); if (job) resumeLinkedDelivery(store, job, pr.head); return; }
     if (!prior().some(e => e.status === 'verified' && (e.receipt as any)?.kind !== 'historical-body-edit')) throw new Error('No verified original Office link to restore');
     if (p?.url !== pr.url || p.state !== 'OPEN' || p.headRefOid !== pr.head || p.body !== pr.body || !p.id || !Number.isFinite(Date.parse(p.lastEditedAt)) || !editorMatches(p.editor))

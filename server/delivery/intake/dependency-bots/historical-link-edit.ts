@@ -76,6 +76,10 @@ export async function historicalLinkEdit(store: Store, execute: Execute, effect:
     const first = pushes[start], last = pushes[start + 1];
     if (!first || !last || first.afterCommit.oid !== old || last.beforeCommit.oid !== old ||
         first.beforeCommit.oid === old || last.afterCommit.oid === old || Date.parse(first.createdAt) >= Date.parse(original.editedAt)) return;
+    // The bot can rewrite first and force-push later, or vice versa. Require a unique departure
+    // after the edit, no return to that head and no same-second ambiguity at the rewrite.
+    if (pushes.slice(start + 2).some(p => p.beforeCommit.oid === old || p.afterCommit.oid === old) ||
+        pushes.some(p => Date.parse(p.createdAt) === Date.parse(overwritten.editedAt))) return;
     return { kind: 'historical-body-edit' as const, historicalHead: old, editId: saved.id, originalId: original.id,
         replacementId: overwritten.id, startId: first.id, endId: last.id, digest: sha(saved.diff), priorErrorDigest: sha(effect.error) };
 }

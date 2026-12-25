@@ -5,7 +5,7 @@ import { ensureReviewCards, ensureTrackingIssue } from '../dependabot/tracking-i
 import { closesIssue, linkPR } from '../dependabot/link-pr';
 import { autoAdoptable, autoAdopts, waitsQuietly } from './auto-adopt';
 import type { PendingTrackerLink } from './pending-tracker-link';
-import { relinkPinCourier } from './relink-pin-courier';
+import { outstandingBodyEdit, relinkPinCourier } from './relink-pin-courier';
 import { MISSING_NATIVE_LINK } from './resume-linked-delivery';
 import type { Execute } from '../../board/project-graphql';
 import type { PullInventory } from '../shared-pr-inventory';
@@ -120,9 +120,10 @@ async function reverify(store: Store, execute: Execute, records: DependabotAdopt
                 continue;
             }
             const lostLink = jobs.some(j => j.pr === record.pr && j.key === `GH-${record.issue}` && j.status === 'blocked' && j.detail === MISSING_NATIVE_LINK);
-            if (!closesIssue(p.body || '', record.issue) || bot.id === 'pin-courier' && lostLink) {
+            const repair = !closesIssue(p.body || '', record.issue) || bot.id === 'pin-courier' && lostLink;
+            if (repair || bot.id === 'pin-courier' && live && outstandingBodyEdit(store, record)) {
                 const pr = { ...dependabotPR(p), bot: bot.id }, writeGuard = headGuard(store, execute, p, bot, guard);
-                if (bot.id === 'pin-courier') await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending);
+                if (bot.id === 'pin-courier') await relinkPinCourier(store, execute, record, pr, jobs, writeGuard, inventory, pending, !repair);
                 else await linkPR(store, execute, record, pr, record.issue, writeGuard, inventory);
             }
             delete record.relinkError;
