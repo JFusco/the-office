@@ -22,7 +22,11 @@ const net = /^(?:fetch|axios|WebSocket|request|get|post)$/;
 
 export function discover(file: string, source: string) {
     const sites: Site[] = [];
-    const add = (line: number, kind: string, key: string) => sites.push({ file, line, kind, key });
+    const add = (line: number, kind: string, key: string) => {
+        const site = { file, line, kind, key };
+        sites.push(site);
+        return site;
+    };
     if (!/\.[cm]?[jt]sx?$/.test(file)) {
         const text = file.endsWith('package.json') ? JSON.stringify(JSON.parse(source).scripts ?? {}) : source;
         // Workflows include inline shell and github-script. Account for indirect
@@ -39,6 +43,7 @@ export function discover(file: string, source: string) {
     const aliases = new Set<string>();
     const forwarding: [wrapper: string, callee: string][] = [];
     const definitions = new Map<string, string[]>();
+    const workersByKey = new Map<string, { site: Site; call: ts.Node }[]>();
     function remember(name: string, value: ts.Expression) {
         const values = definitions.get(name) ?? [];
         values.push(value.getText(tree));
@@ -50,11 +55,21 @@ export function discover(file: string, source: string) {
         const values = definitions.get(expression.getText(tree));
         return values ? key + '/' + fingerprint(values.join('\n')) : key;
     }
-    // Index local forwarding functions first so callers above their declarations
-    // and never-exercised branches count as separate launch sites too.
+    // Index aliases and local forwarding functions before resolving their callers.
     function index(node: ts.Node) {
         if (ts.isVariableDeclaration(node) && node.initializer && ts.isIdentifier(node.name))
             remember(node.name.text, node.initializer);
+        if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
+            const init = node.initializer?.getText(tree);
+            const wrapped = init && /^promisify\(\s*(\w+)\s*\)$/.exec(init)?.[1];
+            if (init && /(?:^|\.)(?:spawn|spawnSync|execFile|execFileSync|exec|fork|command|spawnCommand|fetch)$/.test(init)
+                || wrapped && (native.test(wrapped) || wrapped === 'exec'))
+                aliases.add(node.name.getText(tree));
+        }
+        if (ts.isBindingElement(node) && /^(?:exec|spawn|fork|command|execute)/.test(node.propertyName?.getText(tree) ?? ''))
+            aliases.add(node.name.getText(tree));
+        if (ts.isImportSpecifier(node) && /^(?:exec|spawn|fork|command|execute)/.test(node.propertyName?.text ?? ''))
+            aliases.add(node.name.text);
         if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
             remember(node.left.getText(tree), node.right);
         if (ts.isCallExpression(node)) {
@@ -101,24 +116,16 @@ export function discover(file: string, source: string) {
             if (binary.test(node.text) && /(?:^|\s)(?:exec|--print|-p|--headless|--single)(?:\s|$)/.test(node.text))
                 emit('provider', fingerprint(node.text));
         }
-        if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
-            // Include the choice behind a forwarded variable, not just spawn(program, args).
-            if (ts.isVariableDeclaration(node) && node.initializer && (/^(?:program|executable|binary)$/.test(node.name.getText(tree))
-                || /^(?:args|claude|route|binding)$/.test(node.name.getText(tree)) && file === 'server/workers/worker-runtime.ts'))
-                emit('selector', fingerprint(node.initializer.getText(tree)));
-            const init = node.initializer?.getText(tree);
-            if (init && /(?:^|\.)(?:spawn|spawnSync|execFile|execFileSync|exec|fork|command|spawnCommand|fetch)$/.test(init))
-                aliases.add(node.name.getText(tree));
-        }
-        if (ts.isBindingElement(node) && /^(?:exec|spawn|fork|command|execute)/.test(node.propertyName?.getText(tree) ?? ''))
-            aliases.add(node.name.getText(tree));
-        if (ts.isImportSpecifier(node) && /^(?:exec|spawn|fork|command|execute)/.test(node.propertyName?.text ?? ''))
-            aliases.add(node.name.text);
+        // Include the choice behind a forwarded variable, not just spawn(program, args).
+        if (ts.isVariableDeclaration(node) && node.initializer && (/^(?:program|executable|binary)$/.test(node.name.getText(tree))
+            || /^(?:args|claude|route|binding)$/.test(node.name.getText(tree)) && file === 'server/workers/worker-runtime.ts'))
+            emit('selector', fingerprint(node.initializer.getText(tree)));
         if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
             const target = node.expression.getText(tree);
             const name = ts.isElementAccessExpression(node.expression)
                 ? node.expression.argumentExpression.getText(tree).replace(/['"]/g, '')
                 : target.split('.').at(-1)!;
+            const alias = aliases.has(target);
             const args = node.arguments ?? [];
             const first = args[0];
             const literal = first && ts.isStringLiteralLike(first) ? first.text : undefined;
@@ -133,12 +140,15 @@ export function discover(file: string, source: string) {
                 const read = opts && ts.isObjectLiteralExpression(opts) && opts.properties.find(p => p.name?.getText(tree) === 'readOnly');
                 const access = !opts || ts.isObjectLiteralExpression(opts) && !read && !opts.properties.some(ts.isSpreadAssignment)
                     ? 'default' : read && ts.isPropertyAssignment(read) && read.initializer.kind === ts.SyntaxKind.TrueKeyword ? 'read' : 'selected';
-                emit('worker', [role, /^[a-z-]{1,60}$/.test(value) ? value : 'selected', access, withSelection(withSelection(fingerprint(route), first), opts)].join('/'));
-            } else if (native.test(name) || aliases.has(name) || wrappers.test(name) && first && !ts.isObjectLiteralExpression(first)
+                const key = [role, /^[a-z-]{1,60}$/.test(value) ? value : 'selected', access, withSelection(withSelection(fingerprint(route), first), opts)].join('/');
+                const group = workersByKey.get(key) ?? [];
+                group.push({ site: emit('worker', key), call: node });
+                workersByKey.set(key, group);
+            } else if (native.test(name) || alias || wrappers.test(name) && first && !ts.isObjectLiteralExpression(first)
                 || name === 'exec' && (target === 'exec' || /^(?:cp|child|process|require)/i.test(target) || /^\w+\.exec$/.test(target) && /child_process/.test(source) || literal && binary.test(literal))
                 || ts.isParenthesizedExpression(node.expression) && /\b(?:spawnCommand|spawnSync|execFileSync|child_process)\b/.test(target) || name === 'Worker' || name === 'run' && literal && binary.test(literal)) {
 
-                if (native.test(name) || aliases.has(name) && !wrappers.test(name) || !literal || !ordinary.has(literal) || args.some(a => /\bshell:\s*true/.test(a.getText(tree))))
+                if (native.test(name) || alias && !wrappers.test(name) || !literal || !ordinary.has(literal) || args.some(a => /\bshell:\s*true/.test(a.getText(tree))))
                     emit('process', signature());
             } else if (net.test(name) && (/^(fetch|axios|WebSocket)$/.test(name) || /^(https?|axios|request)\b/.test(target))
                 && !/^(?:officeUrl\(|['"`]\/api\/)/.test(first?.getText(tree) ?? '')) {
@@ -151,5 +161,18 @@ export function discover(file: string, source: string) {
         ts.forEachChild(node, visit);
     }
     visit(tree);
+    // Shared route expressions can reach different triggers. For those calls,
+    // include the enclosing function name and distinguish branches within it.
+    for (const group of workersByKey.values()) {
+        if (group.length < 2) continue;
+        for (const { site, call } of group) {
+            let name: ts.Node | undefined;
+            for (let parent = call.parent; parent && !name; parent = parent.parent) {
+                if (ts.isFunctionLike(parent))
+                    name = parent.name ?? (ts.isVariableDeclaration(parent.parent) ? parent.parent.name : undefined);
+            }
+            site.key += '/' + fingerprint((name?.getText(tree) ?? '') + '\n' + call.getText(tree));
+        }
+    }
     return sites;
 }

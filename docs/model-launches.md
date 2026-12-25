@@ -31,6 +31,8 @@ Each tab-separated row records source owner, detection kind, expression key, fam
 
 A missing, changed, duplicated or stale site fails the check. Investigate the source and its callers, then update only reviewed rows and their cases. Never accept unexplained destinations. Support records include ordinary process, HTTP and same-name operations examined during review. The scanner recognizes syntax, local forwarding functions and selected policy sources. It fingerprints whole scripts for shell, Python, Ruby, workflows and hooks. It cannot prove coverage of generated code, arbitrary aliases, dynamically loaded dependencies or a remote service.
 
+The scanner can omit calls through the Office command wrappers (`execute`, `command`, `exec`) when the executable is a literal `git`, `gh`, `twg`, `az`, `tar`, `unzip`, `plutil`, `security`, `launchctl`, `rm` or `/bin/ps`, so a file without a process row may still run those tools. Recognized native calls and aliases can still produce rows for these executables, and the command wrappers remain in scope for dynamic executables and explicit `shell: true` options.
+
 ## What the trace proves
 
 The harness creates a disposable Git checkout, home and data directories. Its macOS sandbox denies network access and restricts execution to a private Node copy and two inert stub names. A binary, file and connection probe must be denied first. Each stub checks that the execution restriction reaches its descendants. The observer checks the sequence of subprocesses and records unexpected Node socket connections. This is a fixture-level observer with OS restrictions, not a machine-wide trace.

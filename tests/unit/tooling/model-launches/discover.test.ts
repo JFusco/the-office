@@ -46,6 +46,22 @@ describe('unregistered model launches', () => {
         expect(result.stale).toEqual([]);
         expect(result.unmapped).toMatchObject([{ kind: 'process', line: 3 }]);
     });
+    it('detects an unreachable caller through a wrapper around a renamed import', () => {
+        const source = "import { spawn as start } from 'node:child_process';\nfunction relay(cmd) { start(cmd) }";
+        const reviewed = reviewedFixture(discover('server/forward.ts', source));
+        expect(reviewed.map(site => site.kind)).toEqual(['transport', 'process']);
+
+        const result = reconcile(discover('server/forward.ts', source + '\nif (false) relay(selected)'), reviewed);
+        expect(result.ok).toBe(false);
+        expect(result.stale).toEqual([]);
+        expect(result.unmapped).toMatchObject([{ kind: 'process', line: 3 }]);
+    });
+    it('detects a promisified native alias without treating same-name methods as aliases', () => {
+        expect(discover('server/forward.ts', 'const launchAsync = promisify(execFile);\nlaunchAsync(selected, flags)'))
+            .toMatchObject([{ kind: 'process', line: 2 }]);
+        expect(discover('server/forward.ts', "const exec = promisify(execFile);\nexec('git', flags);\n/pattern/.exec(text)"))
+            .toMatchObject([{ kind: 'process', line: 2 }]);
+    });
     it.each(['scripts/setup.py', 'scripts/onboard.sh', '.github/workflows/run.yml', '.husky/pre-commit', 'nested/package.json'])(
         'covers entire entry %s even when only the command target changes', file => {
             const source = (cmd: string) => file.endsWith('json') ? JSON.stringify({ scripts: { test: cmd } }) : cmd;

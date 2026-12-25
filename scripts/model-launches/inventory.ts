@@ -50,12 +50,14 @@ export function reconcile(sites: Site[], entries = inventory()) {
     const remaining = [...entries];
     const unmapped: Site[] = [];
     const rows = sites.flatMap(site => {
-        const index = remaining.findIndex(e => e.file === site.file && e.kind === site.kind && e.key === site.key);
-        if (index < 0) {
+        const sameSite = (entry: Entry) => entry.file === site.file && entry.kind === site.kind && entry.key === site.key;
+        const index = remaining.findIndex(sameSite);
+        const expected = remaining[index];
+        if (!expected || remaining.some(entry => sameSite(entry) && (entry.family !== expected.family || !matches(entry, expected)))) {
             unmapped.push(site);
             return [];
         }
-        const [expected] = remaining.splice(index, 1);
+        remaining.splice(index, 1);
         return [{ ...expected, line: site.line, ...families[expected.family], owner: site.file,
             suggestionOrigin: 'unverified', approved: false }];
     });
