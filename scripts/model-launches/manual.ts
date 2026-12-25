@@ -1,0 +1,22 @@
+import { manual } from '../../server/workers/subscription/manual.ts';
+
+const controller = new AbortController();
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(name, () => controller.abort());
+
+const messages = {
+    disabled: 'Disabled. Use --enable codex or --enable claude in a local Mac terminal.',
+    busy: 'Cannot reserve the pilot. Check for an active attempt or an unresolved hold.',
+    declined: 'Stopped before the model request. Check sign-in, client and approval.',
+    limit: 'Subscription limit reached. Stopped without retry or substitution.',
+    held: 'Outcome uncertain. Further pilot runs are blocked until reconciled.',
+    completed: 'The selected client returned the expected answer.',
+};
+
+try {
+    const result = await manual(process.argv.slice(2), controller.signal);
+    console.log(messages[result]);
+    if (result !== 'completed') process.exitCode = 1;
+} catch {
+    console.error('Unable to verify the pilot. Check client installation and reservation before continuing.');
+    process.exitCode = 1;
+}

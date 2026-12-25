@@ -1,5 +1,7 @@
 # GitHub delivery and recovery
 
+The [manual subscription pilot](../../docs/manual-subscription.md) has one reservation for both clients. A confirmed limit ends the attempt. A lost result holds the reservation until the operator reconciles it. Ordinary worker recovery is unchanged.
+
 The [subscription report](../../docs/subscription-report.md) separates adapter samples from verified provider observations. Its synthetic results cannot authorize a launch, prove a charge or replace a receipt.
 
 Run the [offline recovery baseline](../../docs/recovery-baseline.md) before changing dispatch. It checks ownership, retained work, restart limits, completion proof and external writes. A queued retry starts a new attempt. A blocked run must stay stopped until its cause is resolved.

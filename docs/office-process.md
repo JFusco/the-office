@@ -5,6 +5,10 @@ uses the existing Office runtime, scheduler and role-specific response schema.
 The [write ownership guide](write-ownership.md) identifies the writer, receipt and recovery
 path for each major provider action. A proof used for learning cannot authorize a write.
 
+The [manual subscription pilot](manual-subscription.md) is separate from employee and ticket delivery.
+Only a local operator can request the fixed exercise. A quota refusal ends the attempt.
+An uncertain outcome holds the pilot across both clients without retry or substitution.
+
 The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,
 validation or recovery. Existing owners still decide acceptance. A later observed
 workflow can corroborate a method across independent repositories. Learning adds

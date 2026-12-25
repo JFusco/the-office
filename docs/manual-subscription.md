@@ -1,0 +1,46 @@
+# One manual subscription run
+
+The optional [manual command](../scripts/model-launches/manual.ts) asks one native client to return a fixed arithmetic answer. It never accepts a job, arbitrary prompt, checkout, API key or fallback model. It has no scheduler, HTTP endpoint or connection to the Office ticket queue. Existing deliveries, including their quota and recovery policies, continue unchanged.
+
+## Before starting
+
+Use a local Mac terminal in the Office checkout. The pilot is off unless you pass the enable flag and confirm the conditions for that one request. The two commands below are alternatives. Each approved invocation sends a real request and uses plan allowance.
+
+```sh
+pnpm exec tsx scripts/model-launches/manual.ts --enable codex
+pnpm exec tsx scripts/model-launches/manual.ts --enable claude
+```
+
+1. Check the same personal account signed into the CLI. Make sure its terms permit your use. Leave other sessions running. If you cannot verify the account, remaining allowance or spending settings, press Return to decline.
+2. For Codex, check [ChatGPT Usage](https://chatgpt.com/settings/usage). Require Pro 500, included usage remaining, zero credits and automatic reload off. [Codex can use an existing credit balance automatically](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
+3. For Claude Code, check [Claude Usage](https://claude.ai/settings/usage). Require Ultra, included usage remaining and Usage credits off. [Disabling usage credits limits Claude to included usage](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans).
+4. Only for the chosen provider, confirm all the displayed conditions by entering the fresh line within one minute. Do not change accounts or spending settings during the attempt.
+
+**The operator checks the spending controls.** Native login status does not expose all of them. The command does not inspect billing pages, change settings or measure individual charges. A false confirmation or a concurrent settings change can expose paid usage. The client can finish a turn already in progress when a limit is reached. Office stops on a refusal and never resubmits or sends the request elsewhere.
+
+## What Office checks
+
+The [client pins](../server/workers/subscription/client.ts) cover the Apple Silicon native builds of Codex CLI 0.180.0 and Claude Code 2.1.358 at the installation paths in that file. A client upgrade needs a fresh review of its identity, restrictions, output and tests. Do not bypass a failed check.
+
+The command checks native sign-in before and after confirmation, then again before releasing a result or limit. It uses the CLI's existing local sign-in, an empty disposable working directory, fixed arguments and a replacement environment. It checks the exact executable, directory, schema, environment, cancellation, deadline and exclusive claim at the shared spawn boundary. Codex uses the local file login and compares file metadata without opening it. Claude uses its native account status. The pilot rejects unsupported managed configuration and does not change machine policy.
+
+One launch uses GPT-6 Astra at high effort or Claude Opus 5.5 at medium effort. The result must match the expected answer and native model evidence. Codex uses only the new thread's own usage record. Claude uses its assistant message and terminal result. The command reports a disposition without printing account details or provider output. Normal native client records remain subject to the client's retention settings.
+
+## Configuration checks for the pinned clients
+
+These are offline observations on Apple Silicon. With a disposable home and working directory, a macOS sandbox denied network connections, access to ordinary host files and other executables. The denial controls ran before the checks. The fixtures contained only fabricated sign-in data. No live request was made.
+
+- **Claude Code 2.1.358.** An API key marker in the fixture's user settings produced API login status in the control. With the pilot's common arguments, the same status query reported no login. Help for print mode confirms that `--restricted` excludes user, project and local settings while retaining managed settings and explicit overrides. Both operations also set `--safe-mode` and `--strict-mcp-config`. See the [Claude CLI reference](https://code.claude.com/docs/en/cli-reference).
+- **Codex CLI 0.180.0.** [Login status](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/cli/src/login.rs#L533-L569) loads configuration with command overrides and checks native auth storage. It does not accept the exec-only exclusion. Both operations explicitly select ChatGPT login, file storage and the OpenAI provider. A synthetic key login was rejected. A synthetic ChatGPT file was selected even when the fixture configured keyring storage, API login and a nonexistent provider. The control failed on the nonexistent provider. Malformed TOML stopped status. An offline exec check with a deliberately missing schema failed on that same TOML without the exclusion. With [`--ignore-user-config`](https://learn.chatgpt.com/docs/developer-commands?surface=cli) it reached the missing schema and stopped. The pilot also passes `--ignore-rules` on exec.
+
+These checks establish the tested configuration behavior. Neither a successful status query nor a synthetic login establishes model entitlement. The operator must confirm the corresponding spending settings. A failed or conflicting identity check after a result or limit keeps the hold.
+
+## If the run stops
+
+- **Disabled or declined** means no model request was sent.
+- **Limit** means the client reported a subscription refusal. Wait for the provider to restore included usage. A new attempt requires a new manual decision.
+- **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the answer is wrong or completion evidence is missing.
+
+Do not retry an uncertain launch. Reconcile the native run and establish termination and account state first. If there is any doubt, leave the hold in place. Only after a human has confirmed no pilot process or child is running and reconciled the outcome may the operator archive the reservation directory before a fresh attempt. Never remove an active lock.
+
+To disable the pilot, stop invoking the command. Reverting the pilot requires no service or job migration. Retain unresolved reservations for reconciliation. The [offline subscription report](subscription-report.md) cannot clear a hold or authorize a launch.
