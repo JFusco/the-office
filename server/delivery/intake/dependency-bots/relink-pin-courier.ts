@@ -24,7 +24,7 @@ export function outstandingBodyEdit(store: Store, record: DependabotAdoption) {
 }
 
 /** A bot may replace its description without changing commits. Preserve the old receipt; link this observed body revision once. */
-export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink, readOnly = false): Promise<void> {
+export async function relinkPinCourier(store: Store, execute: Execute, record: DependabotAdoption, pr: DependabotPR & { branch?: string }, jobs: TicketJob[], headGuard: () => Promise<void>, inventory?: Pick<PullInventory, 'invalidate'>, pending?: PendingTrackerLink, readOnly = false): Promise<void> {
     const issue = record.issue, job = jobs.find(j => j.key === `GH-${issue}` && j.pr === pr.number && !['completed', 'cancelled'].includes(j.status));
     const guard = () => {
         const owned = job ? jobs.includes(job) && job.key === `GH-${issue}` && job.pr === pr.number && !['completed', 'cancelled'].includes(job.status) : pending?.eligible();
@@ -57,14 +57,27 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
         if (!head || effect.status === 'verified' && (effect.receipt as any)?.head !== head) throw new Error('Prior PR link receipt/head changed');
         if (['dispatching', 'uncertain'].includes(effect.status)) {
             if (!await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
-                if (linked(p, head)) return { verified: true, receipt: { head } };
-                if (!job || job.head !== pr.head || !linked(p, pr.head)) return { verified: false, receipt: null };
-                const receipt = await historicalLinkEdit(store, execute, intent, {
-                    adoption: record.id, number: pr.number, issue, node: p.id, current: pr.head, branch: job.branch,
-                });
-                const current = receipt && await read();
                 guard();
-                if (!receipt || job.head !== pr.head || current?.id !== p.id || !linked(current, pr.head))
+                if (!linked(p, pr.head) || (readOnly && job && job.head !== pr.head))
+                    return { verified: false, receipt: null };
+                if (head === pr.head) {
+                    if (readOnly && !job) return { verified: false, receipt: null };
+                    return { verified: true, receipt: { head } };
+                }
+                const branch = job ? job.branch : readOnly ? pr.branch : undefined;
+                if (!branch || (job && job.head !== pr.head)) return { verified: false, receipt: null };
+                const receipt = await historicalLinkEdit(store, execute, intent, {
+                    adoption: record.id, number: pr.number, issue, node: p.id, current: pr.head, branch,
+                });
+                if (!receipt) return { verified: false, receipt: null };
+                guard();
+                if (!job) {
+                    await pending?.verifyCard();
+                    guard();
+                }
+                const current = await read();
+                guard();
+                if ((job && (job.head !== pr.head || job.branch !== branch)) || current?.id !== p.id || !linked(current, pr.head))
                     return { verified: false, receipt: null };
                 return { verified: true, receipt, requireUnchangedIntent: true };
             }))

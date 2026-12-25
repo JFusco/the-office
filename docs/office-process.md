@@ -331,8 +331,10 @@ with native issue linkage, the bot-owned conflict redo below, and the tracking
 issue's verified Done-card closeout deliver the PR.
 
 If Pin Courier overwrote a timed-out tracker edit and moved its head, Office can
-verify the historical edit only while the current head independently links the
-same tracker. Complete GitHub edit and timeline pages must bind the exact original
+verify the historical edit only when both native reads show the current head
+linking the same tracker. The assignment poll can also settle the edit before
+first delivery while the tracker still qualifies for pickup. Discovery owns admission.
+Complete GitHub edit and timeline pages must bind the exact original
 description digest, the operator's adjacent edit at dispatch, the bot rewrite
 and the force pushes around the old head. The bot may replace the description
 before or after changing heads. A historical receipt records the past

@@ -10,7 +10,7 @@ import { dependabotReviewGuidance } from '../../../../../server/delivery/intake/
 import { trackingMarker } from '../../../../../server/delivery/intake/dependabot/tracking-issue';
 import { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
 import { pendingTrackerLink } from '../../../../../server/delivery/intake/dependency-bots/pending-tracker-link';
-import type { AssignedIssue } from '../../../../../src/shared';
+import type { AssignedIssue, EffectIntent } from '../../../../../src/shared';
 import { sharedPullInventory } from '../../../../../server/delivery/intake/shared-pr-inventory';
 
 afterEach(() => { cleanupFakes(); vi.unstubAllEnvs(); });
@@ -333,62 +333,181 @@ test('under triage a tracker GitHub moved to In progress gets its link restored 
     expect(card.status).toBe('progress');
 });
 
-test.each([true, false])('historical reconciliation requires a current native tracker link at read-back (%s)', async retained => {
-    const x = await adoptedRewrite(), record = x.f.store.state.coordination!.adoptions![0], job = x.f.delivery.jobs[0];
-    const last = 'd'.repeat(40), next = 'e'.repeat(40), before = x.pr.body;
-    x.f.state.fail = (_program, args) => args.includes('PATCH') ? 'timeout' : false;
-    await x.adopt();
-    const row = x.f.store.db.prepare("SELECT body FROM effects WHERE id LIKE ?").get(`harness:${record.id}:pr-body:314:${HEAD}:body-%`) as { body: string };
-    const effect = JSON.parse(row.body);
-    expect(effect.status).toBe('uncertain');
-    const at = (seconds: number) => new Date(Date.parse(x.pr.lastEditedAt) + seconds * 1000).toISOString();
-    effect.dispatchedAt = at(1);
-    x.f.store.putEffect(effect);
-    const bot = x.pr.editor, viewer = { __typename: 'User', login: 'JFusco', databaseId: 101 };
+const patchCount = (x: ReturnType<typeof fixture>) => x.f.state.calls.filter(call => call.includes('PATCH')).length;
+
+function bodyRevisionEffects({ f }: ReturnType<typeof fixture>) {
+    const record = f.store.state.coordination!.adoptions![0];
+    const rows = f.store.db.prepare('SELECT id FROM effects WHERE id LIKE ?').all(
+        'harness:' + record.id + ':pr-body:314:' + HEAD + ':body-%') as { id: string }[];
+    return rows.map(row => f.store.getEffect(row.id)!);
+}
+
+function historicalRewrite(x: ReturnType<typeof fixture>, effect: EffectIntent) {
+    const { f, pr } = x, before = pr.body, originalEdit = pr.lastEditedAt, next = 'e'.repeat(40);
+    const at = (seconds: number) => new Date(Date.parse(originalEdit) + seconds * 1000).toISOString();
+    f.store.putEffect({ ...effect, dispatchedAt: at(1) });
+    const viewer = { __typename: 'User', login: 'JFusco', databaseId: 101 };
     const page = (nodes: object[]) => ({ totalCount: nodes.length, nodes, pageInfo: { hasNextPage: false } });
-    const edits = page([
-        { id: 'after', diff: 'refreshed', editedAt: at(8), deletedAt: null, editor: bot },
-        { id: 'saved', diff: 'Closes #5\n\n' + before, editedAt: at(2), deletedAt: null, editor: viewer },
-        { id: 'before', diff: before, editedAt: x.pr.lastEditedAt, deletedAt: null, editor: bot },
-    ]);
-    const events = page([
-        { __typename: 'HeadRefForcePushedEvent', id: 'first', createdAt: at(-2), beforeCommit: { oid: last }, afterCommit: { oid: HEAD } },
-        { __typename: 'HeadRefForcePushedEvent', id: 'last', createdAt: at(5), beforeCommit: { oid: HEAD }, afterCommit: { oid: next } },
-    ]);
-    job.head = next; job.branch = x.pr.head.ref;
-    const original = { id: 'original-pr', number: 314, url: x.pr.html_url, state: 'OPEN', headRefOid: next, headRefName: job.branch,
-        baseRefName: 'main', body: 'refreshed', lastEditedAt: at(8), includesCreatedEdit: true, userContentEdits: edits, timelineItems: events };
-    let reads = 0;
-    const execute = async (program: string, args: string[], options?: any) => {
-        if (args[1] !== 'graphql') return x.execute(program, args, options);
-        const native = JSON.parse(options.input).query.includes('closingIssuesReferences');
-        const links = !native || ++reads === 1 || retained ? [{ number: 5, url: x.f.issueUrl }] : [];
-        return JSON.stringify({ data: { viewer, repository: { nameWithOwner: REPOSITORY, pullRequest: {
-            ...original, closingIssuesReferences: page(links),
-        } } } });
+    pr.head.sha = next;
+    pr.body = 'Closes #5\n\nrefreshed';
+    pr.lastEditedAt = at(8);
+    const history = { id: 'original-pr', number: 314, url: pr.html_url, state: 'OPEN', headRefOid: next, headRefName: pr.head.ref,
+        baseRefName: 'main', body: pr.body, lastEditedAt: pr.lastEditedAt, includesCreatedEdit: true,
+        userContentEdits: page([
+            { id: 'after', diff: pr.body, editedAt: at(8), deletedAt: null, editor: pr.editor },
+            { id: 'saved', diff: 'Closes #5\n\n' + before, editedAt: at(2), deletedAt: null, editor: viewer },
+            { id: 'before', diff: before, editedAt: originalEdit, deletedAt: null, editor: pr.editor },
+        ]),
+        timelineItems: page([
+            { __typename: 'HeadRefForcePushedEvent', id: 'first', createdAt: at(-2), beforeCommit: { oid: 'd'.repeat(40) }, afterCommit: { oid: HEAD } },
+            { __typename: 'HeadRefForcePushedEvent', id: 'last', createdAt: at(5), beforeCommit: { oid: HEAD }, afterCommit: { oid: next } },
+        ]),
     };
-    const check = () => relinkPinCourier(x.f.store, execute, record, { ...dependabotPR(x.pr), head: next }, [job], async () => {});
-    const writes = x.f.state.calls.filter(call => call.includes('PATCH')).length;
-    if (!retained) {
-        await expect(check()).rejects.toThrow('remains unverified');
-        expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'uncertain', receipt: null });
-    } else {
-        x.pr.head.sha = next;
-        x.pr.body = 'Closes #5\n\nrefreshed';
-        Object.assign(edits.nodes[0], { diff: x.pr.body });
-        original.body = x.pr.body;
-        await adoptDependencyBot(x.f.store, execute, x.f.delivery.jobs, x.f.store.state.coordination!.pickup!, pinCourier);
-        expect(reads).toBe(2);
-        expect(x.f.store.getEffect(effect.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
-        await check();
-        const initial = x.f.store.getEffect(`harness:${record.id}:pr-body:314:${HEAD}`)!;
-        x.f.store.putEffect({ ...initial, status: 'rejected', receipt: null, dispatchedAt: '' });
-        const unlinked = async (program: string, args: string[], options?: any) => {
-            if (args[1] !== 'graphql') return x.execute(program, args, options);
-            return JSON.stringify({ data: { repository: { pullRequest: { ...original, closingIssuesReferences: page([]) } } } });
-        };
-        await expect(relinkPinCourier(x.f.store, unlinked, record, { ...dependabotPR(x.pr), head: next }, [job], async () => {}))
-            .rejects.toThrow('No verified original Office link');
+    const observed = { nativeReads: 0, historyReads: 0 };
+    const response = { firstHead: next, secondLinked: true, complete: true };
+    const execute: typeof x.execute = async (program, args, options) => {
+        const query = args[1] === 'graphql' && options?.input ? JSON.parse(options.input).query : '';
+        if (query.includes('userContentEdits')) {
+            observed.historyReads++;
+            history.userContentEdits.pageInfo.hasNextPage = !response.complete;
+        } else if (query.includes('closingIssuesReferences') && !query.includes('OfficePickupClosingIssues')) {
+            const first = ++observed.nativeReads === 1;
+            const links = first || response.secondLinked ? [{ number: 5, url: f.issueUrl }] : [];
+            return JSON.stringify({ data: { repository: { pullRequest: {
+                ...history, headRefOid: first ? response.firstHead : next, closingIssuesReferences: page(links),
+            } } } });
+        } else {
+            const result = await x.execute(program, args, options);
+            if (!query.includes('OfficePickupClosingIssues')) return result;
+            const closingRead = JSON.parse(result);
+            Object.assign(closingRead.data.repository.pullRequest, {
+                state: 'OPEN', headRefOid: pr.head.sha, baseRefOid: pr.base.sha, headRefName: pr.head.ref, baseRefName: pr.base.ref,
+            });
+            return JSON.stringify(closingRead);
+        }
+        return JSON.stringify({ data: { viewer, repository: { nameWithOwner: REPOSITORY, pullRequest: history } } });
+    };
+    return { next, execute, response, observed };
+}
+
+test.each(['linked', 'link-lost', 'returned-head', 'job-head-mismatch', 'claimed'] as const)(
+    'historical read-back on a live delivery handles %s without another PATCH', async scenario => {
+        const x = await adoptedRewrite(), { f, pr } = x, job = f.delivery.jobs[0];
+        const state = f.store.state.coordination!, record = state.adoptions![0];
+        f.state.fail = (_program, args) => args.includes('PATCH') ? 'timeout' : false;
+        await x.adopt();
+        const [effect] = bodyRevisionEffects(x);
+        expect(effect.status).toBe('uncertain');
+        expect(record.relinkError).toContain('could not be re-linked');
+
+        const { next, execute, response, observed } = historicalRewrite(x, effect);
+        job.head = next;
+        job.branch = pr.head.ref;
+        if (scenario === 'link-lost') response.secondLinked = false;
+        if (scenario === 'job-head-mismatch') pr.head.sha = HEAD;
+        if (scenario === 'returned-head' || scenario === 'job-head-mismatch') response.firstHead = HEAD;
+        if (scenario === 'claimed') f.store.activeClaims = () => [{ work: { kind: 'delivery', id: job.id } }] as any;
+        const writes = patchCount(x);
+        const blocked = () => f.store.state.events.filter(e => e.kind === 'pin-courier-blocked').length;
+        const events = blocked();
+        await adoptDependencyBot(f.store, execute, f.delivery.jobs, state.pickup!, pinCourier);
+        expect(record.relinkError).toBeUndefined();
+        expect(blocked()).toBe(events);
+        if (scenario === 'linked') {
+            expect(observed.nativeReads).toBe(2);
+            expect(f.store.getEffect(effect.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
+            const initial = f.store.getEffect('harness:' + record.id + ':pr-body:314:' + HEAD)!;
+            f.store.putEffect({ ...initial, status: 'rejected', receipt: null, dispatchedAt: '' });
+            response.secondLinked = false;
+            await expect(relinkPinCourier(f.store, execute, record, dependabotPR(pr), [job], async () => {}))
+                .rejects.toThrow('No verified original Office link');
+        } else {
+            expect(observed.nativeReads).toBe(scenario === 'claimed' ? 0 : scenario === 'link-lost' ? 2 : 1);
+            expect(f.store.getEffect(effect.id)).toMatchObject({ status: 'uncertain', receipt: null });
+        }
+        expect(patchCount(x)).toBe(writes);
+    });
+
+test.each(['selected', 'orphaned', 'skipped-number'] as const)('historical read-back checks a %s retry ID', async scenario => {
+    const x = await adoptedRewrite(), { f, pr } = x, job = f.delivery.jobs[0], state = f.store.state.coordination!;
+    let reads = 0;
+    const rejectPreflight: typeof x.execute = async (program, args, options) => {
+        const result = await x.execute(program, args, options);
+        if (args[1] !== 'graphql' || !JSON.parse(options.input).query.includes('closingIssuesReferences') || ++reads !== 3) return result;
+        const changed = JSON.parse(result);
+        changed.data.repository.pullRequest.body += ' changed during preflight';
+        return JSON.stringify(changed);
+    };
+    await adoptDependencyBot(f.store, rejectPreflight, f.delivery.jobs, state.pickup!, pinCourier);
+    const [base] = bodyRevisionEffects(x);
+    expect(base).toMatchObject({ status: 'rejected', receipt: null, dispatchedAt: '' });
+    expect(patchCount(x)).toBe(1);
+
+    f.state.fail = (_program, args) => args.includes('PATCH') ? 'timeout' : false;
+    await x.adopt();
+    const retry = f.store.getEffect(base.id + ':retry-1')!;
+    expect(retry).toMatchObject({ status: 'uncertain', receipt: null, expectedState: base.expectedState });
+    expect(retry.dispatchedAt).toBeTruthy();
+    expect(patchCount(x)).toBe(2);
+
+    if (scenario === 'orphaned') f.store.db.prepare('DELETE FROM effects WHERE id=?').run(base.id);
+    if (scenario === 'skipped-number') {
+        f.store.db.prepare('DELETE FROM effects WHERE id=?').run(retry.id);
+        retry.id = base.id + ':retry-2';
+        f.store.putEffect(retry);
     }
-    expect(x.f.state.calls.filter(call => call.includes('PATCH'))).toHaveLength(writes);
+    const { next, execute, observed } = historicalRewrite(x, retry);
+    Object.assign(job, { head: next, branch: pr.head.ref });
+    await adoptDependencyBot(f.store, execute, f.delivery.jobs, state.pickup!, pinCourier);
+    if (scenario === 'selected') {
+        expect(f.store.getEffect(base.id)).toEqual(base);
+        expect(f.store.getEffect(retry.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
+        expect(observed.nativeReads).toBe(2);
+    } else {
+        expect(f.store.getEffect(retry.id)).toMatchObject({ status: 'uncertain', receipt: null });
+        expect(observed.historyReads).toBe(0);
+    }
+    expect(patchCount(x)).toBe(2);
 });
+
+test.each(['eligible', 'ineligible', 'card-moved', 'incomplete-history', 'link-lost'] as const)(
+    'historical read-back before triage discovery respects %s', async scenario => {
+        const x = fixture(), { f, pr } = x;
+        await x.adopt();
+        const state = f.store.state.coordination!, record = state.adoptions![0];
+        state.triage = { enabled: true, generation: 1, assignee: 'JFusco' };
+        const card = f.state.cards.find(c => c.kind === 'Issue')!;
+        card.status = 'progress';
+        const issue = { key: 'GH-5', url: f.issueUrl, pickupStatus: 'In progress', assignee: 'JFusco', assignees: ['JFusco'],
+            pickupBoard: { project: 'project', item: card.id, field: 'status', option: 'progress', revision: '["value","2026-10-31T12:00:00Z"]' } } as AssignedIssue;
+        const context = { store: f.store, state, pickup: state.pickup!, dependencyStores: () => new Map([[f.store.project.id, f.store]]) };
+        const poll = (delivery: GitHubDelivery) => adoptDependencyBot(f.store, delivery.execute, delivery.jobs, state.pickup!, pinCourier,
+            undefined, undefined, current => pendingTrackerLink(context, delivery, [issue], current));
+        pr.body = 'Bot refreshed its description';
+        f.state.fail = (_program, args) => args.includes('PATCH') ? 'timeout' : false;
+        await poll(new GitHubDelivery(f.store, f.engine, x.execute));
+        const [effect] = bodyRevisionEffects(x);
+        expect(effect.status).toBe('uncertain');
+        expect(patchCount(x)).toBe(2);
+
+        const { execute, response, observed } = historicalRewrite(x, effect);
+        if (scenario === 'ineligible') issue.assignees = [];
+        if (scenario === 'card-moved') card.status = 'backlog';
+        if (scenario === 'incomplete-history') response.complete = false;
+        if (scenario === 'link-lost') response.secondLinked = false;
+        const delivery = new GitHubDelivery(f.store, f.engine, execute);
+        await poll(delivery);
+        expect(delivery.jobs).toHaveLength(0);
+        expect(patchCount(x)).toBe(2);
+        if (scenario === 'eligible') {
+            expect(observed.nativeReads).toBe(2);
+            expect(f.store.getEffect(effect.id)).toMatchObject({ status: 'verified', receipt: { kind: 'historical-body-edit', historicalHead: HEAD } });
+            await delivery.discover([issue]);
+            expect(delivery.jobs).toHaveLength(1);
+            expect(delivery.jobs[0]).toMatchObject({ key: 'GH-5', pr: 314, admission: { kind: 'linked-pr' } });
+        } else {
+            expect(observed.nativeReads).toBe(scenario === 'ineligible' ? 0 : scenario === 'link-lost' ? 2 : 1);
+            expect(f.store.getEffect(effect.id)).toMatchObject({ status: 'uncertain', receipt: null });
+        }
+        expect(record.status).toBe('adopted');
+    });

@@ -13,7 +13,6 @@ const operator = { __typename: 'User', login: 'JFusco', databaseId: 12 };
 const time = (s: number) => new Date(Date.UTC(2026, 1, 2, 3, 4, s)).toISOString();
 const page = <T>(nodes: T[]) => ({ nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false } });
 function fixture() {
-    const store = { project: { id: 'project', target: 'main', repository, repo: '/fixture' } } as Store;
     const edits = page([
         { id: 'replacement', editedAt: time(6), deletedAt: null, diff: 'new', editor: bot },
         { id: 'write', editedAt: time(4), deletedAt: null, diff: 'Closes #18\n\nold', editor: { ...operator } },
@@ -31,6 +30,8 @@ function fixture() {
         authorization: 'office-harness', expectedState: { key }, status: 'uncertain', receipt: null, error: 'timeout',
         dispatchedAt: time(3), writer: { principal: 'operator', login: operator.login, repository, projectId: 'project', operation: 'pr-edit',
             grant: { kind: 'operator' }, binding: { adapter: op.operation, target: url, expectedDigest: changeDigest(op) } } } as EffectIntent;
+    const store = { project: { id: 'project', target: 'main', repository, repo: '/fixture' },
+        getEffect: (id: string) => id === effect.id ? effect : undefined } as Store;
     const execute = async () => JSON.stringify({ data: { viewer: operator, repository: { nameWithOwner: repository, pullRequest: pr } } });
     return { effect, edits, events, pr, read: () => historicalLinkEdit(store, execute, effect, binding) };
 }
@@ -49,12 +50,15 @@ test('the bot may overwrite text before the next force push', async () => {
     expect(await read()).toMatchObject({ kind: 'historical-body-edit', historicalHead: old });
 });
 
-test.each(['human-overwrite', 'unordered', 'tied', 'return', 'actor', 'writer', 'target', 'digest', 'text', 'deleted', 'page', 'missing', 'unbound', 'late', 'overlap', 'new-head', 'branch', 'edited'])(
+test.each(['human-overwrite', 'identical-overwrite', 'unordered', 'tied', 'edit-tie', 'return', 'actor', 'writer', 'target',
+    'digest', 'text', 'deleted', 'page', 'missing', 'unbound', 'late', 'stale-dispatch', 'overlap', 'new-head', 'branch', 'edited'])(
     'ambiguous %s evidence never settles a write', async reason => {
         const { effect, edits, events, pr, read } = fixture();
         if (reason === 'human-overwrite') edits.nodes[0].editor = { ...operator };
+        if (reason === 'identical-overwrite') pr.body = edits.nodes[0].diff = edits.nodes[1].diff;
         if (reason === 'unordered') events.nodes.reverse();
         if (reason === 'tied') events.nodes[1].createdAt = time(6);
+        if (reason === 'edit-tie') pr.lastEditedAt = edits.nodes[0].editedAt = time(4);
         if (reason === 'return') {
             events.nodes.push({ ...events.nodes[0], id: 'return', createdAt: time(8) });
             events.totalCount++;
@@ -69,6 +73,11 @@ test.each(['human-overwrite', 'unordered', 'tied', 'return', 'actor', 'writer', 
         if (reason === 'missing') events.totalCount++;
         if (reason === 'unbound') events.nodes[1].beforeCommit.oid = current;
         if (reason === 'late') effect.dispatchedAt = time(8);
+        if (reason === 'stale-dispatch') {
+            edits.nodes[1].editedAt = time(64);
+            events.nodes[1].createdAt = time(65);
+            pr.lastEditedAt = edits.nodes[0].editedAt = time(66);
+        }
         if (reason === 'overlap') events.nodes[1].createdAt = time(4);
         if (reason === 'new-head') pr.headRefOid = old;
         if (reason === 'branch') pr.headRefName = 'foreign';

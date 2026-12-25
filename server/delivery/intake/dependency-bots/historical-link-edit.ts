@@ -3,6 +3,7 @@ import { changeDigest } from '../../../github/identity/write-boundary';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { projectGraphql, type Execute } from '../../board/project-graphql';
+import { activeEffectId } from '../../harness/effect';
 import type { Store } from '../../../store/store';
 import type { EffectIntent } from '../../../../src/shared';
 import { OPERATOR_LOGIN } from '../../../github/identity/office-authors';
@@ -44,14 +45,15 @@ export async function historicalLinkEdit(store: Store, execute: Execute, effect:
     const key = (effect.expectedState as { key?: string })?.key;
     const match = typeof key === 'string' && /^pr-body:([1-9]\d*):([a-f0-9]{40}):body-([a-f0-9]{64})$/.exec(key);
     const dispatched = Date.parse(effect.dispatchedAt);
-    if (!match || Number(match[1]) !== number || match[2] === current || effect.id !== `harness:${adoption}:${key}` ||
+    if (!match || Number(match[1]) !== number || match[2] === current ||
         effect.attemptId !== adoption || effect.authorization !== 'office-harness' || effect.operation !== 'github-pr-body' ||
         !isDeepStrictEqual(effect.work, { projectId, kind: 'delivery', id: adoption }) ||
         !isDeepStrictEqual(effect.payload, { issue }) || effect.target !== `https://github.com/${repository}/pull/${number}` ||
         !['uncertain', 'dispatching'].includes(effect.status) || !Number.isFinite(dispatched) || effect.receipt != null ||
         !writer || writer.principal !== 'operator' || writer.login !== OPERATOR_LOGIN || writer.repository !== repository ||
         writer.projectId !== projectId || writer.grant?.kind !== 'operator' || writer.operation !== 'pr-edit' ||
-        writer.binding?.target !== effect.target || writer.binding.adapter !== effect.operation || writer.binding.expectedDigest !== changeDigest(effect)) return;
+        writer.binding?.target !== effect.target || writer.binding.adapter !== effect.operation || writer.binding.expectedDigest !== changeDigest(effect) ||
+        effect.id !== activeEffectId(store, `harness:${adoption}:${key}`)) return;
     const [owner, name] = repository.split('/');
     const parsed = answer.safeParse(await projectGraphql(store, execute, query, { owner, name, number }));
     if (!parsed.success) return;
@@ -70,7 +72,7 @@ export async function historicalLinkEdit(store: Store, execute: Execute, effect:
     const original = edits[position], saved = edits[position - 1], overwritten = edits[position - 2];
     const when = Date.parse(saved.editedAt), old = match[2];
     if (saved.editor.__typename !== 'User' || saved.editor.login !== viewer.login || saved.editor.databaseId !== viewer.databaseId ||
-        !bot(overwritten) || saved.diff !== `Closes #${issue}\n\n${original.diff}` ||
+        !bot(overwritten) || overwritten.diff === saved.diff || saved.diff !== `Closes #${issue}\n\n${original.diff}` ||
         Date.parse(original.editedAt) >= dispatched || when < Math.floor(dispatched / 1000) * 1000 || when > dispatched + 60_000) return;
     const start = pushes.filter(p => Date.parse(p.createdAt) <= when).length - 1;
     const first = pushes[start], last = pushes[start + 1];
