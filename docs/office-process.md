@@ -1601,6 +1601,13 @@ Hands-off projects keep their own rules, and the implement rule above is unchang
 
 ### Transient GitHub stops
 
+A delivery stop can carry `githubFailure` when the same error object from a metered GitHub CLI invocation
+reaches the stop handler during that step, with the same job, stage, head and PR. Retry history keeps that
+observation when a timer is planned. The invocation ID is local. The endpoint family, read-only declaration,
+observed process start and optional first included HTTP status do not prove which wire request failed or
+whether a write reached GitHub. Wrapped errors, text alone and historical records supply no such binding.
+This evidence never authorizes a retry, settles an Effect or clears a hold.
+
 A delivery stop on a transient GitHub failure is retried by the harness itself, without a person and
 without resending any write (`server/delivery/attempts/`, planned by `reconcileReadRetries` on the tick,
 IT's pass and the `reconcile-read-retries` command alike).

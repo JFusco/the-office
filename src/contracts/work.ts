@@ -46,7 +46,23 @@ export type BlockedCause = 'needs-decision' | 'failed' | 'interrupted' | 'unconf
 export type CountedCause = BlockedCause | 'awaiting-repair';
 /** Harness-classified reason a stage stopped. Labels the stop only; it grants no retry or authority. */
 export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'uncertain-effect' | 'transient' | 'paused' | 'hold' | 'authority' | 'release-marker' | 'unclassified';
+export interface GitHubFailure {
+    invocation: string;
+    failedAt: string;
+    job: string;
+    stage: string;
+    head: string;
+    pr?: number;
+    family: string;
+    declaredReadOnly: boolean;
+    process: 'spawned' | 'unobserved';
+    providerDispatch: 'unknown';
+    firstHeaderStatus?: number;
+}
+
 export interface StopReason {
+    /** Diagnostic only. Absent on historical or unattributable stops. */
+    githubFailure?: GitHubFailure;
     /** An unfinished planning handoff needs ownership checks even without authenticated findings. */
     planningHold?: true;
     /** Only harness-observed planning refusal counts. Historical stops lack the findings. */

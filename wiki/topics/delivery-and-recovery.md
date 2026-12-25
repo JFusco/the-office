@@ -279,3 +279,5 @@ A staging promotion can cover several tickets. Recover an uncertain creation aga
 [Project recovery and learning](../journal/2026-12-18-project-recovery-ownership.md) keeps delivery decisions with the owning project and verified lessons with Harper.
 
 A stopped card request and a failed writer can both hold the same job. The local report separates automatic and explicit checks and names evidence still needed before retirement. [Explain closed delivery holds](../journal/2026-12-25-retirement-reasons.md)
+
+A delivery stop can identify a failed GitHub CLI invocation by error identity and candidate. The process and first response header are observations only. They cannot establish dispatch or settle a write. Historical stops remain unchanged. [Identify failed GitHub invocations at delivery stops](../journal/2026-12-25-delivery-stop-evidence.md)
