@@ -7,6 +7,7 @@ import { records, writeThread } from '../../telemetry/attribution/records';
 import { schema, type Context } from '../../../../server/workers/subscription/request';
 import { reserve } from '../../../../server/workers/subscription/slot';
 import { admit } from '../../../../server/workers/subscription/admit';
+import { CommandFailure } from '../../../../server/workers/process';
 import type { CommandOptions } from '../../../../server/workers/spawn-command';
 
 // Never consult real machine policy or workspace ancestors in these tests.
@@ -21,6 +22,10 @@ vi.mock('node:fs', async importOriginal => {
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
+
+export function nativeLimit(): never {
+    throw Object.assign(new CommandFailure('limit', 'other', true), { nativeExitCode: 1 });
+}
 
 export function fixture(provider: Context['provider']) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pilot-')));
@@ -51,16 +56,17 @@ export function fixture(provider: Context['provider']) {
     const answer = '{"answer":"0a14123456789abcdef01234-50"}', model = 'claude-opus-5-5';
     const rows: any[] = provider === 'claude' ? [
         { type:'system', subtype:'init', tools:[], mcp_servers:[], session_id:session, model },
-        { type:'assistant', session_id:session, message:{ model, content:[{type:'text',text:answer}] } },
-        { type:'result', subtype:'success', is_error:false, result:answer, session_id:session, num_turns:1, modelUsage:{[model]:{}} },
+        { type:'assistant', session_id:session, message:{ id:'msg_1', model, content:[{type:'text',text:answer}] } },
+        { type:'result', subtype:'success', is_error:false, result:answer, session_id:session, num_turns:1, permission_denials:[], modelUsage:{[model]:{}} },
     ] : [
         { type:'thread.started',thread_id:session }, {type:'turn.started'},
         { type:'item.completed',item:{type:'agent_message',text:answer} }, { type:'turn.completed' },
     ];
     const log: any[] = records(session, null);
+    log.at(-1).payload.last_agent_message = answer;
     Object.assign(log[0].payload, {cwd: join(root,'empty'), model_provider:'openai', cli_version:'0.180.0'});
     const state = {
-        ctx, external, controller, auth, login, rows, log, now, dir, checked:0, approved:true, launches: [] as string[][],
+        ctx, external, controller, auth, login, rows, log, now, dir, checked:0, approved:true, failRelease:false, holds: [] as string[], launches: [] as string[][],
         client: { path:join(home,provider), verify: () => {} },
         before: (_args: string[], _options: CommandOptions) => {},
         onRun: () => {},
@@ -69,6 +75,7 @@ export function fixture(provider: Context['provider']) {
     const claim = () => reserve(join(dir, 'slot'), () => state.now);
     async function run() {
         const slot = claim();
+        if (state.failRelease) slot.release = () => { throw Error('synthetic release failure'); };
         try {
             return await admit(ctx, slot, state.client, async (path, args, options={}) => {
                 const probe = args.includes('status');
@@ -87,7 +94,7 @@ export function fixture(provider: Context['provider']) {
                 options.onOutput!('stdout',output);
                 state.onRun();
                 return output;
-            }, async () => state.approved, () => state.now, controller.signal);
+            }, async () => state.approved, () => state.now, controller.signal, step => state.holds.push(step));
         } finally { slot.close(); }
     }
     return { state, run, claim };

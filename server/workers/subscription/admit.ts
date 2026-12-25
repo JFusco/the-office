@@ -5,15 +5,17 @@ import { boundary } from './boundary';
 import { account, codexRevision } from './account';
 import { exercise } from './exercise';
 import { argumentsFor, environment, type Context } from './request';
-import { outcome } from './result';
+import { outcome, type Verification } from './result';
 import type { reserve } from './slot';
 import type { nativeClient } from './client';
 import type { confirmSettings } from './approval';
 
+export type ReportHold = (step: Verification) => void;
 export type Decision = 'declined' | 'held' | 'limit' | 'completed';
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
-    execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal): Promise<Decision> {
+    execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal,
+    reportHold?: ReportHold): Promise<Decision> {
     const options = () => ({ cwd: join(ctx.root, 'empty'), replaceEnv: environment(ctx), timeout: 10_000, signal });
     function active() {
         signal.throwIfAborted();
@@ -35,6 +37,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
     }
 
     let dispatched = false;
+    let step: Verification = 'client exit';
     try {
         active();
         const identity = await identify(), start = now();
@@ -67,11 +70,18 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
             failed = true;
         }
         if (!dispatched || signal.aborted) throw Error('Unverified launch');
-        const decision = outcome(ctx, stdout, started, failed);
+        const decision = outcome(ctx, stdout, started, failed, name => { step = name; });
+        step = 'executable identity';
         client.verify();
+        step = 'account confirmation';
         if (await identify() !== identity) throw Error('Changed login');
         signal.throwIfAborted();
+        step = 'reservation release';
         slot.release();
         return decision;
-    } catch { return dispatched ? 'held' : 'declined'; }
+    } catch {
+        if (!dispatched) return 'declined';
+        reportHold?.(step);
+        return 'held';
+    }
 }
