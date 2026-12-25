@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-25-guard-a-manual-subscription-run-e30099c400.md]
+issue: 'https://github.com/jfusco/the-office/issues/2297'
+issues: ['https://github.com/jfusco/the-office/issues/2297']
 ---
 
 # A manual check for subscription limits
