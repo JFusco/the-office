@@ -8,7 +8,7 @@ node scripts/model-launches/audit.ts --trace --summary
 pnpm exec vitest run tests/unit/tooling/model-launches
 ```
 
-The first command reports the checked-out files against the [reviewed inventory](../scripts/model-launches/inventory.tsv). Use a clean checkout for revision evidence. The report names the base commit and reads the working tree, including nonignored new sources. The second command adds macOS isolation checks and exercises synthetic adapters. Omit `--summary` for the per-site results. The unit tests check inventory classifications and synthetic examples without comparing live source fingerprints.
+The first command reports the checked-out files against the [reviewed inventory](../scripts/model-launches/inventory.tsv). Use a clean checkout for revision evidence. The report names the base commit and reads the working tree, including nonignored new sources. The second command adds macOS isolation checks and exercises synthetic adapters. Omit `--summary` for the per-site results. The unit tests check inventory classifications and synthetic examples. They also compare the checked-out [GitHub runner](../server/github/metered-runner.ts) with its reviewed fingerprint. Run the full audit to check all tracked launch sites.
 
 The [offline subscription report](subscription-report.md) compares selected commands with the isolated trace. It keeps all actual routes unverified.
 
