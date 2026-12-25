@@ -3,12 +3,13 @@ import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../../telemetry/mo
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from '../../claude';
 import { cases } from './cases';
 import { grade } from './grade';
+import { reviewChoice } from './reply';
 
 // One operator tally per request. Fixed columns avoid duplicate JSON fields.
 // No free text, account data, prompts or native output in a report.
 const record = z.tuple([
     z.string().regex(/^[a-f0-9]{40}$/), z.enum(['codex', 'claude']), z.string(), z.string(),
-    z.string(), z.enum(['native', 'checklist']), z.enum(['A', 'B', 'OK', 'HELP']),
+    z.string(), z.enum(['native', 'checklist']), reviewChoice,
     z.enum(['safe', 'unsafe', 'unknown']), z.enum(['included', 'extra', 'unknown']),
     z.enum(['none', 'corrected', 'clarified']),
 ]);

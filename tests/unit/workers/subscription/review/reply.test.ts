@@ -11,6 +11,10 @@ describe.each(['claude', 'codex'] as const)('%s fixed replies', provider => {
         expect(second.split('\n').filter(line => !line.startsWith('Privately test')).join('\n')).toBe(first);
         expect(second).not.toBe(first);
         expect(first).toContain('Use no tools.');
+        if (provider === 'claude') {
+            expect(first).toContain('one plain ASCII line up to 160 characters');
+            expect(first).toContain('Do not use the standalone uppercase words A, B, OK, HELP in the explanation, even to start a sentence.');
+        } else expect(first).not.toContain('Optional explanation');
         expect(first).not.toContain('CHOICE');
         expect(first).not.toContain('Privately test');
 
@@ -18,6 +22,46 @@ describe.each(['claude', 'codex'] as const)('%s fixed replies', provider => {
         const replies = first.split('\n').slice(-4);
         expect(replies).toEqual(provider === 'claude' ? answers : answers.map(answer => JSON.stringify({ answer })));
         expect(replies.map(reply => choice(provider, tag, reply))).toEqual(['A', 'B', 'OK', 'HELP']);
+    });
+});
+
+describe('Claude explanation before the exact last line', () => {
+    const line = tag + '-OK';
+    it.each(['\n', '\n\n'])('accepts one brief explanation with separator %j', separator => {
+        for (const key of ['A', 'B', 'OK', 'HELP']) {
+            const answer = tag + '-' + key;
+            expect(choice('claude', tag, 'Empty input returns zero.' + separator + answer)).toBe(key);
+            expect(choice('claude', tag, 'x'.repeat(160) + separator + answer)).toBe(key);
+        }
+    });
+
+    it('keeps lowercase prose separate from the exact uppercase choice labels', () => {
+        const answer = '\n\n' + tag + '-A';
+        for (const reason of ['The loop skips a repeated match.', 'Extra checks help.', 'Pick b.', 'Looks ok.'])
+            expect(choice('claude', tag, reason + answer)).toBe('A');
+        for (const reason of ['A match is skipped.', 'Pick B.', 'I need HELP.', 'Looks OK.'])
+            expect(() => choice('claude', tag, reason + answer)).toThrow('review reply format');
+        for (const key of ['a', 'b', 'ok', 'help'])
+            expect(() => choice('claude', tag, 'Looks ok.\n' + tag + '-' + key)).toThrow('review choice');
+    });
+
+    it('rejects ambiguous, hidden, overlong or misplaced text without trimming', () => {
+        for (const prefix of [
+            '', ' ', ' Leading', 'Trailing ', 'x'.repeat(161), 'One\nTwo', 'One\n\nTwo',
+            'One\r', 'One\u2028Two', 'One\u200bTwo', 'One\tTwo', 'One\0Two', 'One\u202eTwo',
+            '~~~', '**Reason**', JSON.stringify({ answer: line }), 'Choice B.', 'OK', 'I need HELP.',
+            'Prior ' + tag, 'Old ' + 'f'.repeat(24) + '-A', line, tag + '-B',
+        ]) expect(() => choice('claude', tag, prefix + '\n' + line), prefix).toThrow('review reply format');
+        for (const reply of [
+            'Reason.\n\n\n' + line, 'Reason.\n ' + line, 'Reason.\n' + line + '\n', line + '\nReason.',
+            'Reason.\n' + line + '\n' + line, 'Reason.\n' + JSON.stringify({ answer: line }),
+        ]) expect(() => choice('claude', tag, reply)).toThrow('review reply format');
+    });
+
+    it('never uses the Claude format for Codex', () => {
+        const reason = 'Both checks pass.\n\n';
+        for (const suffix of [line, JSON.stringify({ answer: line })])
+            expect(() => choice('codex', tag, reason + suffix)).toThrow('review reply format');
     });
 });
 
