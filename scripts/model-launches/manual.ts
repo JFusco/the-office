@@ -13,7 +13,9 @@ const messages = {
 };
 
 try {
-    const result = await manual(process.argv.slice(2), controller.signal);
+    const result = await manual(process.argv.slice(2), controller.signal, step => {
+        console.error('Could not verify ' + step + '.');
+    });
     console.log(messages[result]);
     if (result !== 'completed') process.exitCode = 1;
 } catch {

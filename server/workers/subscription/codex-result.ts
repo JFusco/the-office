@@ -4,9 +4,11 @@ import { attributedThread } from '../../telemetry/attributed-thread';
 import { readBoundedNoFollowSync } from '../../store/owned-artifact';
 import { createdAt, dayDirs, ROLLOUT_MAX_BYTES } from '../../telemetry/codex-rollout-file';
 import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../telemetry/model-routes';
+import { initialCatalog } from './catalog';
 import type { Context } from './request';
 
-export function codexResult(ctx: Context, rows: Record<string, any>[], started: number) {
+export function codexResult(ctx: Context, rows: Record<string, any>[], started: number,
+    checking: (step: 'Codex receipt' | 'Codex request count') => void) {
     if (rows[0]?.type !== 'thread.started' || rows[1]?.type !== 'turn.started' || rows.at(-1)?.type !== 'turn.completed')
         throw Error('Invalid Codex turn');
     const items = rows.slice(2, -1);
@@ -15,10 +17,18 @@ export function codexResult(ctx: Context, rows: Record<string, any>[], started: 
         !['reasoning','agent_message'].includes(e.item?.type))) throw Error('Unexpected Codex output');
     const id = rows[0].thread_id, answer = messages[0].item.text;
     if (typeof answer !== 'string') throw Error('Invalid Codex answer');
+    checking('Codex receipt');
     const text = inspectCodexThread(ctx, id, started, answer);
+    checking('Codex request count');
     const parsed = attributedThread(text, { id, parent: null }, 'writer', CODEX_DEFAULT_MODEL, CODEX_DEFAULT_EFFORT);
     if (parsed.requests.length !== 1) throw Error('Unexpected request count');
     return answer;
+}
+
+function matchesReply(content: unknown, kind: 'Text' | 'output_text', answer?: string) {
+    return answer !== undefined && Array.isArray(content) && content.length > 0 &&
+        content.every(part => part?.type === kind && typeof part.text === 'string') &&
+        content.map(part => part.text).join('') === answer;
 }
 
 // Inspect only the exact new thread. A named refusal must have no recorded answer.
@@ -42,24 +52,43 @@ export function inspectCodexThread(ctx: Context, id: unknown, started: number, a
     const meta = JSON.parse(data.text.split('\n', 1)[0]);
     if (meta.type !== 'session_meta' || meta.payload.id !== id || meta.payload.cwd !== join(ctx.root, 'empty') ||
         meta.payload.model_provider !== 'openai' || meta.payload.cli_version !== '0.180.0') throw Error('Wrong context');
-    let assistantSeen = false;
+    let completed = false, agentSeen = false;
+    let assistantSeen = false, index = 0, startedFirst = false;
     for (const line of data.text.split('\n')) {
         if (!line.trim()) continue;
         const { type, payload } = JSON.parse(line);
+        if (index === 1) startedFirst = type === 'event_msg' && payload.type === 'task_started';
+        const catalogPosition = index++ === 2 && startedFirst;
+        if (type === 'response_item' && catalogPosition && initialCatalog(payload)) continue;
+        if (type === 'token_usage_record' && payload.model !== undefined && payload.model !== CODEX_DEFAULT_MODEL)
+            throw Error('Conflicting response model');
+        if (type === 'event_msg') {
+            if (!['task_started', 'thread_settings_applied', 'item_completed', 'token_count', 'task_complete'].includes(payload.type) ||
+                payload.error != null || (payload.type === 'item_completed' &&
+                    !['UserMessage', 'AgentMessage', 'Reasoning'].includes(payload.item?.type)))
+                throw Error('Unexpected Codex activity');
+            if (payload.type === 'item_completed' && payload.item?.type === 'AgentMessage') {
+                if (agentSeen || !matchesReply(payload.item.content, 'Text', answer))
+                    throw Error('Contradictory assistant output');
+                agentSeen = true;
+            }
+            if (payload.type === 'task_complete') {
+                if (completed || (answer !== undefined ? payload.last_agent_message !== answer : payload.last_agent_message != null))
+                    throw Error('Contradictory completion');
+                completed = true;
+            }
+        }
         if (type === 'response_item' && !['message', 'reasoning'].includes(payload.type))
             throw Error('Unexpected response item');
         if (type === 'turn_context' && (payload.model !== CODEX_DEFAULT_MODEL ||
             (payload.effort !== undefined && payload.effort !== CODEX_DEFAULT_EFFORT)))
             throw Error('Wrong turn context');
         if (type === 'response_item' && payload.type === 'message' && payload.role === 'assistant') {
-            const { content } = payload;
-            if (assistantSeen || answer === undefined || !Array.isArray(content) || !content.length ||
-                content.some(part => part?.type !== 'output_text' || typeof part.text !== 'string') ||
-                content.map(part => part.text).join('') !== answer) throw Error('Contradictory assistant output');
+            if (assistantSeen || !matchesReply(payload.content, 'output_text', answer))
+                throw Error('Contradictory assistant output');
             assistantSeen = true;
         }
-        if (type === 'event_msg' && payload.type === 'task_complete' && payload.last_agent_message != null &&
-            payload.last_agent_message !== answer) throw Error('Contradictory completion');
     }
+    if (answer !== undefined && !completed) throw Error('Missing completion');
     return data.text;
 }
