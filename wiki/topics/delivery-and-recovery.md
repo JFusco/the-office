@@ -1,6 +1,6 @@
 # GitHub delivery and recovery
 
-The [manual subscription pilot](../../docs/manual-subscription.md) has one reservation for both clients. Each reply must carry the current exercise code and correct sum. A confirmed limit ends the attempt. A lost result holds the reservation until the operator reconciles it. The terminal identifies the failed check. A Codex catalog or a Claude screen refresh alone does not establish tool use. Ordinary worker recovery is unchanged.
+The [manual subscription pilot](../../docs/manual-subscription.md) has one reservation for both clients. Each reply must carry the current exercise code. Addition requires the correct sum. A [fixed code review](../../docs/subscription-review.md) requires a single valid selection, with accuracy graded separately. A confirmed limit ends the attempt. A lost result holds the reservation until the operator reconciles it. The terminal identifies the failed check. A Codex catalog or a Claude screen refresh alone does not establish tool use. Ordinary worker recovery is unchanged.
 
 The [subscription report](../../docs/subscription-report.md) separates adapter samples from verified provider observations. Its synthetic results cannot authorize a launch, prove a charge or replace a receipt.
 

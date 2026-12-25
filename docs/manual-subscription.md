@@ -1,10 +1,10 @@
 # One manual subscription run
 
-The optional [manual command](../scripts/model-launches/manual.ts) asks one native client to solve a fresh addition problem. It never accepts a job, arbitrary prompt, checkout, API key or fallback model. It has no scheduler, HTTP endpoint or connection to the Office ticket queue. Existing deliveries, including their quota and recovery policies, continue unchanged.
+The optional [manual command](../scripts/model-launches/manual.ts) asks one native client to solve a fresh addition problem or perform a [fixed synthetic code review](subscription-review.md) with a separate opt-in. It never accepts a job, arbitrary prompt, checkout, API key or fallback model. It has no scheduler, HTTP endpoint or connection to the Office ticket queue. Existing deliveries, including their quota and recovery policies, continue unchanged.
 
 ## Before starting
 
-Use a local Mac terminal in the Office checkout. The pilot is off unless you pass the enable flag and confirm the conditions for that one request. The two commands below are alternatives. Each approved invocation sends a real request and uses plan allowance.
+Use a local Mac terminal in the Office checkout. The pilot is off unless you pass the enable flag and confirm the conditions for that one request. The two commands below are alternatives for addition. The same account and spending checks apply to every fixed review. Each approved invocation sends a real request and uses plan allowance.
 
 ```sh
 pnpm exec tsx scripts/model-launches/manual.ts --enable codex
@@ -22,7 +22,7 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable claude
 
 Use the same candidate revision throughout. Run the isolated denial tests first with `pnpm exec vitest run tests/unit/workers/subscription/admit.test.ts -t "prevents dispatch"`. A denied configuration must launch zero model requests. Then check the account and run the command above once for Codex. Evaluate Claude separately after the first attempt has ended and the reservation is free. Never clear an uncertain reservation to continue the exercise.
 
-Office generates a fresh 96-bit random code locally. The client gets two numbers and the code, without the sum. It must return a single JSON field containing the same code and correct sum. A reply from another attempt fails even if the numbers happen to match. An extra answer, duplicate field, tool call or unexpected model also prevents acceptance.
+For addition, Office generates a fresh 96-bit random code locally. The client gets two numbers and the code, without the sum. It must return a single JSON field containing the same code and correct sum. A reply from another attempt fails even if the numbers happen to match. An extra answer, duplicate field, tool call or unexpected model also prevents acceptance.
 
 For each provider, record the revision, provider, date and outcome privately. Record `completed` as passed for that attempt only. Record `disabled`, `declined`, `busy`, `limit` and `held` as inconclusive and stop. Record a `held` attempt as failed only if separate reconciliation evidence establishes a specific violation. Omit account identifiers, the code, provider output and private settings. A pass covers the local execution and observed client events. It cannot establish the final bill, count hidden provider operations or qualify unattended work.
 
@@ -32,11 +32,11 @@ The [client pins](../server/workers/subscription/client.ts) cover the Apple Sili
 
 The command checks native sign-in before and after confirmation, then again before releasing a result or limit. It uses the CLI's existing local sign-in, an empty disposable working directory, fixed arguments and a replacement environment. It checks the exact executable, directory, schema, environment, cancellation, deadline and exclusive claim at the shared spawn boundary. Codex uses the local file login and compares file metadata without opening it. Claude uses its native account status. The pilot rejects unsupported managed configuration and does not change machine policy.
 
-One launch uses GPT-6 Astra at high effort or Claude Opus 5.5 at medium effort. The result must match the expected answer and native model evidence. Codex uses only the new thread's own usage record. Claude uses its assistant message and terminal result. The command reports a disposition without printing account details or provider output. Normal native client records remain subject to the client's retention settings.
+One launch uses GPT-6 Astra at high effort or Claude Opus 5.5 at medium effort. Office checks native model evidence for both tasks. Addition requires the expected sum. A fixed review requires one valid selection for the current request, with accuracy scored separately. Codex uses only the new thread's own usage record. Claude uses its assistant message and terminal result. The command reports a disposition without printing account details or provider output. Normal native client records remain subject to the client's retention settings.
 
 ### What counts as one answer
 
-- **Codex.** A new 0.180.0 thread can start with a [developer catalog](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/context/world_state/top_level_tools.rs#L363-L372) of available tools. Office recognizes only the initial declaration for the pinned built-ins, directly after the first task start. A tool call, tool output, late catalog, conflicting model or completion error still holds the reservation. The live stream must agree with the single native completion and the expected answer. The thread must record exactly one request. Any assistant message or completed agent message must also agree.
+- **Codex.** A new 0.180.0 thread can start with a [developer catalog](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/context/world_state/top_level_tools.rs#L363-L372) of available tools. Office recognizes only the initial declaration for the pinned built-ins, directly after the first task start. A tool call, tool output, late catalog, conflicting model or completion error still holds the reservation. The live stream must agree with the single native completion. The thread must record exactly one request. Any assistant message or completed agent message must also agree.
 - **Claude.** The pinned client can emit a screen refresh before initialization. Office tolerates that same-session notification anywhere, including after the result. On success, it also allows same-session thinking progress counts after initialization and before the first assistant block. Neither notification can carry additional fields. Claude can also [send a separate event for each content block](https://code.claude.com/docs/en/agent-sdk/streaming-output#message-flow). One optional thinking block followed by one text block must share the same response ID, session and pinned model. The text must match the terminal result. A second answer, subagent, tool, conflicting provider or incomplete response holds the reservation.
 
 These checks validate the reported activity. They cannot establish that a provider has no internal tools.
@@ -54,7 +54,7 @@ These checks establish the tested configuration behavior. Neither a successful s
 
 - **Disabled or declined** means no model request was sent.
 - **Limit** means the client reported a subscription refusal. An additional, unrecognized native error keeps the reservation on hold even when the terminal reports a limit. Wait for the provider to restore included usage. A new attempt requires a new manual decision.
-- **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the answer is wrong or completion evidence is missing.
+- **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the addition answer is wrong, the review reply is invalid or completion evidence is missing.
 
 For a held attempt, the terminal identifies the check Office could not verify. For instance, a Codex receipt failure calls for checking the matching native record, while an account confirmation failure calls for reconciling the login. Cancellation before result verification can appear as a client exit. Cancellation during the account recheck can appear as an account confirmation failure. This label never includes a raw provider error or response. It cannot establish whether an earlier step succeeded remotely.
 

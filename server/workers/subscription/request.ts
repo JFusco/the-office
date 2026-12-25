@@ -1,3 +1,4 @@
+import type { Review } from './review/selection';
 import { join } from 'node:path';
 import type { Provider } from '../../telemetry/subscription/boundary';
 import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../telemetry/model-routes';
@@ -15,6 +16,7 @@ export interface Context {
     root: string;
     session: string;
     tag: string;
+    review?: Review;
 }
 
 export function environment({ provider, home, user, root }: Context) {

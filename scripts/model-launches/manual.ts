@@ -4,7 +4,11 @@ const controller = new AbortController();
 for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(name, () => controller.abort());
 
 const messages = {
-    disabled: 'Disabled. Use --enable codex or --enable claude in a local Mac terminal.',
+    A: 'Verified review selection A.',
+    B: 'Verified review selection B.',
+    OK: 'Verified review selection OK.',
+    HELP: 'Verified review selection HELP.',
+    disabled: 'Disabled. Use --enable codex|claude, or --enable-review codex|claude 01-10 native|checklist, in a local Mac terminal.',
     busy: 'Cannot reserve the pilot. Check for an active attempt or an unresolved hold.',
     declined: 'Stopped before the model request. Check sign-in, client and approval.',
     limit: 'Subscription limit reached. Stopped without retry or substitution.',
@@ -17,7 +21,7 @@ try {
         console.error('Could not verify ' + step + '.');
     });
     console.log(messages[result]);
-    if (result !== 'completed') process.exitCode = 1;
+    if (!['completed', 'A', 'B', 'OK', 'HELP'].includes(result)) process.exitCode = 1;
 } catch {
     console.error('Unable to verify the pilot. Check client installation and reservation before continuing.');
     process.exitCode = 1;
