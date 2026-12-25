@@ -1,5 +1,7 @@
 ---
 topics: [delivery-and-recovery]
+issue: 'https://github.com/jfusco/the-office/issues/2350'
+issues: ['https://github.com/jfusco/the-office/issues/2350']
 ---
 # Retain superseded writers on explicit closure
 
