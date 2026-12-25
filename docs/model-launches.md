@@ -10,6 +10,8 @@ pnpm exec vitest run tests/unit/tooling/model-launches
 
 The first command reports the checked-out files against the [reviewed inventory](../scripts/model-launches/inventory.tsv). Use a clean checkout for revision evidence. The report names the base commit and reads the working tree, including nonignored new sources. The second command adds macOS isolation checks and exercises synthetic adapters. Omit `--summary` for the per-site results. The unit tests check inventory classifications and synthetic examples without comparing live source fingerprints.
 
+The [offline subscription report](subscription-report.md) compares selected commands with the isolated trace. It keeps all actual routes unverified.
+
 ## Findings
 
 Office already has a common launch point for most model work. A future check at that point would miss separate helpers. Keep eligibility undecided until those boundaries are understood.

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
+import type { Boundary } from '../../server/telemetry/subscription/boundary.ts';
 
 // Only the two inert stubs and this copy of Node may execute. No inherited
 // login, provider binary, project config, service socket or network permission.
@@ -12,7 +13,7 @@ export function trace() {
         const node = join(root, 'node');
         copyFileSync(process.execPath, node);
         const project = join(root, 'fixture');
-        for (const dir of ['fixture', 'home', 'office', 'brain', 'workers', 'telemetry']) mkdirSync(join(root, dir));
+        for (const dir of ['fixture', 'home', 'office', 'brain', 'workers', 'telemetry', 'telemetry/subscription']) mkdirSync(join(root, dir));
         for (const name of ['codex','claude']) linkSync(node, join(root, name));
         const env = {
             HOME: join(root, 'home'), BRAIN_DATA_ROOT: join(root, 'brain'), PATH: root, TMPDIR: root, OFFICE_DATA_ROOT: join(root, 'office'),
@@ -37,7 +38,8 @@ export function trace() {
         if (run('isolation.cjs').trim() !== 'denied') throw Error('Missing denial evidence');
         // Copy only pure adapters. Never import the Office service or a real store.
         for (const file of ['workers/worker-profiles','workers/codex','workers/claude','workers/bound-codex',
-            'workers/slack-desktop-tools','telemetry/model-routes']) {
+            'workers/slack-desktop-tools','workers/codex-notify','telemetry/model-routes','telemetry/price-table',
+            'telemetry/subscription/boundary']) {
             const source = readFileSync(join(import.meta.dirname, '../../server', file + '.ts'), 'utf8');
             writeFileSync(join(root,file + '.js'), ts.transpileModule(source, {
                 compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -48,7 +50,10 @@ export function trace() {
         fixture('stub.cjs');
         const [calls, observed, ...extra] = run('exercise.cjs').trim().split('\n');
         if (extra.length || !observed) throw Error('Unexpected trace output');
-        return { calls: JSON.parse(calls) as string[], observed: JSON.parse(observed) as string[] };
+        const { events, boundaries } = JSON.parse(observed) as { events: string[]; boundaries: Boundary[] };
+        if (!Array.isArray(events) || !Array.isArray(boundaries) || events.length !== boundaries.length ||
+            boundaries.some((row, i) => row.matches !== true || row.provider !== events[i])) throw Error('Incomplete launch comparison');
+        return { calls: JSON.parse(calls) as string[], observed: events, boundaries };
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
