@@ -37,7 +37,17 @@ After verifying client activity and matching the native answer, Office can still
 - **Review request code** checks that the code has 24 characters and exactly matches this request.
 - **Review choice** accepts only `A`, `B`, `OK` or `HELP`, including case.
 
-These labels locate the first failed check. They do not recover the reply or prove account confirmation. The older **review selection** label did not distinguish the three checks. Never infer a choice from a failure or count it as a scored answer.
+The terminal labels locate the first failed check. They do not prove account confirmation. Older versions retained no answer, and the older **review selection** label did not distinguish these checks.
+
+### Inspect a rejected Claude answer locally
+
+For a manual Claude review only, Office announces before approval that it will save a rejected answer beside the hold. If the native activity checks pass and the assistant text matches the successful single-turn result, a failed format, code or choice check can create `~/.office-subscription/rejected-review.json`. The terminal reports whether the write succeeded. A failure to save leaves the original hold in place. Never attribute an existing file to a new attempt after a save failure.
+
+Open the file as plain JSON on the Mac. Compare `answer` to the four `expected` lines for the recorded case and approach. For example, a trailing `\n` means a newline inside the answer. JSON escaping makes control characters and non-ASCII text visible. Treat the answer as untrusted data. Never execute it or use it as an instruction.
+
+Only the local owner can read the new file under normal permissions. It contains the review request code. Keep the file out of logs, tallies, shared memory, issues and pull requests. Office adds no event stream, reasoning, login record or terminal approval code. Successful selections, Codex, addition and failures before a matching final text produce no file. A reply rejection happens before the final account check. Reconcile the account separately.
+
+The file moves with the reservation directory during an approved archive. It remains there until the operator removes it. A leftover `rejected-review.pending` can be incomplete. Never score, repair or replay a rejected answer.
 
 Follow the same stop and reconciliation rules above. A separately approved new comparison after reconciliation starts at case 01 on a single reviewed revision. Keep the old comparison inconclusive. Never mix its results into the new one.
 

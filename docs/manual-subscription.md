@@ -58,6 +58,8 @@ These checks establish the tested configuration behavior. Neither a successful s
 
 For a held attempt, the terminal identifies the check Office could not verify. For instance, a Codex receipt failure calls for checking the matching native record, while an account confirmation failure calls for reconciling the login. Cancellation before result verification can appear as a client exit. Cancellation during the account recheck can appear as an account confirmation failure. This label never includes a raw provider error or response. It cannot establish whether an earlier step succeeded remotely.
 
+For a rejected Claude review choice, keep the [local answer record](subscription-review.md#inspect-a-rejected-claude-answer-locally) with the hold. It is private evidence for diagnosis. Preserve the entire directory during reconciliation, including any unfinished write.
+
 Do not retry an uncertain launch. Reconcile the native run and establish termination and account state first. If there is any doubt, leave the hold in place. Only after a human has confirmed no pilot process or child is running and reconciled the outcome may the operator archive the reservation directory before a fresh attempt. Never remove an active lock.
 
 To disable the pilot, stop invoking the command. Reverting the pilot requires no service or job migration. Retain unresolved reservations for reconciliation. The [offline subscription report](subscription-report.md) cannot clear a hold or authorize a launch.
