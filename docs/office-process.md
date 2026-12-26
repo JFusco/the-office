@@ -658,6 +658,11 @@ fields and union checks and rejects URI formats locally. Immediately before disp
 compares the schema file or Claude argument to the validated bytes and checks the full Codex
 input against its character limit. This grants no model, retry or write authority.
 
+For an ordinary Codex response, the last agent message must be complete and match the schema.
+A later unfinished answer invalidates an earlier one. Claude must finish with one result for
+the assigned session. Office reads the final line from either client even without a trailing
+newline. These checks never rerun work.
+
 A confirmed provider schema refusal records the stage, provider, requested model, available CLI
 version, schema digest, dispatch state and evidence reference. The incident collector groups
 matching defects across projects. The record contains no prompt, schema content, path or raw

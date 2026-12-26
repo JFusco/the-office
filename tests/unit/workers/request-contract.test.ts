@@ -147,6 +147,39 @@ test('a presentation correction cannot prove compatibility, a direct persisted r
     await expect(new WorkerRuntime(store, async () => success(raw)).run('pm', 'Test', schema, opts)).resolves.toEqual({ ok: true });
 });
 
+test('a Codex usage reporting failure preserves the completed answer', async () => {
+    const store = open(), emit = store.emit.bind(store);
+    let usageFailed = false;
+    vi.spyOn(store, 'emit').mockImplementation((kind, ...args) => {
+        if (kind === 'usage' && !usageFailed) {
+            usageFailed = true;
+            throw new Error('Fixture usage reporting failure');
+        }
+        return emit(kind, ...args);
+    });
+    const runtime = new WorkerRuntime(store, async (_, __, options) => {
+        const answer = success('{"ok":true}');
+        const usage = JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } });
+        options?.onLine?.(answer);
+        options?.onLine?.(usage);
+        return [answer, usage, ''].join('\n');
+    });
+    await expect(runtime.run('pm', 'Test', schema, opts)).resolves.toEqual({ ok: true });
+    expect(usageFailed).toBe(true);
+});
+
+test('the last Codex answer must be complete even without a trailing newline', async () => {
+    const store = open(), first = success('{"ok":true}');
+    const run = (last: string) => new WorkerRuntime(store, async (_, __, options) => {
+        options?.onLine?.(first);
+        return first + '\n' + last;
+    }).run('pm', 'Test', schema, opts);
+    await expect(run(success('{"ok":false}'))).resolves.toEqual({ ok: false });
+    await expect(run(success('{"ok":false}', 'item.started'))).rejects.toThrow('final answer');
+    expect(store.state.workLog!.at(-1)!.executionStatus).not.toBe('completed');
+    await expect(run(success('{"ok":false}').slice(0, -1))).rejects.toThrow('final answer');
+});
+
 test('only a completed Codex agent message can release a saved refusal', async () => {
     const first = open();
     await expect(new WorkerRuntime(first, async () => { throw refused(); }).run('pm', 'Test', schema, opts)).rejects.toThrow();
@@ -154,7 +187,7 @@ test('only a completed Codex agent message can release a saved refusal', async (
     const store = open(first.dataRoot), raw = '{"ok":true}';
     vi.stubEnv('OFFICE_WORKER_CONTRACT_CHECKS', '0');
     for (const type of ['item.started', 'item.updated']) {
-        await expect(new WorkerRuntime(store, async () => success(raw, type)).run('pm', 'Test', schema, opts)).resolves.toEqual({ ok: true });
+        await expect(new WorkerRuntime(store, async () => success(raw, type)).run('pm', 'Test', schema, opts)).rejects.toThrow('final answer');
         expect(store.state.workerContracts![0].compatible).toBeUndefined();
     }
     vi.stubEnv('OFFICE_WORKER_CONTRACT_CHECKS', '1');
@@ -235,18 +268,19 @@ test('only a coherent Claude terminal result for the assigned session clears a h
     await expect(run(async (_program, args) => {
         const id = assignedSession(args);
         return [assistant(id), result('foreign-session'), restore(id)].join('\n');
-    })).resolves.toEqual({ ok: true });
+    })).rejects.toThrow('assigned session');
     expect(held.compatible).toBeUndefined();
     await expect(run(async (_program, args, options) => {
         const id = assignedSession(args), lines = [assistant(id), result(id)];
         for (const line of lines) options?.onLine?.(line);
         return [...lines, restore(id)].join('\n');
-    })).resolves.toEqual({ ok: true });
+    })).rejects.toThrow('assigned session');
     expect(held.compatible).toBeUndefined();
 
     vi.stubEnv('OFFICE_WORKER_CONTRACT_CHECKS', '1');
-    const execute = vi.fn(async (_program: string, args: string[]) => {
+    const execute = vi.fn(async (_program: string, args: string[], options?: { onLine?: (line: string) => void }) => {
         const id = assignedSession(args);
+        options?.onLine?.(assistant(id));
         return [assistant(id), result(id)].join('\n');
     });
     await expect(run(execute)).rejects.toMatchObject({ dispatched: false, contractId: held.id });

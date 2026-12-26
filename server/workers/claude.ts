@@ -47,6 +47,7 @@ export class ClaudeStream {
   finish(expectedSession:string) {
     const r=this.result;if(!r||r.is_error||r.subtype!=='success')throw new Error(`Opus 5.5 worker failed: ${r?.errors?.join('; ')||r?.result||r?.subtype||'no completed result'}. Reconcile prior effects before another attempt.`);
     if(this.session!==expectedSession)throw new Error('Claude returned an unexpected session ID');
+    if(this.quotaTerminal(expectedSession)?.session_id!==expectedSession)throw new Error('Claude did not return one final answer for the assigned session');
     const used=Object.keys(r.modelUsage||{});
     if(!this.models.size||[...this.models].some(m=>m!==DEVELOPER_MODEL)||!used.includes(DEVELOPER_MODEL))throw new Error(`Expected ${DEVELOPER_MODEL}; observed ${[...this.models].join(', ')||'no model evidence'}. No fallback accepted.`);
     if(!r.structured_output||typeof r.structured_output!=='object')throw new Error('Claude did not return the required structured result');
