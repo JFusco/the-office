@@ -18,15 +18,7 @@ const local = {
 const scriptHelper = { ...helper, account: local.account, environment: local.environment };
 const qualificationCapture = { ...local, environment: 'disposable qualification home' };
 
-const manual = {
-    account: 'local operator, native login and spending check at startup',
-    environment: 'fixed replacement environment in a disposable directory',
-    endpoint: 'native CLI, first-party subscription required', fallback: 'none',
-    stop: 'limit, cancellation or uncertain outcome',
-};
 const families = {
-    manual, 'manual-status': { ...manual, endpoint: 'native login status only' },
-    'manual-policy': { ...manual, endpoint: 'selection only' },
     worker, discussion: { ...worker, fallback: 'none, discussion arguments' },
     dispatch: {
         account: service, environment: 'caller-selected command options (inherit, extend or replace)',
@@ -39,7 +31,6 @@ const families = {
     'qualification-capture': qualificationCapture,
     qualification: { ...qualificationCapture, endpoint: 'loopback simulation' },
     support: local, transport: local, automation: { ...local, endpoint: outside },
-    fixture: { ...local, account: 'synthetic', environment: 'clean sandbox for adapters', endpoint: 'local only' },
 };
 export type Family = keyof typeof families;
 export interface Route { trigger: string; executable: string; profile: string }

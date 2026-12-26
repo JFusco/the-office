@@ -6,7 +6,7 @@ Run the [19 cases](../tests/unit/delivery/recovery/baseline) from the repository
 pnpm exec vitest run tests/unit/delivery/recovery/baseline --reporter=verbose
 ```
 
-On the Office runtime at `5077c3ac`, all 19 observed outcomes matched and all 19 deliberately wrong outcomes failed the same comparison. Each case checks the real operation first. The [checker](../tests/unit/delivery/recovery/baseline/outcome.ts) then changes one field in a copy and requires an assertion failure. A failure in the real operation fails the test. Investigate any regression separately before changing dispatch.
+Each case exercises the real operation in isolation. The [checker](../tests/unit/delivery/recovery/baseline/outcome.ts) also changes one field in a copy and requires that comparison to fail.
 
 ## What continued automatically
 
@@ -50,8 +50,4 @@ These runs could not advance while the recorded condition held. A later observat
 
 ## Evidence limits
 
-The tests use isolated stores, controlled clocks, disposable local Git repositories, synthetic receipts, simulated process liveness and fake providers. They exercise selected Office operations, including technical review as the result acceptance path. SQLite snapshots reproduce saved crash states. No real worker is killed and no model, remote write or running service is exercised. The separate [subscription report](subscription-report.md) projects additional fields without changing stored receipts.
-
-## Case 20 after reporting
-
-Run `pnpm exec vitest run tests/unit/telemetry/subscription/compatibility.test.ts`. After reopening an isolated store the original reader and the report both read the old launch policy. The saved bytes remain unchanged and the job stays blocked. The original reader rejects the projected report as a receipt. The checker rejects a seeded authorization.
+The tests use isolated stores, controlled clocks, disposable local Git repositories, synthetic receipts, simulated process liveness and fake providers. They exercise selected Office operations, including technical review as the result acceptance path. SQLite snapshots reproduce saved crash states. No real worker is killed and no model, remote write or running service is exercised.

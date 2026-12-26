@@ -5,7 +5,7 @@ import { production } from '../../../../scripts/model-launches/sources.ts';
 
 function reviewedFixture(sites: Site[]): Entry[] {
     return sites.map(site => ({
-        ...site, family: 'fixture', trigger: 'fixture', executable: 'synthetic', profile: 'offline',
+        ...site, family: 'support', trigger: 'fixture', executable: 'synthetic', profile: 'offline',
     }));
 }
 
