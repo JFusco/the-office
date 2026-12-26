@@ -11,10 +11,13 @@ describe.each(['claude', 'codex'] as const)('%s fixed replies', provider => {
         expect(second.split('\n').filter(line => !line.startsWith('Privately test')).join('\n')).toBe(first);
         expect(second).not.toBe(first);
         expect(first).toContain('Use no tools.');
-        if (provider === 'claude') {
-            expect(first).toContain('one printable ASCII line up to 160 characters');
-            expect(first).toContain('Do not use the standalone uppercase words A, B, OK, HELP in the explanation, even to start a sentence.');
-        } else expect(first).not.toContain('Optional explanation');
+        const instruction = provider === 'claude'
+            ? 'Return exactly one line from the four below. Copy it verbatim. No explanation, formatting or extra text.'
+            : 'Copy exactly one of these four lines as your entire reply. Keep the code unchanged. No Markdown.';
+        for (const request of [first, second]) {
+            expect(request.split('\n').at(-5)).toBe(instruction);
+            expect(request).not.toContain('Optional explanation');
+        }
         expect(first).not.toContain('CHOICE');
         expect(first).not.toContain('Privately test');
 

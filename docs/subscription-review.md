@@ -20,7 +20,7 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude 01 native
 
 The prompt offers four exact answer lines with the same fresh request code. Both approaches use identical response instructions for a given client. Office validates the entire reply against that client's format. The final answer must match the current code and one of the four choices. The same Zod choice schema controls the offered lines, the accepted selection and the offline tally.
 
-- Claude copies the code, a hyphen and the choice as one plain text line. A single brief explanation may precede that line, as specified below. The CLI still streams JSON events so Office can check activity and completion. [Claude Code structured output](https://code.claude.com/docs/en/agent-sdk/structured-outputs#recognize-the-structuredoutput-tool-call) uses a tool and can retry. This exercise allows one tool-free turn.
+- Both approaches ask Claude to copy one plain text line verbatim, with no explanation or formatting. The validator still accepts a single brief explanation under the rules below. The CLI still streams JSON events so Office can check activity and completion. [Claude Code structured output](https://code.claude.com/docs/en/agent-sdk/structured-outputs#recognize-the-structuredoutput-tool-call) uses a tool and can retry. This exercise allows one tool-free turn.
 - Codex returns the same selection as the sole JSON string field `answer` under its existing schema.
 
 Office selects the format by client before the request. It never tries the other format on failure.
@@ -37,7 +37,7 @@ After verifying client activity and matching the native answer, Office can still
 - **Review request code** checks that the code has 24 characters and exactly matches this request.
 - **Review choice** accepts only `A`, `B`, `OK` or `HELP`, including case.
 
-For Claude, the bare answer is preferred. The only other shape is one explanation line, one or two LF characters and the exact answer line. The explanation is 1–160 printable ASCII characters (space through `~`), starts with a letter and has no trailing space. JavaScript punctuation such as `[2, 3]` and `<=` is ordinary text here. The standalone words `A`, `B`, `OK` and `HELP` are reserved exactly as written. Lowercase words such as `a` and `help` are ordinary prose and never supply a choice. Runs of 24 hexadecimal characters are also reserved. Extra lines, control characters and competing answers fail the format check. Office discards valid explanations before grading. It never trims a reply, scans prose for a selection or retries a rejected turn.
+For Claude, the prompt requests the bare answer. The only other shape is one explanation line, one or two LF characters and the exact answer line. The explanation is 1–160 printable ASCII characters (space through `~`), starts with a letter and has no trailing space. JavaScript punctuation such as `[2, 3]` and `<=` is ordinary text here. The standalone words `A`, `B`, `OK` and `HELP` are reserved exactly as written. Lowercase words such as `a` and `help` are ordinary prose and never supply a choice. Runs of 24 hexadecimal characters are also reserved. Extra lines, control characters and competing answers fail the format check. Office discards valid explanations before grading. It never trims a reply, scans prose for a selection or retries a rejected turn.
 
 The terminal labels locate the first failed check. They do not prove account confirmation. Older versions retained no answer, and the older **review selection** label did not distinguish these checks.
 

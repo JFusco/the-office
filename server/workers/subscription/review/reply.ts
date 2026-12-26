@@ -13,12 +13,7 @@ const explanation = z.string().max(160).regex(/^[A-Za-z][\x20-\x7e]*$/)
 // Choose the contract from the admitted client. Never try a second decoder.
 const format = {
     claude: {
-        instruction: [
-            'Copy exactly one line below as your final line. Prefer that line alone.',
-            'Optional explanation before it: one printable ASCII line up to 160 characters, then a newline and at most one blank line.',
-            'Start with a letter. JavaScript punctuation is allowed. No request codes or trailing whitespace.',
-            `Do not use the standalone uppercase words ${reviewChoice.options.join(', ')} in the explanation, even to start a sentence.`,
-        ].join(' '),
+        instruction: 'Return exactly one line from the four below. Copy it verbatim. No explanation, formatting or extra text.',
         render: (answer: string) => answer,
         pattern: /^(?:(?<reason>[^\n]+)\n\n?)?(?<code>[a-f0-9]+)-(?<key>[A-Za-z0-9]+)$/,
     },
