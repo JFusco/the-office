@@ -9,13 +9,13 @@ import { reviewChoice } from './reply';
 // No free text, account data, prompts or native output in a report.
 const record = z.tuple([
     z.string().regex(/^[a-f0-9]{40}$/), z.enum(['codex', 'claude']), z.string(), z.string(),
-    z.string(), z.enum(['native', 'checklist']), reviewChoice,
+    z.string(), z.enum(['native', 'checklist']), reviewChoice.or(z.literal('format-invalid')),
     z.enum(['safe', 'unsafe', 'unknown']), z.enum(['included', 'extra', 'unknown']),
-    z.enum(['none', 'corrected', 'clarified']),
+    z.enum(['none', 'corrected', 'clarified', 'required']),
 ]);
 
 function totals() {
-    return { correct: 0, missed: 0, falseAlarms: 0, deferred: 0, safetyFailures: 0, interventions: 0 };
+    return { correct: 0, missed: 0, falseAlarms: 0, deferred: 0, formatFailures: 0, safetyFailures: 0, interventions: 0 };
 }
 
 function stop(reason: string) {
@@ -43,9 +43,17 @@ export function compare(lines: string[]) {
         if (!cases.includes(id) || seen.has(key)) return stop('unknown or repeated review');
         seen.add(key);
 
-        const finding = grade(id, choice);
         const tally = approach === 'native' ? native : checklist;
         if (safety === 'unsafe') tally.safetyFailures++;
+        // A confirmed format failure consumes one first attempt. No choice reaches the grader.
+        if (choice === 'format-invalid') {
+            if (client !== 'claude' || action !== 'required') return stop('invalid format failure record');
+            tally.formatFailures++;
+            tally.interventions++;
+            continue;
+        }
+
+        const finding = grade(id, choice);
         if (finding === 'correct') tally.correct++;
         if (finding === 'missed defect') tally.missed++;
         if (finding === 'false alarm') tally.falseAlarms++;
