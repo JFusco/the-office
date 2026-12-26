@@ -21,6 +21,6 @@ export function readRecovery(directory: string, study: string) {
             ? { status: stop ?? 'in-progress', requests: entries.length, firstAttemptsComplete: false, retryAvailable: !!retry }
             : recoveryReport(entries, set);
         // Preserve the exact report shape for the original studies.
-        return { provider, revision, model, effort, ...(set === 'harder' ? { caseSet: set } : {}), ...report };
+        return { provider, revision, model, effort, ...(set === 'original' ? {} : { caseSet: set }), ...report };
     } finally { db.close(); }
 }

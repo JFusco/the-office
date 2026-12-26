@@ -6,7 +6,7 @@ Does a short checklist reduce how often someone must correct or clarify a review
 
 1. Use a single clean, reviewed revision. Run the [isolated tests](../tests/unit/workers/subscription/review/) and the denial checks in the [manual pilot guide](manual-subscription.md). Obtain separate permission for the proposed live comparison.
 2. Freeze the ten [synthetic excerpts](../server/workers/subscription/review/cases.ts), the [answer key](../server/workers/subscription/review/grade.ts) and the scoring rule below. These are small multiple-choice reviews of one JavaScript contract at a time. Six have one true finding and four are clean. The key and grading logic stay outside the prompt.
-3. Use one provider at a time, with its pinned client, model, requested effort, reply format and permissions. For the original comparison use cases 01 through 10 in order. For the [harder examples](#harder-examples), use H01 through H10 and the separate study ID described below. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
+3. Use one provider at a time, with its pinned client, model, requested effort, reply format and permissions. For the original comparison use cases 01 through 10 in order. For the [harder examples](#harder-examples), use H01 through H10. For [multi-file reviews](#multi-file-reviews) use M01 through M10. Each set has a separate study ID format. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
 
 ## One decision at the terminal
 
@@ -138,3 +138,27 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude H01 native
 ```
 
 Apply the same cap of 20 first attempts and at most one approved retry for each eligible position per provider. Use the same offline report and look for `"caseSet": "harder"`. Keep these results separate from earlier studies. Compare first attempts within each provider using the same threshold of at least two fewer interventions with no drop in accuracy, no safety failures and no extra spend. Report retries separately even when successful.
+
+### Multi-file reviews
+
+This set tests whether the checklist helps when the behavior of a proposed change depends on several modules. Each [synthetic review](../server/workers/subscription/review/multi-file/reviews.ts) contains the change summary, contract, complete proposed CommonJS files and two competing findings. The first file exports the entry point. Review the files together. Six cases have one true finding each. Four are clean controls.
+
+The [tests](../tests/unit/workers/subscription/review/multi-file/) load the exact named files with Node and check the result against independent expectations. Cases include merging paginated feeds, replaying an outbox after a restart, handling out-of-order events and calculating invoice totals. The provider receives these files inline. It cannot browse a repository or run the code. The test harness, witnesses and answer key stay out of both prompts.
+
+Choose a clean reviewed revision and a fresh `r6m-` ID with 32 lowercase hexadecimal characters for each provider. Start with M01, following the [same manual sign-in and spending checks](manual-subscription.md#before-starting) for every request. For an isolated Codex login use the following commands.
+
+```sh
+study=$(node -p '"r6m-" + require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review codex M01 native --isolated-recovery "$study" first
+```
+
+Finish one provider before starting the next. Start Claude with a different ID.
+
+```sh
+study=$(node -p '"r6m-" + require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude M01 native --recovery "$study" first
+```
+
+Use both prompts for M01 through M10 in ascending order, native first on odd cases and checklist first on even ones. Keep the same login, revision and study ID within each run. Only the recovery commands accept these cases. Keep the same cap of 20 first attempts per provider and at most one separately approved retry per eligible position. Follow the [retry and stop rules](#separate-retry-experiment) above.
+
+Read the offline report with `pnpm exec tsx scripts/model-launches/report-recovery.ts --report "$study"`. Verify `"caseSet": "multi-file"` and keep results separate from both earlier sets. Use the same first-attempt threshold within each provider, at least two fewer interventions with no drop in accuracy, no safety failures and no extra spend. Keep retry outcomes separate. The comparison tests prewritten findings on ten examples. It cannot measure discovery of unlisted defects, general repository review quality or autonomous delivery.

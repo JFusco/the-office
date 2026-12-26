@@ -1,11 +1,12 @@
 import { cases, caseIds, type Approach, type CaseSet } from './cases';
 import { recoveryAttempt, type RecoveryEntry } from './recovery-order';
 
-export const studyId = /^r6h?-[a-f0-9]{32}$/;
+export const studyId = /^r6[hm]?-[a-f0-9]{32}$/;
 
 // Bind the set before looking at a single answer or replaying a stored row.
 export function studySet(study: string): CaseSet {
     if (!studyId.test(study)) throw Error('Invalid study');
+    if (study.startsWith('r6m-')) return 'multi-file';
     return study.startsWith('r6h-') ? 'harder' : 'original';
 }
 
