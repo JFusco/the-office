@@ -24,6 +24,7 @@ export const previewResult = RetrospectiveResultSchema.extend({
 
 export interface PrivatePreview {
     store: PreviewStore;
+    offer?: ReturnType<typeof import('./brain/harper-requests').harperOffer>;
     current?: (entry: PendingRetrospective, closeout: StageResult) => boolean;
     source: Origin & {
         kind: 'engineering' | 'curation' | 'private';
@@ -85,6 +86,8 @@ export function prepareSuggestion(store: Store, packet: RetrospectivePacket, pre
             const covered = packet.brain.notes.some(note => note.summary === practice);
             return records.save({ ...row, label: covered ? 'covered' : 'held' });
         }
-        records.save({ ...row, practice, when, why, check, label: proof ? 'Verified outcome' : 'Proposed practice', observed: proof?.observed });
+        const entry = { ...row, practice, when, why, check };
+        const inserted = records.save({ ...entry, label: proof ? 'Verified outcome' : 'Proposed practice', observed: proof?.observed });
+        if (inserted && !proof) preview.offer?.record(entry);
     };
 }

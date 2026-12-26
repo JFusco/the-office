@@ -189,7 +189,7 @@ export async function runRetrospective(store: Store, run: KnowledgeRunner, id: s
             const preview = context?.preview;
             const save = preview && prepareSuggestion(store, packet, preview);
             const schema = save ? previewResult : RetrospectiveResultSchema;
-            const request = save && preview ? suggestionInstruction(preview.source.evidenceId) + prompt : prompt;
+            const request = save && preview ? suggestionInstruction(preview.source.evidenceId) + (preview.offer?.instruction || '') + prompt : prompt;
             const result = schema.parse(await run(request, schema, opts));
             acceptRetrospective(store, currentPrimary, packet, result, attemptId, propose && (lessons => propose(store, id, lessons)),
                 save && (() => save('brainSuggestion' in result ? result.brainSuggestion : null)));
