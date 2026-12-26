@@ -8,6 +8,7 @@ path for each major provider action. A proof used for learning cannot authorize 
 The [manual subscription pilot](manual-subscription.md) is separate from employee and ticket delivery.
 Only a local operator can request a fresh exercise. Addition requires the request code and sum.
 In a [tracked Claude comparison](subscription-review.md#track-a-claude-comparison), a confirmed format failure consumes one position without supplying an answer. Only the operator can approve the next position. A quota refusal ends the run.
+In a separately approved [recovery study](subscription-review.md#separate-retry-experiment), Codex or Claude can receive one more request for an eligible formatting error. Each retry requires fresh approval and counts separately. It leaves the first result unchanged.
 An uncertain outcome holds the pilot across both clients without retry or substitution.
 
 The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,

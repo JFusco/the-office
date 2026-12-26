@@ -11,6 +11,9 @@ export function codexResult(ctx: Context, rows: Record<string, any>[], started: 
     checking: (step: 'Codex receipt' | 'Codex request count') => void) {
     if (rows[0]?.type !== 'thread.started' || rows[1]?.type !== 'turn.started' || rows.at(-1)?.type !== 'turn.completed')
         throw Error('Invalid Codex turn');
+    if (ctx.review?.recovery && rows.some(row => row.error != null || row.item?.error != null ||
+        row.status === 'failed' || row.item?.status === 'failed' || row.is_error))
+        throw Error('Conflicting Codex status');
     const items = rows.slice(2, -1);
     const messages = items.filter(e => e.item?.type === 'agent_message');
     if (messages.length !== 1 || items.some(e => e.type !== 'item.completed' ||

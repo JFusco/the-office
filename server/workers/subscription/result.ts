@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEVELOPER_MODEL } from '../claude';
 import { providerLimit } from '../provider-limit';
 import { terminalRefusal } from '../quota/refusal';
-import { boundFormatFailure, choice, hasSingleCodedAnswer, InvalidReply, offeredReplies, type ReviewCheck } from './review/reply';
+import type { ReviewCheck } from './review/reply';
+import { verifiedChoice } from './review/verified-choice';
 import type { Rejection } from './review/rejection';
 import { exercise } from './exercise';
 import { codexResult, inspectCodexThread } from './codex-result';
@@ -15,7 +16,7 @@ type Event = Record<string, any>;
 // entire answer, account or working directory.
 export type Verification = 'client exit' | 'event stream' | 'Claude activity' | 'Claude response' |
     'Codex events' | 'Codex receipt' | 'Codex request count' | 'exercise answer' | ReviewCheck |
-    'executable identity' | 'account confirmation' | 'reservation release';
+    'executable identity' | 'account confirmation' | 'checkout revision' | 'reservation release';
 
 const overageFlags = ['isUsingOverage', 'is_using_overage', 'overageEnabled', 'overage_enabled'];
 const paidStatuses = ['allowed', 'allowed_warning', 'in_use'];
@@ -110,7 +111,9 @@ function codexRefusal(ctx: Context, rows: Event[], started: number, checking: (s
         !providerLimit('codex', 'codex exited 1: ' + last.error.message)) return false;
     let i = 0;
     const thread = rows[i].type === 'thread.started' ? rows[i++] : undefined;
-    if (rows[i].type === 'turn.started') i++;
+    const turn = rows[i].type === 'turn.started' ? rows[i++] : undefined;
+    if (ctx.review?.recovery && (thread?.error != null || turn?.error != null))
+        throw Error('Conflicting Codex status');
     if (rows[i].type === 'error' && rows[i].message === last.error.message) i++;
     if (i !== rows.length - 1) return false;
     if (thread) {
@@ -128,16 +131,17 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
         checking('Claude activity');
         rows = rows.filter(row => row.session_id !== ctx.session || !render.safeParse(row).success);
         validateClaude(ctx, rows);
+        const tracked = ctx.review?.run || ctx.review?.recovery;
         if (terminalRefusal(rows.at(-1)!, ctx.session) &&
             rows.filter(r => r.type === 'assistant').length <= 1 &&
             rows.slice(0,-1).every(r => r.type === 'system' && r.subtype === 'init' ||
                 r.type === 'rate_limit_event' && r.rate_limit_info?.status === 'rejected' ||
                 claudeRefusalAssistant(r))) {
-            if (ctx.review?.run && rows.some(row => [row.quotaLimits?.status, row.rate_limit_info?.status]
+            if (tracked && rows.some(row => [row.quotaLimits?.status, row.rate_limit_info?.status]
                 .some(status => status !== undefined && status !== 'rejected'))) throw Error('Conflicting subscription status');
             return 'limit';
         }
-        if (ctx.review?.run && rows.some(row => row.quotaLimits?.status === 'rejected' ||
+        if (tracked && rows.some(row => row.quotaLimits?.status === 'rejected' ||
             row.rate_limit_info?.status === 'rejected')) throw Error('Conflicting subscription status');
     } else if (codexRefusal(ctx, rows, started, checking)) return 'limit';
     if (failed) {
@@ -146,25 +150,7 @@ export function outcome(ctx: Context, stdout: string, started: number, failed: b
     }
     checking(ctx.provider === 'claude' ? 'Claude response' : 'Codex events');
     const result = ctx.provider === 'claude' ? claudeResult(rows) : codexResult(ctx, rows, started, checking);
-    const review = ctx.review;
-    if (review) {
-        try {
-            const selected = choice(ctx.provider, ctx.tag, result);
-            if (ctx.provider === 'claude' && review.run && !hasSingleCodedAnswer(result))
-                throw new InvalidReply('review reply format');
-            return selected;
-        } catch (error) {
-            if (!(error instanceof InvalidReply)) throw error;
-            const reason = error.step;
-            checking(reason);
-            if (ctx.provider !== 'claude' || !rejected) throw error;
-            const expected = offeredReplies(ctx.provider, ctx.tag);
-            rejected({ review, expected, reason, answer: result });
-            if (!review.run) throw error;
-            if (reason === 'review reply format' && boundFormatFailure(ctx.tag, result, expected)) return 'format-invalid';
-            return { unverified: reason };
-        }
-    }
+    if (ctx.review) return verifiedChoice(ctx, result, checking, rejected);
     checking('exercise answer');
     if (!exercise(ctx.tag).matches(result)) throw Error('Invalid answer');
     return 'completed';

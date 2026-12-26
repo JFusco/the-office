@@ -3,6 +3,7 @@ import { easternDay } from '../../office/clock';
 import { CommandFailure, type command } from '../process';
 import { boundary } from './boundary';
 import { account, codexRevision } from './account';
+import { recoveryRevision } from './review/recovery-revision';
 import { prompt } from './review/cases';
 import { saveRejection } from './review/rejection';
 import type { Choice } from './review/reply';
@@ -15,11 +16,11 @@ import type { confirmSettings } from './approval';
 
 type RecordStatus = 'saved' | 'unavailable';
 export type ReportHold = (step: Verification, record?: RecordStatus) => void;
-export type Decision = 'declined' | 'held' | 'limit' | 'completed' | 'format-invalid' | Choice;
+export type Decision = 'declined' | 'held' | 'limit' | 'completed' | 'format-invalid' | 'format-retryable' | Choice;
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
     execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal,
-    reportHold?: ReportHold): Promise<Decision> {
+    reportHold?: ReportHold, readRevision: () => string = recoveryRevision): Promise<Decision> {
     const options = () => ({ cwd: join(ctx.root, 'empty'), replaceEnv: environment(ctx), timeout: 10_000, signal });
     function active() {
         signal.throwIfAborted();
@@ -45,7 +46,13 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
     let step: Verification = 'client exit';
     try {
         active();
-        if (ctx.review?.run !== undefined && ctx.provider !== 'claude') return 'declined';
+        const review = ctx.review;
+        if (review?.run !== undefined && (ctx.provider !== 'claude' || review.recovery)) return 'declined';
+        const revision = review?.recovery ? readRevision() : undefined;
+        if (review?.recovery && !revision) return 'declined';
+        function verifySource() {
+            if (revision !== undefined && readRevision() !== revision) throw Error('Changed recovery checkout');
+        }
         const identity = await identify(), start = now();
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
         if (!await approve(ctx.provider, deadline, ctx.review)) return 'declined';
@@ -65,9 +72,12 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
                 ...options(), timeout: 75_000, input: ctx.review
                     ? prompt(ctx.provider, ctx.review.id, ctx.review.approach, ctx.tag) : exercise(ctx.tag).prompt,
                 checkLaunch: boundary(ctx, 'run', client, () => {
+                    verifySource();
                     current();
                     started = now();
-                    slot.dispatch(ctx.review?.run !== undefined ? { review: ctx.review, identity } : undefined);
+                    if (review?.recovery && revision !== undefined)
+                        slot.dispatch({ review, identity, provider: ctx.provider, revision, tag: ctx.tag });
+                    else slot.dispatch(review?.run !== undefined ? { review, identity } : undefined);
                     dispatched = true;
                 }),
                 onOutput: (stream, text) => { if (stream === 'stdout') stdout += text; },
@@ -86,6 +96,8 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         client.verify();
         step = 'account confirmation';
         if (await identify() !== identity) throw Error('Changed login');
+        if (review?.recovery) step = 'checkout revision';
+        verifySource();
         signal.throwIfAborted();
         if (typeof decision === 'object') {
             step = decision.unverified;
