@@ -1,3 +1,4 @@
+import { majorIdentityRefusal } from './major-lane';
 import { readRepo } from '../dependabot/qualify';
 import { openPulls } from '../shared-pr-inventory';
 import type { DependencyBot } from './adopt';
@@ -31,6 +32,6 @@ export const pinCourier: DependencyBot = {
         const commits = await readRepo(store, execute, `pulls/${pull.number}/commits?per_page=100`, true);
         if (!commits.length || commits.some((commit: any) => !pinCourierVerifiedCommit(commit)))
             return 'commits are not exclusively pin-courier authored and GitHub verified';
-        return '';
+        return majorIdentityRefusal(pull, commits);
     },
 };

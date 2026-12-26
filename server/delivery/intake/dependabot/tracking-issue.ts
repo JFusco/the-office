@@ -78,20 +78,20 @@ export async function findTrackingIssue(store: Store, execute: Execute, pr: numb
 
 export const trackingIssueTitle = (pr: DependabotPR) => `[Task] Merge ${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} update #${pr.number}`;
 
-export function trackingIssueBody(pr: DependabotPR): string {
+export function trackingIssueBody(pr: DependabotPR, major = false): string {
     return [
         '## Summary', '', `${pr.bot === 'pin-courier' ? 'pin-courier' : 'Dependabot'} opened #${pr.number} (\`${pr.title}\`), a dependency update the Office adopted for delivery.`, '',
         '## Context', '', 'The dependency PR already contains the implementation; this issue tracks its checks and delivery.', '',
-        '## Details', '', `The Office adopts the existing PR instead of developing a duplicate: the guarded merge runs once the exact head passes its required GitHub checks and repository rules, without an added review or QA cycle. Merging #${pr.number} closes this issue.`, '',
+        '## Details', '', `The Office adopts the existing PR instead of developing a duplicate: the guarded merge runs once the exact head passes its required GitHub checks and repository rules${major ? ' and the major upgrade passes independent review' : ', without an added review or QA cycle'}. Merging #${pr.number} closes this issue.`, '',
         '## Expected Outcome', '', 'The existing dependency update is delivered through the Office.', '',
-        '**Acceptance Criteria**', '', '- Required GitHub checks pass for the exact dependency head; no additional Office review or QA cycle.', '- Merge only the verified current head under the project merge policy.', '- Verify issue closure, board closeout and the configured Slack notification.', '',
+        '**Acceptance Criteria**', '', major ? '- Verify upstream changes, affected usage, before and after regression tests, independent review and required GitHub checks.' : '- Required GitHub checks pass for the exact dependency head; no additional Office review or QA cycle.', '- Merge only the verified current head under the project merge policy.', '- Verify issue closure, board closeout and the configured Slack notification.', '',
         '## Additional Notes', '', `Existing PR: ${pr.url}. No duplicate implementation is requested.`, '',
         trackingMarker(pr.number, pr.bot), '',
     ].join('\n');
 }
 
 /** Creates the one tracking issue, assigned to Joe, or returns the existing one. Never creates twice. */
-export async function ensureTrackingIssue(store: Store, execute: Execute, record: { id: string; issue: number }, pr: DependabotPR, guard: () => void | Promise<void>): Promise<TrackingIssue> {
+export async function ensureTrackingIssue(store: Store, execute: Execute, record: { id: string; issue: number; majorBranch?: string }, pr: DependabotPR, guard: () => void | Promise<void>): Promise<TrackingIssue> {
     const central = pr.bot === 'pin-courier' && centralCompanionHandoff(store.project.repository);
     const effectId = central ? undefined : activeEffectId(store, `harness:${record.id}:issue:${pr.number}`);
     const prior = effectId ? store.getEffect<{ pr: number; assignAfterCreate?: boolean; assignee?: string }>(effectId) : undefined;
@@ -120,7 +120,7 @@ export async function ensureTrackingIssue(store: Store, execute: Execute, record
     const createdIssue = await harnessEffect(store, record, {
         key: `issue:${pr.number}`, operation: 'github-issue-create', target: issueTarget(store, pr.number, pr.bot || 'dependabot'), payload, guard,
         dispatch: async () => {
-            const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues`, '-X', 'POST', '-f', `title=${trackingIssueTitle(pr)}`, '-f', `body=${trackingIssueBody(pr)}`, ...(payload.assignAfterCreate ? [] : ['-f', `assignees[]=${HISTORICAL_ASSIGNEE}`])], { cwd: store.project.repo, timeout: 60000 });
+            const raw = await execute('gh', ['api', `repos/${store.project.repository}/issues`, '-X', 'POST', '-f', `title=${trackingIssueTitle(pr)}`, '-f', `body=${trackingIssueBody(pr, !!record.majorBranch)}`, ...(payload.assignAfterCreate ? [] : ['-f', `assignees[]=${HISTORICAL_ASSIGNEE}`])], { cwd: store.project.repo, timeout: 60000 });
             const created = raw.trim() ? JSON.parse(raw) : null;
             if (Number.isSafeInteger(created?.number) && created.number > 0 && created.html_url === `https://github.com/${store.project.repository}/issues/${created.number}`)
                 return receipt(created);
