@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { prompt, cases } from '../../../../../server/workers/subscription/review/cases';
+import { prompt, cases, harderCases } from '../../../../../server/workers/subscription/review/cases';
 import { choice } from '../../../../../server/workers/subscription/review/reply';
 
 const tag = 'abcde0123456789abcdef012';
 
 describe.each(['claude', 'codex'] as const)('%s fixed replies', provider => {
-    it.each(cases)('offers all choices and varies only the checklist for %s', id => {
+    it.each([...cases, ...harderCases])('offers all choices and varies only the checklist for %s', id => {
         const first = prompt(provider, id, 'native', tag);
         const second = prompt(provider, id, 'checklist', tag);
         expect(second.split('\n').filter(line => !line.startsWith('Privately test')).join('\n')).toBe(first);

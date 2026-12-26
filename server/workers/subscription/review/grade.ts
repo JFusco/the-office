@@ -13,6 +13,16 @@ const expected = {
     '08': 'B',  // drop(['x', 'x'], 'x') skips the shifted second match.
     '09': 'A',  // largest([-2]) returns zero.
     '10': 'OK', // Set iteration preserves order and the first empty string.
+    H01: 'B',  // a-bac leaves bc instead of ac.
+    H02: 'OK', // best[lo] covers precisely the prefix ending at or before this start.
+    H03: 'A',  // ['aba','ba',''] counts the shared a twice.
+    H04: 'B',  // (a(a)! replaces the outer undo value and leaves [1,0].
+    H05: 'OK', // The new equal bar inherits the old left boundary. A zero stops positive spans.
+    H06: 'A',  // Promise adoption puts d after the second flush.
+    H07: 'OK', // At end e, counts covers prefix indices max(0,e-4) through e-2.
+    H08: 'OK', // Only the incoming edge is skipped, so parallel back edges update low.
+    H09: 'A',  // [1,0,0,0,0],0,4,5 copies the new last byte into position 3.
+    H10: 'B',  // [[0,1],[2,3]],[0,2],3,1 leaves 3 compressed to 0 after undo.
 } as const;
 
 export function grade(id: string, choice: Choice) {

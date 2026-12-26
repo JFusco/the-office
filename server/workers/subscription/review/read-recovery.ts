@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { reservationPath } from '../slot';
-import { cases } from './cases';
+import { caseIds } from './cases';
 import { recoveryHistory } from './recovery-ledger';
 import { recoveryReport } from './recovery-report';
 import { studyId } from './selection';
@@ -11,14 +11,16 @@ export function readRecovery(directory: string, study: string) {
     if (!studyId.test(study)) throw Error('Invalid study');
     const db = new DatabaseSync(reservationPath(directory).path, { readOnly: true });
     try {
-        const { entries, settings, first, retry, stop } = recoveryHistory(db, study);
+        const { entries, settings, first, retry, stop, set } = recoveryHistory(db, study);
         if (!settings) throw Error('Unknown recovery study');
         const { provider, revision, model, effort } = settings;
+        const ids = caseIds(set);
         const incompleteHold = stop === 'held' &&
-            entries.filter(row => row.attempt === 'first' && row.outcome !== null).length < cases.length * 2;
+            entries.filter(row => row.attempt === 'first' && row.outcome !== null).length < ids.length * 2;
         const report = first || incompleteHold
             ? { status: stop ?? 'in-progress', requests: entries.length, firstAttemptsComplete: false, retryAvailable: !!retry }
-            : recoveryReport(entries);
-        return { provider, revision, model, effort, ...report };
+            : recoveryReport(entries, set);
+        // Preserve the exact report shape for the original studies.
+        return { provider, revision, model, effort, ...(set === 'harder' ? { caseSet: set } : {}), ...report };
     } finally { db.close(); }
 }

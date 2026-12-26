@@ -1,3 +1,4 @@
+import type { CaseSet } from './cases';
 import { grade } from './grade';
 import { recoveryOrder } from './recovery-order';
 
@@ -10,8 +11,8 @@ function counts() {
 
 // Only the offline reader calls this. Never grade a pending dispatch,
 // quota refusal or malformed reply, or replace an initial failure.
-export function recoveryReport(input: unknown) {
-    const { entries, first, retry, stop } = recoveryOrder(input);
+export function recoveryReport(input: unknown, set: CaseSet = 'original') {
+    const { entries, first, retry, stop } = recoveryOrder(input, set);
     const totals = { native: counts(), checklist: counts() };
     for (const { id, approach, attempt, outcome } of entries) {
         const { first, retries } = totals[approach];

@@ -1,4 +1,5 @@
 import type { Provider } from '../../../telemetry/subscription/boundary';
+import { harderExcerpts } from './harder-excerpts';
 import { replyLines } from './reply';
 
 // Fixed JavaScript excerpts only. The answer key stays out of the prompt builder.
@@ -56,12 +57,19 @@ const excerpts = {
 } as const;
 
 export const cases = Object.freeze(Object.keys(excerpts).sort());
+export const harderCases = Object.freeze(Object.keys(harderExcerpts).sort());
+export type CaseSet = 'original' | 'harder';
+export function caseIds(set: CaseSet) {
+    return set === 'harder' ? harderCases : cases;
+}
+
 export type Approach = 'native' | 'checklist';
 
 export function prompt(provider: Provider, id: string, approach: Approach, tag: string) {
-    if (!cases.includes(id) || !['native', 'checklist'].includes(approach) || !/^[a-f0-9]{24}$/.test(tag))
+    if ((!cases.includes(id) && !harderCases.includes(id)) || !['native', 'checklist'].includes(approach) || !/^[a-f0-9]{24}$/.test(tag))
         throw Error('Invalid fixed review');
-    const [contract, code, first, second] = excerpts[id as keyof typeof excerpts];
+    const [contract, code, first, second] = cases.includes(id)
+        ? excerpts[id as keyof typeof excerpts] : harderExcerpts[id as keyof typeof harderExcerpts];
     const guidance = approach === 'checklist'
         ? ['Privately test the contract at its boundaries. Look for a counterexample to each finding before choosing.']
         : [];
