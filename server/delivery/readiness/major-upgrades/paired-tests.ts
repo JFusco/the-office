@@ -57,7 +57,7 @@ export async function pairedTests(execute: Execute, scratch: string, root: strin
         const output = await run(command);
         writeFileSync(resolve(root, side + '.json'), JSON.stringify({ sha, cases, command, exit: 0, output }), { flag: 'wx', mode: 0o600 });
         if (!cases.every(c => output.split('\n').some(line => /^\s*ok \d+ - /.test(line) &&
-            !/ # (skip|todo)/i.test(line) && line.trimEnd().endsWith(' - ' + c.title))))
+            !/ # (skip|todo)/i.test(line) && line.trimEnd().replace(/ # time=\d+(?:\.\d+)?ms$/, '').endsWith(' - ' + c.title))))
             throw Error('Paired test output lacks a passing positive case or negative control');
     }
 }

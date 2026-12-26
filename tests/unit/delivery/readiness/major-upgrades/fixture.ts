@@ -21,7 +21,7 @@ export function majorFixture() {
     const job = f.candidate({ existingPR: true, pr: 200, stage: 'merge', branch, status: 'queued' });
     const pr = { number: job.pr, state: 'open', draft: false, mergeable: true, merge_commit_sha: 'c'.repeat(40),
         head: { sha: HEAD, ref: branch, repo: { full_name: repository } }, base: { ref: 'main' } };
-    const live = { base: BASE, issue: '2026-12-26', refuse: false };
+    const live = { base: BASE, issue: '2026-12-26', refuse: false, runner: 'node' };
     (store.state.coordination!.adoptions ??= []).push({ id: 'first', pr: job.pr, issue: 5, title: '', url: '', bot: 'pin-courier',
         status: 'adopted', majorBranch: branch, detail: '', at: '' });
     mkdirSync(resolve(store.dataRoot, 'ticket-work', job.id), { recursive: true });
@@ -51,7 +51,7 @@ export function majorFixture() {
             const commit = job.head, path = review ? resolve(opts.cwd, 'analysis.md') : 'usage.test.ts';
             if (review) writeFileSync(path, summary);
             const title = key === 'positive' ? 'supports usage' : 'rejects invalid';
-            return { id: key, commit, path, kind: review ? 'review' : 'checks', summary: review ? summary : title, environment: 'node', url: 'https://example.org/releases', observedAt: at };
+            return { id: key, commit, path, kind: review ? 'review' : 'checks', summary: review ? summary : title, environment: live.runner, url: 'https://example.org/releases', observedAt: at };
         });
         const result: StageResult = { summary, evidence, outcome: live.refuse ? 'blocked' : 'passed', commit: job.head,
             blocker: live.refuse ? 'Migration required' : '', findings: [], receipts: [], previewUrl: '', worktree: '', branch,

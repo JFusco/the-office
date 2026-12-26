@@ -3,6 +3,21 @@ import { cleanupFakes } from '../../support/fake-github';
 import { majorFixture } from './fixture';
 afterEach(cleanupFakes);
 
+test('Vitest TAP includes a timer on passing leaves, including inside a suite', async () => {
+    const f = majorFixture(), execute = f.delivery.execute;
+    f.live.runner = 'vitest';
+    f.delivery.execute = async (program, args, options) => {
+        if (program === '/usr/bin/sandbox-exec' && args.includes('--reporter=tap')) {
+            expect(args).toContain('node_modules/vitest/vitest.mjs');
+            return ['ok 1 - usage.test.ts # time=1.73ms {', '    ok 1 - supports usage # time=0.90ms',
+                '    ok 2 - suite # time=0.16ms {', '        ok 1 - rejects invalid # time=0.09ms', '    }', '}'].join('\n');
+        }
+        return execute(program, args, options);
+    };
+    await f.gate(); await f.step();
+    expect(f.job.stage).toBe('lead-pr');
+});
+
 test.each(['missing', 'skipped', 'failed'])('a %s negative control on the new version cannot pass', async outcome => {
     const f = majorFixture(), execute = f.delivery.execute;
     const commands: string[][] = [];
