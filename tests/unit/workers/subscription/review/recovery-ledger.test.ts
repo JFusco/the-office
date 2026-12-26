@@ -20,7 +20,8 @@ function record(provider: RecoveryClaim['provider'] = 'codex') {
         const slot = claim();
         try {
             row.tag = (++dispatched).toString(16).padStart(24, '0');
-            slot.dispatch(row);
+            slot.prepare(row);
+            slot.dispatch();
             if (answer) slot.release(answer);
         } finally { slot.close(); }
     }
@@ -111,7 +112,8 @@ it('withholds both totals during a pending first attempt and after it settles mi
     row.tag = '2'.repeat(24);
     const slot = claim();
     try {
-        slot.dispatch(row);
+        slot.prepare(row);
+        slot.dispatch();
         const held = report();
         expect(held).toMatchObject({ status: 'held', requests: 2, firstAttemptsComplete: false, retryAvailable: false });
         expect(held).not.toHaveProperty('native');

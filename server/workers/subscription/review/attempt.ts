@@ -22,12 +22,13 @@ export function beginAttempt(db: DatabaseSync, review: Review, identity: string)
 
     db.prepare('INSERT INTO claude_reviews (run, case_id, approach, account) VALUES (?, ?, ?, ?)')
         .run(run, id, approach, account);
-    return (outcome?: string) => {
+    const finish = (outcome?: string) => {
         if (!outcome || (outcome !== 'limit' && !completed(outcome))) throw Error('Unverified outcome');
         const write = db.prepare(`UPDATE claude_reviews SET outcome = ?
             WHERE run = ? AND case_id = ? AND approach = ? AND account = ? AND outcome IS NULL`);
         if (write.run(outcome, run, id, approach, account).changes !== 1) throw Error('Missing attempt');
     };
+    return { startup: prior.length === 0, finish };
 }
 
 function completed(value: unknown) {

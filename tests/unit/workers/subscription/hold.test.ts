@@ -39,14 +39,6 @@ it('reports a Codex receipt hold when a named refusal has a native tool call', a
     expect(claim).toThrow('Outstanding launch');
 });
 
-it.each([true, false])('does not report a hold for an ordinary approval decision %s', async approved => {
-    const { state, run, claim } = fixture('codex');
-    state.approved = approved;
-    expect(await run()).toBe(approved ? 'completed' : 'declined');
-    expect(state.holds).toEqual([]);
-    claim().close();
-});
-
 it('labels a consistent but incorrect Claude reply', async () => {
     const { state, run, claim } = fixture('claude');
     state.rows[1].message.content[0].text = state.rows[2].result = 'incorrect';

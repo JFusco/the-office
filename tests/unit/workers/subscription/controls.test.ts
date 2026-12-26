@@ -2,22 +2,29 @@ import { expect, it } from 'vitest';
 import { join } from 'node:path';
 import { mkdirSync, symlinkSync, writeFileSync, renameSync } from 'node:fs';
 import { fixture } from './fixture';
-import { challenge, confirmSettings } from '../../../../server/workers/subscription/approval';
+import { challenge, confirmRequest } from '../../../../server/workers/subscription/approval';
 import { nativeClient } from '../../../../server/workers/subscription/client';
 import { environment } from '../../../../server/workers/subscription/request';
 
-it('requires client-specific spending settings and a fresh confirmation', () => {
-    const codex=challenge('codex','test');
-    expect(codex).toContain('zero credits, automatic reload off');
-    expect(codex).not.toEqual(challenge('codex','next'));
-    expect(challenge('claude','test')).toContain('usage credits off');
-    expect(challenge('claude','test')).not.toEqual(codex);
-    expect(challenge('claude','test')).toContain('included usage left');
+it('asks for spending settings only at startup and keeps a fresh launch code', () => {
+    expect(challenge('codex', 'abc', true)).toEqual({
+        instruction: expect.stringContaining('https://chatgpt.com/settings/usage'),
+        answer: 'ChatGPT Pro 500, included usage left, zero credits, automatic reload off, abc',
+    });
+    expect(challenge('claude', 'abc', true)).toEqual({
+        instruction: expect.stringContaining('https://claude.ai/settings/usage'),
+        answer: 'Claude Ultra, included usage left, usage credits off, abc',
+    });
+    for (const provider of ['codex', 'claude'] as const) {
+        const next = challenge(provider, 'def', false);
+        expect(next.instruction).not.toContain('/usage');
+        expect(next.answer).toBe('Run once, def');
+    }
 });
 
 it('refuses approvals without a terminal', async () => {
     if (!process.stdin.isTTY || !process.stdout.isTTY)
-        expect(await confirmSettings('claude',new AbortController().signal)).toBe(false);
+        expect(await confirmRequest('claude', new AbortController().signal, true)).toBe(false);
 });
 
 it('rejects an unreviewed native file or link even with the expected version name', () => {

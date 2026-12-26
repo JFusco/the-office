@@ -75,7 +75,7 @@ export function beginRecovery(db: DatabaseSync, claim: RecoveryClaim) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(study, position, revision, provider, settings.model, settings.effort, account, code, id, approach, attempt);
 
-    return (outcome?: string) => {
+    const finish = (outcome?: string) => {
         const value = recoveryOutcome.parse(outcome);
         const result = db.prepare(`UPDATE review_recovery SET outcome = ? WHERE study = ? AND position = ?
             AND revision = ? AND provider = ? AND model = ? AND effort = ? AND account = ? AND code_hash = ?
@@ -83,4 +83,5 @@ export function beginRecovery(db: DatabaseSync, claim: RecoveryClaim) {
             .run(value, study, position, revision, provider, settings.model, settings.effort, account, code, id, approach, attempt);
         if (result.changes !== 1) throw Error('Missing recovery attempt');
     };
+    return { startup: position === 1, finish };
 }

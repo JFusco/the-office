@@ -91,6 +91,7 @@ it.each([
         }
     }
     expect(state.launches).toHaveLength(21);
+    expect(state.usageChecks).toEqual([true, ...Array(20).fill(false)]);
     expect(readRecovery(dir, studyId)).toMatchObject({
         provider, status: 'complete', caseSet, requests: 21, firstAttemptsComplete: true, retryAvailable: false,
         native: { first: { requests: 10, correct: 2, interventions: 8, formatFailures: 1, missed: 3, falseAlarms: 4 },

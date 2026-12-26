@@ -28,17 +28,24 @@ export function reserve(directory: string, now: () => number) {
     } catch (error) { db.close(); throw error; }
     const start = now();
     let dispatched = false;
-    let finish: ReturnType<typeof beginAttempt> | undefined;
+    let attempt: ReturnType<typeof beginAttempt> | undefined;
     return {
         assertCurrent() {
             const time = now();
             if (!db.isTransaction || dispatched || time < start || time >= start + 120_000) throw Error('Claim lost');
         },
-        dispatch(comparison?: { review: Review; identity: string } | RecoveryClaim) {
+        // Validate the position under the writer lock. Closing before dispatch
+        // rolls it back, so declining the first prompt never starts a study.
+        prepare(comparison: { review: Review; identity: string } | RecoveryClaim) {
             this.assertCurrent();
-            if (comparison) finish = 'revision' in comparison
+            if (attempt) throw Error('Already prepared');
+            attempt = 'revision' in comparison
                 ? beginRecovery(db, comparison)
                 : beginAttempt(db, comparison.review, comparison.identity);
+            return attempt.startup;
+        },
+        dispatch() {
+            this.assertCurrent();
             db.exec('INSERT INTO pending VALUES(1); COMMIT');
             dispatched = true;
         },
@@ -53,7 +60,7 @@ export function reserve(directory: string, now: () => number) {
             if (!dispatched) throw Error('Cannot clear launch');
             // A failed write leaves the original hold and pending attempt intact.
             db.exec('BEGIN IMMEDIATE');
-            finish?.(outcome);
+            attempt?.finish(outcome);
             if (db.prepare('DELETE FROM pending WHERE id=1').run().changes !== 1)
                 throw Error('Cannot clear launch');
             db.exec('COMMIT');

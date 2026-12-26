@@ -10,7 +10,7 @@ Does a short checklist reduce how often someone must correct or clarify a review
 
 ## One decision at the terminal
 
-Apply the [same sign-in, spending checks and recovery procedure](manual-subscription.md#before-starting) immediately before **every** request. Check the account, remaining included usage and paid usage controls. No provider should be run on behalf of another person. Never enable paid usage to finish a comparison.
+[Check the signed-in account, remaining usage and spending controls](manual-subscription.md#before-starting) once when starting each tracked run or study. Approve each later request individually. Office verifies the login on every launch and stops the study on a provider limit. Standalone requests each require the startup check. Use only your own subscription and keep paid usage disabled.
 
 The command below is one real request. Replace the provider with `claude` or `codex`, the case with one of the fixed two-digit numbers and the approach with `native` or `checklist`. Inspect the terminal description before confirming. There is no batch command.
 
@@ -31,7 +31,7 @@ Stop on any failed check, limit, uncertainty or missing result. The only excepti
 
 ### Track a Claude comparison
 
-For a separately approved Claude comparison, generate one local run ID before case 01. Keep it unchanged across the twenty individual commands. Each command still needs a separate spending check and approval. The first position looks like this.
+For a separately approved Claude comparison, generate one local run ID before case 01. Keep it unchanged across the twenty individual commands. The first position looks like this.
 
 ```sh
 run_id=$(node -p 'require("node:crypto").randomBytes(16).toString("hex")')
@@ -95,7 +95,7 @@ To stop, leave the optional flag unused. No jobs, scheduling, tools, API access,
 
 Get separate authorization for up to 20 first requests and up to 20 additional requests **per provider**. Decide in advance whether to take each eligible retry. Keep the original comparison above intact. Never import earlier attempts or reuse an archived ID.
 
-Start a new study for each provider. For the original examples keep the same ID (`r6-` and 32 lowercase hexadecimal characters), clean Office revision, login and pinned settings throughout. The normal spending checks, local approval and one-request limit apply to every invocation. For example, start a Codex study with the two commands below. For Claude use a new ID and replace `codex` with `claude`.
+Start a new study for each provider. For the original examples keep the same ID (`r6-` and 32 lowercase hexadecimal characters), clean Office revision, login and pinned settings throughout. For example, start a Codex study with the two commands below. For Claude use a new ID and replace `codex` with `claude`.
 
 ```sh
 study=$(node -p '"r6-" + require("node:crypto").randomBytes(16).toString("hex")')
@@ -104,7 +104,7 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable-review codex 01 native -
 
 For a separately signed-in Codex study, follow the [isolated login instructions](manual-subscription.md#separate-codex-login-for-recovery-studies) and replace `--recovery` with `--isolated-recovery` on every attempt. This flag accepts the same study ID and attempt type. It cannot select a directory, apply to Claude or switch an existing study to another login. Use the same offline report between requests.
 
-Only exit 3 offers one optional retry. After checking spending again, repeat the same command at that position with the final word changed from `first` to `retry`. The new request has a fresh session and code. Never send a previous answer to the client. Exit 2 means a verified format failure with no further attempt at that position. If a retry failed its format check, end the study. A limit ends the study. Uncertain results hold the shared reservation for [human reconciliation](manual-subscription.md#if-the-run-stops). A declined preflight spends no request.
+Only exit 3 offers one optional retry. To approve it, repeat the same command at that position with the final word changed from `first` to `retry`. The new request has a fresh session and code. Never send a previous answer to the client. Exit 2 means a verified format failure with no further attempt at that position. If a retry failed its format check, end the study. A limit ends the study. Uncertain results hold the shared reservation for [human reconciliation](manual-subscription.md#if-the-run-stops). A declined preflight spends no request.
 
 The [retry policy](../server/workers/subscription/review/retry-format.ts) keeps the client contracts intact. An eligible failure must follow a verified, tool-free completion and rejection by the existing format check. Compare the entire reply with the four current offers. Never take a choice from a rejected reply.
 
@@ -123,7 +123,7 @@ Count each first format failure once against accuracy and once as an interventio
 
 For a separate comparison use the [ten harder excerpts](../server/workers/subscription/review/harder-excerpts.ts) and the same frozen grader. The [example tests](../tests/unit/workers/subscription/review/harder-excerpts.test.ts) execute the exact snippets on their stated input domains. Six contain one true finding and four are clean controls. They require tracing interactions across operations. Difficulty for a given client is an open question.
 
-Use cases H01 through H10 in order, native first on odd cases and checklist first on even cases. Use a fresh `r6h-` ID with 32 lowercase hexadecimal characters **for each provider**. These cases require recovery tracking. They cannot be used in the original study, a single review or a Claude `--run` comparison. Follow the same account and spending checks before each request. For a separately signed-in Codex study start with the following commands.
+Use cases H01 through H10 in order, native first on odd cases and checklist first on even cases. Use a fresh `r6h-` ID with 32 lowercase hexadecimal characters **for each provider**. These cases require recovery tracking. They cannot be used in the original study, a single review or a Claude `--run` comparison. For a separately signed-in Codex study start with the following commands.
 
 ```sh
 study=$(node -p '"r6h-" + require("node:crypto").randomBytes(16).toString("hex")')
@@ -145,7 +145,7 @@ This set tests whether the checklist helps when the behavior of a proposed chang
 
 The [tests](../tests/unit/workers/subscription/review/multi-file/) load the exact named files with Node and check the result against independent expectations. Cases include merging paginated feeds, replaying an outbox after a restart, handling out-of-order events and calculating invoice totals. The provider receives these files inline. It cannot browse a repository or run the code. The test harness, witnesses and answer key stay out of both prompts.
 
-Choose a clean reviewed revision and a fresh `r6m-` ID with 32 lowercase hexadecimal characters for each provider. Start with M01, following the [same manual sign-in and spending checks](manual-subscription.md#before-starting) for every request. For an isolated Codex login use the following commands.
+Choose a clean reviewed revision and a fresh `r6m-` ID with 32 lowercase hexadecimal characters for each provider. Start with M01. For an isolated Codex login use the following commands.
 
 ```sh
 study=$(node -p '"r6m-" + require("node:crypto").randomBytes(16).toString("hex")')
