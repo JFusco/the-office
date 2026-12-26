@@ -67,7 +67,7 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/workers/worker-profiles.ts', 'adapter', '7893b73159f10c40', 'worker', 'transition/ordinary', 'codex', 'jira-native'],
     ['server/workers/worker-profiles.ts', 'adapter', '06c5e5249bec7f2c', 'worker', 'qa/ordinary', 'codex', 'qa-native'],
     ['server/workers/subscription/admit.ts', 'process', '63a0a2c5927d1965', 'manual-status', 'manual-auth', 'codex|claude', 'login-status'],
-    ['server/workers/subscription/admit.ts', 'process', 'f2f50ec660236e11', 'manual', 'manual-subscription', 'codex|claude', 'tool-free'],
+    ['server/workers/subscription/admit.ts', 'process', 'ad58e4dad2949d9b', 'manual', 'manual-subscription', 'codex|claude', 'tool-free'],
     ['server/workers/subscription/boundary.ts', 'provider', '99aa55591f5113e1', 'manual-policy', 'manual-preferences', 'codex|claude', 'managed-policy'],
     ['server/workers/subscription/request.ts', 'provider', '0a4f46574eb0e9c2', 'manual-policy', 'manual-selection', 'codex', 'tool-free'],
     ['server/workers/subscription/result.ts', 'provider', 'c5e44dd7434146af', 'manual-policy', 'manual-limit', 'codex', 'refusal'],

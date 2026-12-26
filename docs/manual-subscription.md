@@ -54,11 +54,13 @@ These checks establish the tested configuration behavior. Neither a successful s
 
 - **Disabled or declined** means no model request was sent.
 - **Limit** means the client reported a subscription refusal. An additional, unrecognized native error keeps the reservation on hold even when the terminal reports a limit. Wait for the provider to restore included usage. A new attempt requires a new manual decision.
-- **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the addition answer is wrong, the review reply is invalid or completion evidence is missing.
+- **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the addition answer is wrong, the review reply cannot be verified or safely classified or completion evidence is missing.
+
+- **Verified review format failure** applies only to a [tracked Claude comparison](subscription-review.md#track-a-claude-comparison). Office recorded a completed but invalid response after all final checks. This consumes one attempt without accepting a selection. The next position requires a new manual approval.
 
 For a held attempt, the terminal identifies the check Office could not verify. For instance, a Codex receipt failure calls for checking the matching native record, while an account confirmation failure calls for reconciling the login. Cancellation before result verification can appear as a client exit. Cancellation during the account recheck can appear as an account confirmation failure. This label never includes a raw provider error or response. It cannot establish whether an earlier step succeeded remotely.
 
-For a rejected Claude review choice, keep the [local answer record](subscription-review.md#inspect-a-rejected-claude-answer-locally) with the hold. It is private evidence for diagnosis. Preserve the entire directory during reconciliation, including any unfinished write.
+Preserve private [rejection diagnostics](subscription-review.md#inspect-a-rejected-claude-answer-locally) inside the pilot directory. A tracked run may have several. Preserve the entire directory during reconciliation, including any unfinished write and prior attempt records.
 
 Do not retry an uncertain launch. Reconcile the native run and establish termination and account state first. If there is any doubt, leave the hold in place. Only after a human has confirmed no pilot process or child is running and reconciled the outcome may the operator archive the reservation directory before a fresh attempt. Never remove an active lock.
 
