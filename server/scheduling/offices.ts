@@ -36,6 +36,7 @@ import { DailyCTO } from '../leadership/daily-cto';
 import { ControlStore } from '../store/control-store';
 import { PreferencesStore } from '../office/preferences-store';
 import { DeploymentFence } from '../office/deployment-fence';
+import { HarperTick } from '../knowledge/brain/harper-tick';
 import { InFlightOperations } from '../office/in-flight-operations';
 import { randomUUID } from 'node:crypto';
 import { Scheduler } from './scheduler';
@@ -94,6 +95,7 @@ export class Offices {
     }
     /** Ticks and HTTP writes that started before the fence was taken; health reports busy until they end. */
     operations = new InFlightOperations();
+    private harper = new HarperTick();
     dailyCTO = new DailyCTO(this.control, () => [...this.entries.values()], () => knowledgeEntries([...this.entries.values()]));
     serviceInstanceId = randomUUID();
     /** This instance's GitHub calls by source over the last hour, beside the account's rate limits (server/github/). Fixtures built without the constructor have none. */
@@ -240,6 +242,7 @@ export class Offices {
             await this.step('tick: session refresh (start)', () => this.sessions.refresh());
             await Promise.allSettled([...this.entries.values()].map(({ coordinator }) =>
                 coordinator ? this.step('tick: coordinator (start)', () => coordinator.tick(now)) : undefined));
+            if (process.env.OFFICE_HARPER_SEND === '1') void this.harper?.start(this.stores(), this.operations, () => this.fenced());
         };
         return this.operations ? this.operations.run(run) : run();
     }
