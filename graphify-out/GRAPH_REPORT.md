@@ -1,7 +1,7 @@
 # Graph Report - the-office  (2026-12-26)
 
 ## Corpus Check
-- 2041 files · ~919,706 words
+- 2041 files · ~919,763 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 1 file(s) not represented in the graph (top: .tsv 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fd7c9d4f`
+- Built from commit: `35c9a8cc`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -695,7 +695,7 @@ Nodes (35): LOCAL_BINDINGS, validModelSetting(), checkDirectory(), BoundWriter, 
 
 ### Community 98 - "admit.ts"
 Cohesion: 0.07
-Nodes (47): controller, messages, Decision, ReportHold, challenge(), confirmSettings(), clients, nativeClient() (+39 more)
+Nodes (47): controller, messages, Decision, ReportHold, challenge(), confirmRequest(), clients, nativeClient() (+39 more)
 
 ### Community 99 - "verify-retirement.ts"
 Cohesion: 0.28
