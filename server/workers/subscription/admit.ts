@@ -15,7 +15,7 @@ import type { confirmSettings } from './approval';
 
 type RecordStatus = 'saved' | 'unavailable';
 export type ReportHold = (step: Verification, record?: RecordStatus) => void;
-export type Decision = 'declined' | 'held' | 'limit' | 'completed' | Choice;
+export type Decision = 'declined' | 'held' | 'limit' | 'completed' | 'format-invalid' | Choice;
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
     execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal,
@@ -45,6 +45,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
     let step: Verification = 'client exit';
     try {
         active();
+        if (ctx.review?.run !== undefined && ctx.provider !== 'claude') return 'declined';
         const identity = await identify(), start = now();
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
         if (!await approve(ctx.provider, deadline, ctx.review)) return 'declined';
@@ -66,7 +67,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
                 checkLaunch: boundary(ctx, 'run', client, () => {
                     current();
                     started = now();
-                    slot.dispatch();
+                    slot.dispatch(ctx.review?.run !== undefined ? { review: ctx.review, identity } : undefined);
                     dispatched = true;
                 }),
                 onOutput: (stream, text) => { if (stream === 'stdout') stdout += text; },
@@ -86,8 +87,12 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         step = 'account confirmation';
         if (await identify() !== identity) throw Error('Changed login');
         signal.throwIfAborted();
+        if (typeof decision === 'object') {
+            step = decision.unverified;
+            throw Error('Unverified review');
+        }
         step = 'reservation release';
-        slot.release();
+        slot.release(decision);
         return decision;
     } catch {
         if (!dispatched) return 'declined';

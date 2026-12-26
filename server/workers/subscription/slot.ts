@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
+import { beginAttempt } from './review/attempt';
+import type { Review } from './review/selection';
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -20,13 +22,15 @@ export function reserve(directory: string, now: () => number) {
     } catch (error) { db.close(); throw error; }
     const start = now();
     let dispatched = false;
+    let finish: ReturnType<typeof beginAttempt> | undefined;
     return {
         assertCurrent() {
             const time = now();
             if (!db.isTransaction || dispatched || time < start || time >= start + 120_000) throw Error('Claim lost');
         },
-        dispatch() {
+        dispatch(comparison?: { review: Review; identity: string }) {
             this.assertCurrent();
+            if (comparison) finish = beginAttempt(db, comparison.review, comparison.identity);
             db.exec('INSERT INTO pending VALUES(1); COMMIT');
             dispatched = true;
         },
@@ -37,9 +41,14 @@ export function reserve(directory: string, now: () => number) {
                 throw Error('Unsafe evidence directory');
             return directory;
         },
-        release() {
-            if (!dispatched || db.prepare('DELETE FROM pending WHERE id=1').run().changes !== 1)
+        release(outcome?: string) {
+            if (!dispatched) throw Error('Cannot clear launch');
+            // A failed write leaves the original hold and pending attempt intact.
+            db.exec('BEGIN IMMEDIATE');
+            finish?.(outcome);
+            if (db.prepare('DELETE FROM pending WHERE id=1').run().changes !== 1)
                 throw Error('Cannot clear launch');
+            db.exec('COMMIT');
             dispatched = false;
         },
         close() { db.close(); },

@@ -18,13 +18,14 @@ export function saveRejection(directory: string, { review, expected, reason, ans
     }, null, 2).replace(/[^\n -~]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
     // Publish a complete file without replacing a prior file or following a link.
-    const pending = join(directory, 'rejected-review.pending');
+    const stem = review.run ? 'rejected-review-' + review.run + '-' + review.id + '-' + review.approach : 'rejected-review';
+    const pending = join(directory, stem + '.pending');
     const fd = openSync(pending, 'wx', 0o600);
     try {
         try {
             writeFileSync(fd, data + '\n');
             fsyncSync(fd);
         } finally { closeSync(fd); }
-        linkSync(pending, join(directory, 'rejected-review.json'));
+        linkSync(pending, join(directory, stem + '.json'));
     } finally { unlinkSync(pending); }
 }

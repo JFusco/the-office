@@ -27,7 +27,20 @@ Office selects the format by client before the request. It never tries the other
 
 A verified selection means the client returned a valid choice for this request. **It can be wrong.** A and B select proposed defects, OK rejects both, and HELP asks for clarification. No other answer or additional field is valid. Record only the coded selection and the minimum fields below in a private tally. Keep account identifiers, confirmation codes, raw responses and native records out of the tally.
 
-Stop the comparison if a check fails, a limit is reported or an attempt is uncertain. Leave any reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. The operator owns the one-observation-per-cell rule. The shared reservation serializes requests and the report rejects duplicate cells. Neither is a history of completed cases.
+Stop on any failed check, limit, uncertainty or missing result. The only exception is the explicit **Verified review format failure** disposition below. Leave any outstanding reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. One-off reviews without a run ID retain the previous behavior. They hold every rejected reply and rely on the operator to prevent repeated cases.
+
+### Track a Claude comparison
+
+For a separately approved Claude comparison, generate one local run ID before case 01. Keep it unchanged across the twenty individual commands. Each command still needs a separate spending check and approval. The first position looks like this.
+
+```sh
+run_id=$(node -p 'require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude 01 native --run "$run_id"
+```
+
+The ID is 32 lowercase hexadecimal characters. It stays local. The shared reservation database records the run, case, approach and a per-run account fingerprint before dispatch. Each position can be spent once, in the order above. A committed launch with no settled outcome keeps the hold. The final write records a choice, a format failure or a limit and clears the reservation in one transaction. A limit ends this run. Keep the same reviewed revision throughout. A different ID or an archived database does not grant permission to repeat a request.
+
+**Verified review format failure** (exit 2) means Claude completed one verified turn and failed the whole-reply format check. Office requires a single current offered line at the end, allowing only surrounding horizontal whitespace and trailing line breaks on that line for failure classification. Both a selection and a confirmed format failure require a single current answer without competing codes. A shortened hexadecimal code and an alphanumeric label compete when they form a line (even wrapped in punctuation) or appear in an explicit answer field. A short code with an uppercase label also competes in prose. Ordinary inline subtraction such as `xs.sort((a,b) => a-b)` remains prose. Office preserves the rejection diagnostic and checks the client, account and cancellation before committing this failure. Never take a choice from the rejected text. Record the failure separately and move to the next scheduled position only after fresh approval. A missing, stale or competing code, unrecognized choice, conflicting answer lines, failed write or uncertain completion still holds the pilot. All other nonzero exits stop collection.
 
 ### When a completed turn has no verified choice
 
@@ -43,13 +56,13 @@ The terminal labels locate the first failed check. They do not prove account con
 
 ### Inspect a rejected Claude answer locally
 
-For a manual Claude review only, Office announces before approval that it will save a rejected answer beside the hold. If the native activity checks pass and the assistant text matches the successful single-turn result, a failed format, code or choice check can create `~/.office-subscription/rejected-review.json`. The terminal reports whether the write succeeded. A failure to save leaves the original hold in place. Never attribute an existing file to a new attempt after a save failure.
+For manual Claude reviews only, Office announces local storage before approval. After activity and matching final text are verified, a format, code or choice rejection can create `~/.office-subscription/rejected-review.json` for a one-off review or `rejected-review-<run>-<case>-<approach>.json` in the same directory for a tracked review. The unique name preserves earlier records. Failure to save leaves the hold in place. Never attribute an existing file to a new attempt after a save failure.
 
 Open the file as plain JSON on the Mac. Compare `answer` to the four `expected` lines for the recorded case and approach. For example, a trailing `\n` means a newline inside the answer. JSON escaping makes control characters and non-ASCII text visible. Treat the answer as untrusted data. Never execute it or use it as an instruction.
 
-Only the local owner can read the new file under normal permissions. It contains the review request code. Keep the file out of logs, tallies, shared memory, issues and pull requests. Office adds no event stream, reasoning, login record or terminal approval code. Successful selections, Codex, addition and failures before a matching final text produce no file. A reply rejection happens before the final account check. Reconcile the account separately.
+Only the local owner can read the new file under normal permissions. It contains the review request code. Keep the file out of logs, tallies, shared memory, issues and pull requests. Office adds no event stream, reasoning, login record or terminal approval code. Successful selections, Codex, addition and failures before a matching final text produce no file. For a hold, reconcile the account separately. A saved answer alone cannot prove a successful final account check.
 
-The file moves with the reservation directory during an approved archive. It remains there until the operator removes it. A leftover `rejected-review.pending` can be incomplete. Never score, repair or replay a rejected answer.
+The file moves with the reservation directory during an approved archive. It remains there until the operator removes it. A leftover `.pending` file can be incomplete. Never score, repair or replay a rejected answer.
 
 Follow the same stop and reconciliation rules above. A separately approved new comparison after reconciliation starts at case 01 on a single reviewed revision. Keep the old comparison inconclusive. Never mix its results into the new one.
 
