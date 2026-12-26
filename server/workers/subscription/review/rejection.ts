@@ -18,7 +18,9 @@ export function saveRejection(directory: string, { review, expected, reason, ans
     }, null, 2).replace(/[^\n -~]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
     // Publish a complete file without replacing a prior file or following a link.
-    const stem = review.run ? 'rejected-review-' + review.run + '-' + review.id + '-' + review.approach : 'rejected-review';
+    const group = review.recovery?.study ?? review.run;
+    const suffix = review.recovery ? '-' + review.recovery.attempt : '';
+    const stem = group ? 'rejected-review-' + group + '-' + review.id + '-' + review.approach + suffix : 'rejected-review';
     const pending = join(directory, stem + '.pending');
     const fd = openSync(pending, 'wx', 0o600);
     try {

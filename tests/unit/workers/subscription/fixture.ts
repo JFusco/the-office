@@ -66,7 +66,7 @@ export function fixture(provider: Context['provider']) {
     log.at(-1).payload.last_agent_message = answer;
     Object.assign(log[0].payload, {cwd: join(root,'empty'), model_provider:'openai', cli_version:'0.180.0'});
     const state = {
-        ctx, external, controller, auth, login, rows, log, now, dir, checked:0, approved:true, failRelease:false, holds: [] as string[], records: [] as string[], launches: [] as string[][],
+        revision: 'd'.repeat(40), ctx, external, controller, auth, login, rows, log, now, dir, checked:0, approved:true, failRelease:false, holds: [] as string[], records: [] as string[], launches: [] as string[][],
         client: { path:join(home,provider), verify: () => {} },
         before: (_args: string[], _options: CommandOptions) => {},
         onRun: () => {},
@@ -97,7 +97,7 @@ export function fixture(provider: Context['provider']) {
             }, async () => state.approved, () => state.now, controller.signal, (step, record) => {
                 state.holds.push(step);
                 if (record) state.records.push(record);
-            });
+            }, () => state.revision);
         } finally { slot.close(); }
     }
     return { state, run, claim };

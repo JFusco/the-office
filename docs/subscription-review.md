@@ -27,7 +27,7 @@ Office selects the format by client before the request. It never tries the other
 
 A verified selection means the client returned a valid choice for this request. **It can be wrong.** A and B select proposed defects, OK rejects both, and HELP asks for clarification. No other answer or additional field is valid. Record only the coded selection or confirmed format failure and the minimum fields below in a private tally. Keep account identifiers, confirmation codes, raw responses and native records out of the tally.
 
-Stop on any failed check, limit, uncertainty or missing result. The only exception is the explicit **Verified review format failure** disposition below. Leave any outstanding reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never retry, substitute a provider or fill in a missing case. One-off reviews without a run ID retain the previous behavior. They hold every rejected reply and rely on the operator to prevent repeated cases.
+Stop on any failed check, limit, uncertainty or missing result. The only exception is the explicit **Verified review format failure** disposition below. Leave any outstanding reservation in place for the [existing reconciliation procedure](manual-subscription.md#if-the-run-stops). Never substitute a provider or fill in a missing case. One-off and `--run` comparisons have no retries. The [separate retry experiment](#separate-retry-experiment) requires its own approval and new study ID. One-off reviews without a run ID retain the previous behavior. They hold every rejected reply and rely on the operator to prevent repeated cases.
 
 ### Track a Claude comparison
 
@@ -50,13 +50,13 @@ After verifying client activity and matching the native answer, Office can still
 - **Review request code** checks that the code has 24 characters and exactly matches this request.
 - **Review choice** accepts only `A`, `B`, `OK` or `HELP`, including case.
 
-For Claude, the prompt requests the bare answer. The only other shape is one explanation line, one or two LF characters and the exact answer line. The explanation is 1–160 printable ASCII characters (space through `~`), starts with a letter and has no trailing space. JavaScript punctuation such as `[2, 3]` and `<=` is ordinary text here. The standalone words `A`, `B`, `OK` and `HELP` are reserved exactly as written. Lowercase words such as `a` and `help` are ordinary prose and never supply a choice. Runs of 24 hexadecimal characters are also reserved. Extra lines, control characters and competing answers fail the format check. Office discards valid explanations before grading. It never trims a reply, scans prose for a selection or retries a rejected turn.
+For Claude, the prompt requests the bare answer. The only other shape is one explanation line, one or two LF characters and the exact answer line. The explanation is 1–160 printable ASCII characters (space through `~`), starts with a letter and has no trailing space. JavaScript punctuation such as `[2, 3]` and `<=` is ordinary text here. The standalone words `A`, `B`, `OK` and `HELP` are reserved exactly as written. Lowercase words such as `a` and `help` are ordinary prose and never supply a choice. Runs of 24 hexadecimal characters are also reserved. Extra lines, control characters and competing answers fail the format check. Office discards valid explanations before grading. It never trims a reply, scans prose for a selection or automatically retries a rejected turn.
 
 The terminal labels locate the first failed check. They do not prove account confirmation. Older versions retained no answer, and the older **review selection** label did not distinguish these checks.
 
 ### Inspect a rejected Claude answer locally
 
-For manual Claude reviews only, Office announces local storage before approval. After activity and matching final text are verified, a format, code or choice rejection can create `~/.office-subscription/rejected-review.json` for a one-off review or `rejected-review-<run>-<case>-<approach>.json` in the same directory for a tracked review. The unique name preserves earlier records. Failure to save leaves the hold in place. Never attribute an existing file to a new attempt after a save failure.
+For manual Claude reviews only, Office announces local storage before approval. After activity and matching final text are verified, a format, code or choice rejection can create `~/.office-subscription/rejected-review.json` for a one-off review or `rejected-review-<run>-<case>-<approach>.json` in the same directory for a tracked review. For a recovery study the name is `rejected-review-<study>-<case>-<approach>-<first|retry>.json`. The unique name preserves earlier records. Failure to save leaves the hold in place. Never attribute an existing file to a new attempt after a save failure.
 
 Open the file as plain JSON on the Mac. Compare `answer` to the four `expected` lines for the recorded case and approach. For example, a trailing `\n` means a newline inside the answer. JSON escaping makes control characters and non-ASCII text visible. Treat the answer as untrusted data. Never execute it or use it as an instruction.
 
@@ -93,11 +93,26 @@ To stop, leave the optional flag unused. No jobs, scheduling, tools, API access,
 
 ## Separate retry experiment
 
-The [retry policy](../server/workers/subscription/review/retry-format.ts) and [recovery report](../server/workers/subscription/review/recovery-report.ts) are offline rules for a separate experiment. They do not change the live comparison above. An eligible failure must follow a verified, tool-free completion and rejection by the existing format check. Compare the entire reply with the four current offers. Never take a choice from a rejected reply.
+Get separate authorization for up to 20 first requests and up to 20 additional requests **per provider**. Decide in advance whether to take each eligible retry. Keep the original comparison above intact. Never import earlier attempts or reuse an archived ID.
+
+Start a new study for each provider. Keep the same ID (`r6-` and 32 lowercase hexadecimal characters), clean Office revision, login and pinned settings throughout. The normal spending checks, local approval and one-request limit apply to every invocation. For example, start a Codex study with the two commands below. For Claude use a new ID and replace `codex` with `claude`.
+
+```sh
+study=$(node -p '"r6-" + require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review codex 01 native --recovery "$study" first
+```
+
+Only exit 3 offers one optional retry. After checking spending again, repeat the same command at that position with the final word changed from `first` to `retry`. The new request has a fresh session and code. Never send a previous answer to the client. Exit 2 means a verified format failure with no further attempt at that position. If a retry failed its format check, end the study. A limit ends the study. Uncertain results hold the shared reservation for [human reconciliation](manual-subscription.md#if-the-run-stops). A declined preflight spends no request.
+
+The [retry policy](../server/workers/subscription/review/retry-format.ts) keeps the client contracts intact. An eligible failure must follow a verified, tool-free completion and rejection by the existing format check. Compare the entire reply with the four current offers. Never take a choice from a rejected reply.
 
 - Claude must have copied one exact offered line followed by exactly one extra LF.
 - Codex must have wrapped one exact offered JSON line in a three-line Markdown block. Require three backticks followed immediately by `json`, one LF, the JSON line, one LF and a closing fence of three backticks, with nothing else. Ordinary JSON whitespace is already valid and cannot earn another attempt.
 
 A valid answer ends the position even if wrong or deferred. Only the immediately preceding first attempt can qualify. Record a verified first format failure as `format-retryable` when `retryableFormat` returns true and as `format-invalid` otherwise. Starting the next position expires the offer. A repeated format failure or a limit stops the run. An unsettled attempt holds it. The [ordering check](../server/workers/subscription/review/recovery-order.ts) accepts at most twenty first requests and twenty retries, in the original alternating order.
+
+The shared SQLite reservation records a pending attempt before launch, with the position, pinned settings, revision and study-specific digests of the login evidence and request code. It settles a choice or failure only after the final checks. A Codex login file change can stop a study even after a routine login refresh. Preserve the evidence and do not change the binding.
+
+Read progress offline with `pnpm exec tsx scripts/model-launches/report-recovery.ts --report "$study"`. The [report](../server/workers/subscription/review/read-recovery.ts) shows counts and retry availability during collection, including when an unresolved attempt holds the study before all first attempts settle. It shows totals by approach once all twenty first attempts settle or a verified limit or failed retry ends the study. It omits individual choices, identifiers for the account and study, and request codes.
 
 Count each first format failure once against accuracy and once as an intervention. Show retry requests separately. A recovered response has valid format and can still be wrong or deferred. Report correct recoveries separately from recovered formats. A limit or unresolved attempt consumes a request without earning a grade. Use `firstAttemptsComplete` to identify twenty settled first attempts and `retryAvailable` to see a current offer. The last first attempt can complete the comparison while its optional retry remains available. A held retry still reports a hold. Treat incomplete first attempts as partial. Never feed retry rows into the original twenty-row scorer.

@@ -1,3 +1,4 @@
+import { selection } from '../../server/workers/subscription/review/selection.ts';
 import { manual } from '../../server/workers/subscription/manual.ts';
 
 const controller = new AbortController();
@@ -9,7 +10,8 @@ const messages = {
     OK: 'Verified review selection OK.',
     HELP: 'Verified review selection HELP.',
     'format-invalid': 'Verified review format failure. No selection. Saved the rejected answer locally. Do not repeat this position.',
-    disabled: 'Disabled. Use --enable codex|claude, or --enable-review codex|claude 01-10 native|checklist [--run CLAUDE_RUN_ID], in a local Mac terminal.',
+    'format-retryable': 'Verified review format failure. No selection. One optional retry requires fresh approval before the next position.',
+    disabled: 'Disabled. Use --enable codex|claude, or --enable-review codex|claude 01-10 native|checklist [--run CLAUDE_RUN_ID | --recovery STUDY first|retry], in a local Mac terminal.',
     busy: 'Cannot reserve the pilot. Check for an active attempt or an unresolved hold.',
     declined: 'Stopped before the model request. Check sign-in, client, approval and the next position for a tracked run.',
     limit: 'Subscription limit reached. Stopped without retry or substitution.',
@@ -18,13 +20,19 @@ const messages = {
 };
 
 try {
-    const result = await manual(process.argv.slice(2), controller.signal, (step, record) => {
+    const args = process.argv.slice(2);
+    const recovery = selection(args)?.recovery;
+    const result = await manual(args, controller.signal, (step, record) => {
         console.error('Could not verify ' + step + '.');
         if (record === 'saved') console.error('Saved the rejected answer locally in ~/.office-subscription/.');
         if (record === 'unavailable') console.error('Could not confirm saving the rejected answer. Keep the hold.');
     });
-    console.log(messages[result]);
-    if (result === 'format-invalid') process.exitCode = 2;
+    if (result === 'format-invalid' && recovery)
+        console.log('Verified review format failure. No selection. ' + (recovery.attempt === 'retry'
+            ? 'Retry failed. Stop this study.' : 'No retry available for this position.'));
+    else console.log(messages[result]);
+    if (result === 'format-retryable') process.exitCode = 3;
+    else if (result === 'format-invalid') process.exitCode = 2;
     else if (!['completed', 'A', 'B', 'OK', 'HELP'].includes(result)) process.exitCode = 1;
 } catch {
     console.error('Unable to verify the pilot. Check client installation and reservation before continuing.');

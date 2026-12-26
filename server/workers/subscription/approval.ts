@@ -23,6 +23,11 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal, r
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
             ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
             ...(review?.run ? ['One attempt in Claude comparison ' + review.run + '. A verified format failure consumes this position.'] : []),
+            ...(review?.recovery ? [
+                'Recovery study ' + review.recovery.study + '. ' + (review.recovery.attempt === 'retry'
+                    ? 'One additional request. The original failure stays in the first score. No further retry.'
+                    : 'One first attempt. Starting it expires any prior retry offer.'),
+            ] : []),
             ...(review && provider === 'claude'
                 ? ['Office saves a rejected final answer and expected lines locally in the pilot directory.'] : []),
             'Continue only if you verified the same personal account, all conditions below and no custom routing.',
