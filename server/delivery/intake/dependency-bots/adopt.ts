@@ -1,3 +1,4 @@
+import { majorBranch, majorTurn } from './major-lane';
 import { holdReason } from '../../../office/project-holds';
 import { handsOff } from '../../harness/scope';
 import { dependabotPR, inPickupLane, readRepo } from '../dependabot/qualify';
@@ -47,8 +48,13 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         const auto = autoAdopts(store.project, bot.id, handsOffProject);
         try { ready = auto ? await autoAdoptable(store, execute, pulls, pickup.status) : await inPickupLane(store, execute, pulls, pickup.status); }
         catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PR cards could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); }
-        for (const p of ready.filter(taken))
+        const major = (p: any) => bot.id === 'pin-courier' && majorBranch(p.head?.ref);
+        const eligible = ready.filter(taken);
+        const ordered = [...eligible.filter(p => !major(p)), ...eligible.filter(major).sort((a, b) => a.number - b.number)];
+        for (const p of ordered) {
+            if (major(p) && !majorTurn(records, jobs, p.number)) continue;
             await adoptOne(store, execute, records, p, pickup, guard, bot, auto, inventory);
+        }
     }
     await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
 }
@@ -74,6 +80,7 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
     }
     if (!record)
         records.push(record = { id: crypto.randomUUID(), pr: pr.number, url: pr.url, title: pr.title, issue: 0, status: 'adopting', detail: `${bot.label} PR #${pr.number} adoption started.`, at: new Date().toISOString(), ...(bot.id !== 'dependabot' ? { bot: bot.id } : {}) });
+    if (bot.id === 'pin-courier' && majorBranch(p.head?.ref)) record.majorBranch ??= p.head.ref;
     if (!store.state.coordination!.adoptions!.includes(record)) store.state.coordination!.adoptions!.push(record);
     try {
         const refused = await bot.refusal(store, execute, p);
@@ -81,6 +88,7 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
             settle(store, record, 'refused', auto ? `${bot.label} PR #${pr.number} was not adopted automatically: ${refused}. Handle it manually.` : `${bot.label} PR #${pr.number} was not adopted: ${refused}. Move its card out of ${pickup.status} or handle it manually.`, `${bot.id}-refused`);
             return;
         }
+        if (record.majorBranch && record.majorBranch !== p.head?.ref) throw Error('Major branch changed during adoption');
         const writeGuard = headGuard(store, execute, p, bot, guard);
         const issue = await ensureTrackingIssue(store, execute, record, pr, writeGuard);
         record.issue = issue.number;
@@ -88,7 +96,7 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
         if (!closesIssue(pr.body, issue.number))
             await linkPR(store, execute, record, pr, issue.number, writeGuard, inventory);
         await ensureReviewCards(store, execute, record, issue, pr.number, pickup.status, writeGuard);
-        settle(store, record, 'adopted', `${bot.label} PR #${pr.number} adopted through #${issue.number}; required GitHub checks and repository rules govern its Office merge, without an added review or QA cycle.`, `${bot.id}-adopted`);
+        settle(store, record, 'adopted', `${bot.label} PR #${pr.number} adopted through #${issue.number}; required GitHub checks and repository rules govern its Office merge${record.majorBranch ? ' after paired regression checks and independent review' : ', without an added review or QA cycle'}.`, `${bot.id}-adopted`);
     }
     catch (error) {
         settle(store, record, 'blocked', `${bot.label} PR #${pr.number} adoption stopped: ${String(error)}`, `${bot.id}-blocked`);
@@ -155,7 +163,7 @@ function headGuard(store: Store, execute: Execute, pull: any, bot: DependencyBot
         guard();
         if (bot.id === 'dependabot') return;
         const current = await readRepo(store, execute, `pulls/${pull.number}`);
-        if (current.state !== 'open' || current.head?.sha !== pull.head?.sha) throw new Error(`${bot.id} head changed before adoption write`);
+        if (current.state !== 'open' || current.head?.sha !== pull.head?.sha || current.head?.ref !== pull.head?.ref) throw new Error(`${bot.id} head changed before adoption write`);
         const refused = await bot.refusal(store, execute, current);
         if (refused) throw new Error(refused);
     };

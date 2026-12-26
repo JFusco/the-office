@@ -1,0 +1,80 @@
+import { afterEach, vi } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { BASE, HEAD, fakeGitHub } from '../../support/fake-github';
+import { claimedDelivery } from '../../../../fixtures/delivery-claim';
+import { currentAssignment } from '../../../../../server/workers/assignment-context';
+import { workerProfile } from '../../../../../server/workers/worker-profiles';
+import { sha } from '../../../../../server/store/readback-evidence';
+import { majorGate, routeMajor } from '../../../../../server/delivery/readiness/major-upgrades/gate';
+import type { StageResult, WorkTime } from '../../../../../src/shared';
+
+afterEach(() => vi.unstubAllEnvs());
+
+export function majorFixture() {
+    const f = fakeGitHub(), { store, delivery, engine } = f, { repository, id: project } = store.project;
+    vi.stubEnv('HOME', f.root);
+    const bin = resolve(f.root, 'Library/pnpm/.tools/pnpm/12.29.0/node_modules/pnpm/bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(resolve(bin, 'pnpm.mjs'), '');
+    const branch = 'renovate/office-major-vite-10.x';
+    const job = f.candidate({ existingPR: true, pr: 200, stage: 'merge', branch, status: 'queued' });
+    const pr = { number: job.pr, state: 'open', draft: false, mergeable: true, merge_commit_sha: 'c'.repeat(40),
+        head: { sha: HEAD, ref: branch, repo: { full_name: repository } }, base: { ref: 'main' } };
+    const live = { base: BASE, issue: '2026-12-26', refuse: false, runner: 'node' };
+    (store.state.coordination!.adoptions ??= []).push({ id: 'first', pr: job.pr, issue: 5, title: '', url: '', bot: 'pin-courier',
+        status: 'adopted', majorBranch: branch, detail: '', at: '' });
+    mkdirSync(resolve(store.dataRoot, 'ticket-work', job.id), { recursive: true });
+    delivery.verifyPR = async () => pr;
+    delivery.api = async path => {
+        if (path === 'issues/5') return { state: 'open', number: 5, updated_at: live.issue, body: live.issue };
+        if (path === 'commits/main') return { sha: live.base };
+        if (path === 'git/commits/' + pr.merge_commit_sha)
+            return { sha: pr.merge_commit_sha, parents: [{ sha: live.base }, { sha: pr.head.sha }] };
+        throw Error(path);
+    };
+    delivery.execute = async (program, args, options) => {
+        if (program === '/usr/bin/git') return pr.merge_commit_sha;
+        if (program === '/usr/bin/tar') {
+            writeFileSync(resolve(options!.cwd!, args.at(-1)!, 'package.json'), '{"packageManager":"pnpm@12.29.0"}');
+            writeFileSync(resolve(options!.cwd!, args.at(-1)!, 'usage.test.ts'), 'test code');
+            return '';
+        }
+        if (program === '/usr/bin/sandbox-exec') return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        throw Error(program);
+    };
+    const run = async (role: 'qa' | 'lead', _task: string, _schema: unknown, opts: { stage: string; readOnly: boolean; cwd: string }) => {
+        const claim = currentAssignment()!.claim, id = crypto.randomUUID(), at = store.clock.now().toISOString();
+        const dir = resolve(store.dataRoot, 'sessions', id), review = role === 'lead', provider = 'codex';
+        const summary = 'Compared the affected calls and checked compatibility';
+        const evidence: StageResult['evidence'] = (review ? ['upstream', 'migration', 'usage', 'regression'] : ['positive', 'negative']).map(key => {
+            const commit = job.head, path = review ? resolve(opts.cwd, 'analysis.md') : 'usage.test.ts';
+            if (review) writeFileSync(path, summary);
+            const title = key === 'positive' ? 'supports usage' : 'rejects invalid';
+            return { id: key, commit, path, kind: review ? 'review' : 'checks', summary: review ? summary : title, environment: live.runner, url: 'https://example.org/releases', observedAt: at };
+        });
+        const result: StageResult = { summary, evidence, outcome: live.refuse ? 'blocked' : 'passed', commit: job.head,
+            blocker: live.refuse ? 'Migration required' : '', findings: [], receipts: [], previewUrl: '', worktree: '', branch,
+            prId: job.pr, qaRunDir: '', paidRuns: 0, approach: null };
+        const worker: WorkTime = { id, claimId: claim.id, role, task: 'test', ticket: job.key, lane: 'delivery', stage: opts.stage,
+            requestId: job.id, provider, model: 'fixture', effort: 'high', sessionId: id, processId: 999999, status: 'completed',
+            executionStatus: 'completed', startedAt: at, lastHeartbeatAt: at, endedAt: at, elapsedMs: 1, queuedMs: 0,
+            inputTokens: 0, outputTokens: 0, reportedAt: at, durationUncertain: false };
+        (store.state.workLog ??= []).push(worker);
+        mkdirSync(dir, { recursive: true });
+        const save = (name: string, data: unknown) => writeFileSync(resolve(dir, name + '.json'), JSON.stringify(data));
+        const saved = { session: id, provider, result }, profile = workerProfile(opts.stage, opts.readOnly);
+        save('provider', { project, repository, provider, role, readOnly: opts.readOnly });
+        save('result', saved);
+        save('capabilities', profile);
+        save('assignment-identity', { attemptId: id, requestId: job.id, projectId: project, repository, role, threadId: id });
+        save('assignment', { id, stage: opts.stage, role, profile: profile.name, lane: 'delivery', work: claim.work, claimId: claim.id,
+            scope: { repository, worktree: opts.cwd, artifacts: dir } });
+        save('execution-completion', { workerId: id, session: id, provider, resultSha256: sha(JSON.stringify(saved)) });
+        return result;
+    };
+    engine.agents.run = run as unknown as typeof engine.agents.run;
+    const gate = (preflight = false) => claimedDelivery(store, job, () => majorGate(delivery, job, pr, 'pin-courier', preflight));
+    const step = () => claimedDelivery(store, job, () => routeMajor(delivery, job, pr));
+    return { ...f, job, pr, live, step, gate };
+}

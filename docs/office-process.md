@@ -241,6 +241,27 @@ and content qualification allow routine Dependabot and Renovate
 PRs to use current-head provider checks and repository rules without an added
 model review or local QA cycle.
 
+Pin Courier majors use a separate review in the same delivery process.
+The shared preset marks the branch with `renovate/office-major-` and the
+GitHub-verified commit with `Office-Update-Type: major`. A mismatch stops
+qualification. The Office saves the branch on adoption. Each project admits
+one major at a time. Following majors wait through any CI repair until the
+matching merge has a verified closeout. A verified withdrawal frees the slot.
+
+After hosted checks, QA compares the live target against GitHub's test
+merge with the exact target and PR head as parents. QA selects a
+positive test and a negative control. The harness exports both revisions,
+installs frozen dependencies with install scripts disabled and runs the
+same Node or Vitest tests in disposable copies on the Office Mac. It denies
+network during test execution and checks both cases passed on each revision.
+A separate
+read-only Lead checks release notes, breaking changes, migration work,
+affected callers and paired results. Missing evidence or a needed migration
+stops delivery. The merge stage and its final preflight reopen the worker
+receipts and evidence for this candidate. Changed inputs, including a bot
+rebase or an advanced target, require fresh assessments. The existing bot
+redo, merge permissions and post-merge Actions checks still apply.
+
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
 configured GitHub Project board adopts Dependabot and pin-courier PRs

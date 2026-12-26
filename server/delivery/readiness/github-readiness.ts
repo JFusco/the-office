@@ -1,3 +1,5 @@
+import { majorGate } from './major-upgrades/gate';
+import { majorOwner } from './major-upgrades/candidate';
 import { assertCandidateScope } from '../../initiative/candidate';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { closingIssues, publishedClosingIssues } from '../intake/closing-issues';
@@ -85,6 +87,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
     const binding = adoption && { adoption: adoption.id, bot: botOf(adoption), pr: adoption.pr, issue: adoption.issue };
     const p = await this.verifyPR(job, true);
     const bot = await automationMergePolicy(this, job, p), greenOnly = !!bot;
+    const major = majorOwner(this, job, p, bot);
     // A conflicted adopted bot PR asks its own bot to redo it, once per head (`repairs/bot-redo/request.ts`).
     if (bot) {
         if (!binding || binding.bot !== bot) throw Error('Automation adoption changed before the write');
@@ -105,6 +108,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
     if (p.state !== 'open' || p.draft || !p.mergeable || p.head.sha !== job.head || !greenOnly && (review?.outcome !== 'passed' || review.commit !== p.head.sha || findingsBlock(this.store, review.findings, f => f.status === 'open')))
         throw new Error('PR readiness or reviewed commit changed; Sam must reassess');
     await currentMergeChecks(this,job,p);
+    if (major && await majorGate(this, job, p, bot)) return;
     const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefName mergeStateStatus reviewDecision reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
     const [owner, name] = this.store.project.repository.split('/');
     const graph = JSON.parse(await this.execute('gh', ['api', 'graphql', '--input', '-'], { input: JSON.stringify({ query, variables: { owner, name, number: job.pr } }), cwd: this.store.project.repo, timeout: 60000 }));
@@ -154,6 +158,8 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
                 assertAutomationEffects(this.store, job, true);
             }
             if (!greenOnly && await refreshMergeReview(this, job, current, true)) throw new FreshMergeReview(job.detail);
+            if (major && !majorOwner(this, job, current, bot)) throw Error('Major upgrade lost its adoption');
+            await majorGate(this, job, current, bot, true);
             assertDeliveryMayMutate(this.store, this.jobs, job, expectedHead);
             assertCandidateScope(this.store,job);
             boardGuard?.();
@@ -174,7 +180,7 @@ export async function merge(this: GitHubDelivery, job: TicketJob) {
     }
     job.mergeCommit = saved.merge_commit_sha;
     job.status = 'watching';
-    job.detail = greenOnly ? 'Office merged this automation PR under Joe’s green-check direction; no extra review or local QA claimed. Watching merge Actions before closeout.' : 'Sam merged the reviewed PR. Morgan is watching merge Actions before closing out the board.';
+    job.detail = major ? 'Major upgrade merged after regression checks and independent review. Watching merge Actions.' : greenOnly ? 'Office merged this automation PR under Joe’s green-check direction; no extra review or local QA claimed. Watching merge Actions before closeout.' : 'Sam merged the reviewed PR. Morgan is watching merge Actions before closing out the board.';
     this.store.emit('github-merged', `${job.key}: PR #${job.pr} merged; watching Actions.`, 'lead', job.key);
 }
 export async function finishLeadReview(this: GitHubDelivery, job: TicketJob, result: StageResult, current?: any) {

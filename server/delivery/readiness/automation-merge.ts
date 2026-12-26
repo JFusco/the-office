@@ -1,3 +1,5 @@
+import { majorOwner, needsMajorReview } from './major-upgrades/candidate';
+import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
 import { adoptionFor } from '../repairs/bot-redo/ledger';
@@ -28,18 +30,20 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
     return bot;
 }
 
-/** Already implemented automation goes directly to the ordinary hosted-check merge gate. No model verdict is created. */
+/** Keep the hosted-check shortcut for ordinary automation only. */
 export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob) {
-    if (job.stage !== 'lead-pr') return false;
+    if (job.stage !== 'lead-pr' && !(job.stage === 'validate' && needsMajorReview(delivery, job))) return false;
     if (!job.existingPR || !harnessMayMerge(delivery.store)) return false;
     const head = job.head, pr = await delivery.verifyPR(job, true);
     // A new published head is accepted only by the existing bot identity/commit qualification.
     const candidate = { ...job, head: pr.head.sha };
     const bot = await automationMergePolicy(delivery, candidate, pr);
+    const major = majorOwner(delivery, job, pr, bot);
     if (!bot) return false;
     assertDeliveryMayMutate(delivery.store, delivery.jobs, job, head);
     job.head = pr.head.sha; job.branch = pr.head.ref;
     delete job.reviewContext; delete job.reviewInputSha256;
+    if (major) return routeMajor(delivery, job, pr);
     job.stage = 'merge'; job.status = 'queued';
     job.detail = `${bot} PR goes directly to required GitHub checks and merge rules; no additional review or local QA cycle.`;
     delivery.store.emit('automation-merge-queued', job.detail, 'pm', job.key);
@@ -58,6 +62,7 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
     if (!mayMerge) return false;
     const adoption = digest(adoptionFor(delivery.store, job));
     const bot = await automationMergePolicy(delivery, { ...job, head: pr.head?.sha }, pr);
+    const major = majorOwner(delivery, job, pr, bot);
     if (!bot) return false;
     if (pr.state !== 'open' || pr.draft || pr.mergeable !== true) throw Error('Automation PR waits for GitHub merge readiness');
     assertAutomationEffects(delivery.store, job);
@@ -72,6 +77,6 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
         throw error;
     }
     job.stage = 'merge'; job.status = 'queued';
-    job.detail = 'Current-head GitHub checks passed; Office merge queued under Joe’s no-extra-review/QA direction.';
+    job.detail = major ? 'Hosted checks passed. Checking major upgrade evidence.' : 'Current-head GitHub checks passed; Office merge queued under Joe’s no-extra-review/QA direction.';
     return true;
 }

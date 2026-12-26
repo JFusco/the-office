@@ -428,6 +428,7 @@ export interface TicketJob {
         nativeResultSha256?: string;
         /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
         planningSha256?: string;
+        major?: { candidate: string; root: string; seal: string };
         /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
@@ -511,6 +512,8 @@ export interface TimeEntry {
 }
 /** An automated PR the harness bridged (or refused to bridge) into existing-PR delivery. */
 export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: string; pr: number; url: string; title: string; issue: number; status: 'adopting' | 'adopted' | 'refused' | 'blocked' | 'withdrawn'; detail: string; at: string; relinkError?: string;
+    /** Pinned at adoption so a renamed branch cannot downgrade a major. */
+    majorBranch?: string;
     /** Each conflicted head of this PR and its bot-owned redo (`server/delivery/repairs/bot-redo/`). */
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a Dependabot command or Renovate's own rebase control. */
