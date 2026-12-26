@@ -2,6 +2,8 @@
 title: "Stage private Harper proposals"
 topics: [planning-and-learning]
 plans: [2026-12-26-stage-private-harper-proposals-b07dd46838.md]
+issue: 'https://github.com/jfusco/the-office/issues/2426'
+issues: ['https://github.com/jfusco/the-office/issues/2426']
 ---
 
 # Stage private Harper proposals
