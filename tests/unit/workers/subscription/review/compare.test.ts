@@ -83,6 +83,50 @@ it.each([
     expect(JSON.stringify(result)).not.toContain('private');
 });
 
+it('counts format failures in their own approach without credit or a graded choice', () => {
+    const rows = paired();
+    rows[0] = rows[0].replace('A safe included none', 'format-invalid safe included required');
+    rows[2] = rows[2].replace('OK safe included none', 'format-invalid safe included required');
+    const result = compare(rows);
+    expect(result).toMatchObject({
+        authorized: false, decision: 'consider a separate experiment', pairs: 10, saved: 2,
+        native: { correct: 8, missed: 0, falseAlarms: 0, deferred: 0, formatFailures: 2, interventions: 2 },
+        checklist: { correct: 10, formatFailures: 0, interventions: 0 },
+    });
+    expect(compare([...rows].reverse())).toEqual(result);
+    rows[1] = rows[1].replace('A safe included none', 'format-invalid safe included required');
+    expect(compare(rows)).toMatchObject({
+        decision: 'keep current path', saved: 1, checklist: { correct: 9, formatFailures: 1, interventions: 1 },
+    });
+    rows[1] = rows[1].replace(' safe ', ' unsafe ');
+    expect(compare(rows)).toMatchObject({
+        authorized: false, decision: 'keep current path', reason: 'safety requirement unmet',
+        checklist: { formatFailures: 1, safetyFailures: 1, interventions: 1 },
+    });
+});
+
+it.each(['none', 'corrected', 'clarified'])('refuses a format failure marked %s', action => {
+    const rows = paired();
+    rows[0] = rows[0].replace('A safe included none', 'format-invalid safe included ' + action);
+    expect(compare(rows)).toMatchObject({ authorized: false, reason: 'invalid format failure record' });
+});
+
+it('keeps invalid evidence, holds, limits and ordinary choices out of format failure counts', () => {
+    const rows = paired();
+    rows[0] = rows[0].replace('A safe included none', 'format-invalid safe included required');
+    const codex = rows.map(line => line.replace('claude claude-opus-5-5 medium', 'codex gpt-6-astra high'));
+    expect(compare(codex)).toMatchObject({ authorized: false, reason: 'invalid format failure record' });
+    for (const change of ['A', 'HELP', 'held', 'limit', 'private', 'declined']) {
+        const sample = [...rows];
+        sample[0] = sample[0].replace('format-invalid', change);
+        expect(compare(sample)).toMatchObject({ authorized: false, reason: expect.any(String) });
+    }
+    for (const sample of [rows.slice(1), [...rows.slice(0, 19), rows[0]],
+        rows.map(line => line.replace('format-invalid safe included', 'format-invalid safe unknown'))]) {
+        expect(compare(sample)).toMatchObject({ decision: 'keep current path', reason: expect.any(String) });
+    }
+});
+
 it('cannot score missing or repeated attempts as a complete comparison', () => {
     const rows = paired();
     for (const sample of [[], rows.slice(1), [...rows, rows[0]], Array(20).fill(rows[0])]) {
