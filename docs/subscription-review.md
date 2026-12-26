@@ -102,6 +102,8 @@ study=$(node -p '"r6-" + require("node:crypto").randomBytes(16).toString("hex")'
 pnpm exec tsx scripts/model-launches/manual.ts --enable-review codex 01 native --recovery "$study" first
 ```
 
+For a separately signed-in Codex study, follow the [isolated login instructions](manual-subscription.md#separate-codex-login-for-recovery-studies) and replace `--recovery` with `--isolated-recovery` on every attempt. This flag accepts the same study ID and attempt type. It cannot select a directory, apply to Claude or switch an existing study to another login. Use the same offline report between requests.
+
 Only exit 3 offers one optional retry. After checking spending again, repeat the same command at that position with the final word changed from `first` to `retry`. The new request has a fresh session and code. Never send a previous answer to the client. Exit 2 means a verified format failure with no further attempt at that position. If a retry failed its format check, end the study. A limit ends the study. Uncertain results hold the shared reservation for [human reconciliation](manual-subscription.md#if-the-run-stops). A declined preflight spends no request.
 
 The [retry policy](../server/workers/subscription/review/retry-format.ts) keeps the client contracts intact. An eligible failure must follow a verified, tool-free completion and rejection by the existing format check. Compare the entire reply with the four current offers. Never take a choice from a rejected reply.

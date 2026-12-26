@@ -23,6 +23,8 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal, r
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
             ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
             ...(review?.run ? ['One attempt in Claude comparison ' + review.run + '. A verified format failure consumes this position.'] : []),
+            ...(review?.recovery?.isolatedCodex
+                ? ['Isolated Codex login. Check the personal account signed into this pilot home.'] : []),
             ...(review?.recovery ? [
                 'Recovery study ' + review.recovery.study + '. ' + (review.recovery.attempt === 'retry'
                     ? 'One additional request. The original failure stays in the first score. No further retry.'

@@ -29,6 +29,8 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
     async function identify() {
         let err = '', checked = false;
         const postflight = dispatched;
+        const loginRevision = ctx.provider === 'codex' && ctx.review?.recovery?.isolatedCodex
+            ? codexRevision(ctx) : undefined;
         const out = await execute(client.path, argumentsFor(ctx, 'status'), {
             ...options(), readOnly: true,
             checkLaunch: boundary(ctx, 'status', client, () => {
@@ -38,7 +40,9 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
             onOutput: (stream, text) => { if (stream === 'stderr' && err.length <= 4096) err += text.slice(0, 4097 - err.length); },
         });
         if (!checked || err.length > 4096) throw Error('Incomplete login');
-        return account(ctx, out, err, now());
+        const identity = account(ctx, out, err, now());
+        if (loginRevision !== undefined && identity !== loginRevision) throw Error('Changed login');
+        return identity;
     }
 
     let dispatched = false;
@@ -62,7 +66,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
             const time = now();
             if (time < start || time - start >= 60_000 || easternDay(time) !== easternDay(start))
                 throw Error('Stale approval');
-            if (ctx.provider === 'codex' && codexRevision(ctx.home) !== identity) throw Error('Changed login');
+            if (ctx.provider === 'codex' && codexRevision(ctx) !== identity) throw Error('Changed login');
         };
         current();
         if (await identify() !== identity) throw Error('Account changed');

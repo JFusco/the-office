@@ -67,9 +67,11 @@ export function fixture(provider: Context['provider']) {
     Object.assign(log[0].payload, {cwd: join(root,'empty'), model_provider:'openai', cli_version:'0.180.0'});
     const state = {
         revision: 'd'.repeat(40), ctx, external, controller, auth, login, rows, log, now, dir, checked:0, approved:true, failRelease:false, holds: [] as string[], records: [] as string[], launches: [] as string[][],
+        receiptDirectory: join(home, '.codex'), nativeHomes: [] as [unknown, unknown][],
         client: { path:join(home,provider), verify: () => {} },
         before: (_args: string[], _options: CommandOptions) => {},
         onRun: () => {},
+        onStatus: () => {},
         status: 'Logged in using ChatGPT', probes: [] as string[][],
     };
     const claim = () => reserve(join(dir, 'slot'), () => state.now);
@@ -81,15 +83,17 @@ export function fixture(provider: Context['provider']) {
                 const probe = args.includes('status');
                 if (!probe) state.before(args, options);
                 options.checkLaunch!(path, args, options.cwd, { NODE_V8_COVERAGE:undefined, ...options.replaceEnv }, undefined, undefined);
+                state.nativeHomes.push([options.replaceEnv?.HOME, options.replaceEnv?.CODEX_HOME]);
                 if (probe) {
                     state.checked++;
                     state.probes.push(args);
+                    state.onStatus();
                     if (provider === 'claude') return JSON.stringify(login);
                     options.onOutput!('stderr', state.status);
                     return '';
                 }
                 state.launches.push(args);
-                if (provider === 'codex') writeThread(join(home,'.codex'),new Date(now).toISOString(),session,null,log);
+                if (provider === 'codex') writeThread(state.receiptDirectory,new Date(now).toISOString(),session,null,log);
                 const output = rows.map(e => JSON.stringify(e)).join('\n');
                 options.onOutput!('stdout',output);
                 state.onRun();

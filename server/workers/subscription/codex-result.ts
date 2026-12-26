@@ -4,6 +4,7 @@ import { attributedThread } from '../../telemetry/attributed-thread';
 import { readBoundedNoFollowSync } from '../../store/owned-artifact';
 import { createdAt, dayDirs, ROLLOUT_MAX_BYTES } from '../../telemetry/codex-rollout-file';
 import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../telemetry/model-routes';
+import { codexHome } from './codex-home';
 import { initialCatalog } from './catalog';
 import type { Context } from './request';
 
@@ -39,7 +40,7 @@ export function inspectCodexThread(ctx: Context, id: unknown, started: number, a
     if (typeof id !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
         throw Error('Invalid Codex thread ID');
     const paths: string[] = [];
-    for (const dir of dayDirs(join(ctx.home, '.codex'), new Date(started).toISOString())) {
+    for (const dir of dayDirs(codexHome(ctx), new Date(started).toISOString())) {
         let names;
         try { names = readdirSync(dir); }
         catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }

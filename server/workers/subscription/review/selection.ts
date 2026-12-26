@@ -6,7 +6,7 @@ export interface Review {
     id: string;
     approach: Approach;
     run?: string;
-    recovery?: { study: string; attempt: RecoveryEntry['attempt'] };
+    recovery?: { study: string; attempt: RecoveryEntry['attempt']; isolatedCodex?: true };
 }
 
 // No free-form task, prompt, directory, settings or file arguments.
@@ -15,10 +15,14 @@ export function selection(args: string[]): Review | undefined {
     if (flag !== '--enable-review' || !cases.includes(id) ||
         (approach !== 'native' && approach !== 'checklist')) return;
     if (args.length === 4) return { id, approach };
+    const isolated = provider === 'codex' && option === '--isolated-recovery';
     if (args.length === 7 && (provider === 'codex' || provider === 'claude') &&
-        option === '--recovery' && studyId.test(run)) {
+        (option === '--recovery' || isolated) && studyId.test(run)) {
         const attempt = recoveryAttempt.safeParse(args[6]);
-        if (attempt.success) return { id, approach, recovery: { study: run, attempt: attempt.data } };
+        if (attempt.success) {
+            const recovery = { study: run, attempt: attempt.data };
+            return { id, approach, recovery: isolated ? { ...recovery, isolatedCodex: true } : recovery };
+        }
     }
     if (args.length === 6 && provider === 'claude' && option === '--run' && /^[a-f0-9]{32}$/.test(run))
         return { id, approach, run };

@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { CommandOptions } from '../spawn-command';
+import { codexRevision } from './account';
 import { argumentsFor, environment, schema, type Context } from './request';
 
 function absent(path: string) {
@@ -35,6 +36,7 @@ export function boundary(ctx: Context, operation: 'status' | 'run', client: {pat
             throw Error('Invalid launch');
         checked = true;
         checkDirectory(ctx);
+        if (ctx.review?.recovery?.isolatedCodex) codexRevision(ctx);
         client.verify();
         admit();
     };

@@ -18,6 +18,30 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable claude
 
 **The operator checks the spending controls.** Native login status does not expose all of them. The command does not inspect billing pages, change settings or measure individual charges. A false confirmation or a concurrent settings change can expose paid usage. The client can finish a turn already in progress when a limit is reached. Office stops on a refusal and never resubmits or sends the request elsewhere.
 
+## Separate Codex login for recovery studies
+
+Use this only for a new, approved [Codex recovery study](subscription-review.md#separate-retry-experiment) when other sessions must keep their existing login. The Mac user still owns the pinned executable and shared reservation. The pilot uses a fixed private home at `~/.office-codex-pilot` for Codex. Other modes keep their usual login. Shell overrides cannot select a different pilot home.
+
+Create the two directories once. If either already exists, stop and verify the existing setup. Never replace, copy or link an existing credential file.
+
+```sh
+(umask 077 && mkdir "$HOME/.office-codex-pilot" && mkdir "$HOME/.office-codex-pilot/.codex")
+```
+
+With the pinned Codex CLI installed, use [ChatGPT sign-in with local file storage](https://learn.chatgpt.com/docs/auth) in that home. Run the following in a separate terminal from a clean directory. Confirm the intended personal account in the browser. Cancel if uncertain. The environment below applies only to this command.
+
+```sh
+(umask 077 && /usr/bin/env -i HOME="$HOME/.office-codex-pilot" USER="$(/usr/bin/id -un)" \
+  CODEX_HOME="$HOME/.office-codex-pilot/.codex" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  "$HOME/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex" login -c 'forced_login_method="chatgpt"' -c 'cli_auth_credentials_store="file"')
+```
+
+Use `--isolated-recovery` in place of `--recovery` from the first request through any retry. Use the same study ID for offline reports. Verify the account and spending settings for each attempt. A successful login status alone does not identify the account or confirm spending controls.
+
+The login check, model request and native receipt use the same private directory. Both directories and the single regular login file must belong to the operator with no group or other permissions. Missing files or unsafe paths stop the request. Changing the login or switching modes cannot continue an existing study. Never retry an uncertain outcome. Reconcile the shared hold first.
+
+To retire the login after all attempts are settled, run the same isolated sign-in command with `logout` in place of `login`. Keep the directory private. Never run a bare logout, archive the login with pilot reports or remove another session’s data.
+
 ## Qualifying one request
 
 Use the same candidate revision throughout. Run the isolated denial tests first with `pnpm exec vitest run tests/unit/workers/subscription/admit.test.ts -t "prevents dispatch"`. A denied configuration must launch zero model requests. Then check the account and run the command above once for Codex. Evaluate Claude separately after the first attempt has ended and the reservation is free. Never clear an uncertain reservation to continue the exercise.
