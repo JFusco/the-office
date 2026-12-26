@@ -1,5 +1,6 @@
 import type { Review } from './review/selection';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { codexHome } from './codex-home';
 import type { Provider } from '../../telemetry/subscription/boundary';
 import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../telemetry/model-routes';
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from '../claude';
@@ -19,9 +20,14 @@ export interface Context {
     review?: Review;
 }
 
-export function environment({ provider, home, user, root }: Context) {
+export function environment(ctx: Context) {
+    const { provider, home, user, root } = ctx;
     const env: Record<string, string> = { HOME: home, USER: user, PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
         TMPDIR: join(root, 'temp'), LANG: 'en_US.UTF-8' };
+    if (ctx.review?.recovery?.isolatedCodex) {
+        env.CODEX_HOME = codexHome(ctx);
+        env.HOME = dirname(env.CODEX_HOME);
+    }
     if (provider === 'claude') Object.assign(env, {
         CLAUDE_CODE_TMPDIR: env.TMPDIR, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
         CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1', DISABLE_AUTOUPDATER: '1',
