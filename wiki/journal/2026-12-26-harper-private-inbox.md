@@ -2,6 +2,8 @@
 title: "Send authorized Harper proposals privately"
 topics: [planning-and-learning]
 plans: [2026-12-26-send-private-harper-proposals-46f6bedaae.md]
+issue: 'https://github.com/jfusco/the-office/issues/2433'
+issues: ['https://github.com/jfusco/the-office/issues/2433']
 ---
 
 # Send authorized Harper proposals privately
