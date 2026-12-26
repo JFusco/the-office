@@ -15,6 +15,7 @@ export function challenge(provider: Provider, nonce: string) {
 export async function confirmSettings(provider: Provider, signal: AbortSignal, review?: Review) {
     const { stdin: input, stdout: output } = process;
     if (!input.isTTY || !output.isTTY) return false;
+    const set = review?.recovery && studySet(review.recovery.study);
     const screen = provider === 'codex' ? 'https://chatgpt.com/settings/usage' : 'https://claude.ai/settings/usage';
     const answer = challenge(provider, randomBytes(4).toString('hex'));
     const terminal = createInterface({ input, output });
@@ -23,7 +24,9 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal, r
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
             ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
             ...(review?.run ? ['One attempt in Claude comparison ' + review.run + '. A verified format failure consumes this position.'] : []),
-            ...(review?.recovery && studySet(review.recovery.study) === 'harder'
+            ...(set === 'multi-file'
+                ? ['Multi-file case set. Use this study only for cases M01 through M10.'] : []),
+            ...(set === 'harder'
                 ? ['Harder case set. Use this study only for cases H01 through H10.'] : []),
             ...(review?.recovery?.isolatedCodex
                 ? ['Isolated Codex login. Check the personal account signed into this pilot home.'] : []),

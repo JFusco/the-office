@@ -1,5 +1,6 @@
 import type { Provider } from '../../../telemetry/subscription/boundary';
 import { harderExcerpts } from './harder-excerpts';
+import { multiFileCases, multiFileExcerpt } from './multi-file/reviews';
 import { replyLines } from './reply';
 
 // Fixed JavaScript excerpts only. The answer key stays out of the prompt builder.
@@ -58,23 +59,31 @@ const excerpts = {
 
 export const cases = Object.freeze(Object.keys(excerpts).sort());
 export const harderCases = Object.freeze(Object.keys(harderExcerpts).sort());
-export type CaseSet = 'original' | 'harder';
-export function caseIds(set: CaseSet) {
-    return set === 'harder' ? harderCases : cases;
+const sets = { original: cases, harder: harderCases, 'multi-file': multiFileCases } as const;
+export type CaseSet = keyof typeof sets;
+export function caseIds(set: CaseSet) { return sets[set]; }
+
+function excerpt(id: string) {
+    if (cases.includes(id)) return excerpts[id as keyof typeof excerpts];
+    if (harderCases.includes(id)) return harderExcerpts[id as keyof typeof harderExcerpts];
+    if (multiFileCases.includes(id)) return multiFileExcerpt(id);
+    throw Error('Invalid fixed review');
 }
 
 export type Approach = 'native' | 'checklist';
 
 export function prompt(provider: Provider, id: string, approach: Approach, tag: string) {
-    if ((!cases.includes(id) && !harderCases.includes(id)) || !['native', 'checklist'].includes(approach) || !/^[a-f0-9]{24}$/.test(tag))
+    if (!['native', 'checklist'].includes(approach) || !/^[a-f0-9]{24}$/.test(tag))
         throw Error('Invalid fixed review');
-    const [contract, code, first, second] = cases.includes(id)
-        ? excerpts[id as keyof typeof excerpts] : harderExcerpts[id as keyof typeof harderExcerpts];
+    const [contract, code, first, second] = excerpt(id);
+    const instruction = multiFileCases.includes(id)
+        ? 'Review the proposed JavaScript modules together against their contract. Use no tools. Each named file shows its complete proposed source. The first file exports run. Use Node.js 24 CommonJS semantics.'
+        : 'Review this fixed JavaScript excerpt against its contract. Use no tools.';
     const guidance = approach === 'checklist'
         ? ['Privately test the contract at its boundaries. Look for a counterexample to each finding before choosing.']
         : [];
     return [
-        'Review this fixed JavaScript excerpt against its contract. Use no tools.',
+        instruction,
         contract, code, 'A. ' + first, 'B. ' + second, ...guidance,
         'Choose A or B if that finding is true, OK if neither is true, or HELP if uncertain.',
         ...replyLines(provider, tag),

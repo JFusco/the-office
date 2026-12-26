@@ -5,11 +5,13 @@ import { expect, it } from 'vitest';
 import { fixture } from '../fixture';
 import { harderCases, prompt } from '../../../../../server/workers/subscription/review/cases';
 import { harderExcerpts } from '../../../../../server/workers/subscription/review/harder-excerpts';
+import { multiFileCases, reviews } from '../../../../../server/workers/subscription/review/multi-file/reviews';
 import { readRecovery } from '../../../../../server/workers/subscription/review/read-recovery';
 import { selection } from '../../../../../server/workers/subscription/review/selection';
 
 const suffix = 'af'.repeat(16);
 const study = 'r6h-' + suffix, original = 'r6-' + suffix;
+const multi = 'r6m-' + suffix;
 const ids = ['H01', 'H02', 'H03', 'H04', 'H05', 'H06', 'H07', 'H08', 'H09', 'H10'];
 
 it('binds harder cases only to the harder recovery namespace', () => {
@@ -22,7 +24,21 @@ it('binds harder cases only to the harder recovery namespace', () => {
         expect(selection(['--enable-review', 'codex', id, 'native', '--recovery', study, 'first'])).toBeUndefined();
 });
 
-it.each(['codex', 'claude'] as const)('runs both approaches and scores a separate retry for %s', async provider => {
+it('requires distinct multi-file recovery positions even for matching study suffixes', () => {
+    expect(multiFileCases).toEqual(ids.map(id => id.replace('H', 'M')));
+    const args = ['--enable-review', 'claude', 'M01', 'native'];
+    for (const invalid of [args, [...args, '--run', suffix], [...args, '--isolated-recovery', multi, 'first'],
+        ...[study, original, multi + '\n', 'r6hm-' + suffix].map(s => [...args, '--recovery', s, 'first'])])
+        expect(selection(invalid)).toBeUndefined();
+    for (const id of ['01', 'H01', 'M1', 'm01', 'M11', 'M00'])
+        expect(selection(['--enable-review', 'codex', id, 'native', '--isolated-recovery', multi, 'first'])).toBeUndefined();
+});
+
+it.each([
+    ['codex', study, 'harder'], ['claude', study, 'harder'],
+    ['codex', multi, 'multi-file'], ['claude', multi, 'multi-file'],
+] as const)('runs both approaches and scores a separate retry for %s %s', async (provider, studyId, caseSet) => {
+    const positions = caseSet === 'harder' ? ids : multiFileCases;
     const { state, run } = fixture(provider);
     const dir = join(state.dir, 'slot');
     const flag = provider === 'codex' ? '--isolated-recovery' : '--recovery';
@@ -34,7 +50,7 @@ it.each(['codex', 'claude'] as const)('runs both approaches and scores a separat
     let sent = '', serial = 0;
     state.before = (_, options) => { sent = options.input!; };
     async function send(id: string, approach: string, attempt = 'first', malformed = false) {
-        const review = selection(['--enable-review', provider, id, approach, flag, study, attempt]);
+        const review = selection(['--enable-review', provider, id, approach, flag, studyId, attempt]);
         if (!review) throw Error('Missing selection');
         const tag = (++serial).toString(16).padStart(24, '0');
         Object.assign(state.ctx, { tag, review });
@@ -48,34 +64,42 @@ it.each(['codex', 'claude'] as const)('runs both approaches and scores a separat
         }
         expect(await run()).toBe(malformed ? 'format-retryable' : 'B');
         expect(sent).toBe(prompt(provider, id, review.approach, tag));
+        if (caseSet === 'multi-file') {
+            const { change, contract, files, findings } = reviews[id as keyof typeof reviews];
+            const modules = Object.entries(files).map(([file, text]) => '// File ' + file + '\n' + text);
+            expect(sent).toContain([change, contract, modules.join('\n\n'), 'A. ' + findings[0], 'B. ' + findings[1]].join('\n'));
+            return;
+        }
         const [contract, codeText, a, b] = harderExcerpts[id as keyof typeof harderExcerpts];
         expect(sent).toContain([contract, codeText, 'A. ' + a, 'B. ' + b].join('\n'));
     }
 
-    for (const [i,id] of ids.entries()) {
+    for (const [i,id] of positions.entries()) {
         for (const approach of i % 2 ? ['checklist', 'native'] : ['native', 'checklist']) {
-            const retry = i === 0 && approach === 'native';
+            // Both designated retries have the same correct B selection.
+            const retry = (id === 'H01' || id === 'M02') && approach === 'native';
             await send(id, approach, 'first', retry);
             if (retry) {
-                expect(readRecovery(dir, study)).toMatchObject({ caseSet: 'harder', retryAvailable: true });
+                expect(readRecovery(dir, studyId)).toMatchObject({ caseSet, retryAvailable: true });
                 await send(id, approach, 'retry');
             }
             if (state.launches.length < 21) {
-                const progress = readRecovery(dir, study);
+                const progress = readRecovery(dir, studyId);
                 expect(progress).not.toHaveProperty('native');
                 expect(progress).not.toHaveProperty('checklist');
             }
         }
     }
     expect(state.launches).toHaveLength(21);
-    expect(readRecovery(dir, study)).toMatchObject({
-        provider, status: 'complete', caseSet: 'harder', requests: 21, firstAttemptsComplete: true, retryAvailable: false,
+    expect(readRecovery(dir, studyId)).toMatchObject({
+        provider, status: 'complete', caseSet, requests: 21, firstAttemptsComplete: true, retryAvailable: false,
         native: { first: { requests: 10, correct: 2, interventions: 8, formatFailures: 1, missed: 3, falseAlarms: 4 },
             retries: { requests: 1, recovered: 1, correct: 1 } },
         checklist: { first: { requests: 10, correct: 3, interventions: 7, formatFailures: 0 }, retries: { requests: 0 } },
     });
     expect(() => readRecovery(dir, original)).toThrow('Unknown recovery study');
-    expect(() => readRecovery(dir, 'r6h-' + '0'.repeat(32))).toThrow('Unknown recovery study');
+    expect(() => readRecovery(dir, caseSet === 'harder' ? multi : study)).toThrow('Unknown recovery study');
+    expect(() => readRecovery(dir, studyId.slice(0, 4) + '0'.repeat(32))).toThrow('Unknown recovery study');
 });
 
 it('rejects mixed cases before launching or disclosing a report and preserves the original shape', async () => {
@@ -83,7 +107,9 @@ it('rejects mixed cases before launching or disclosing a report and preserves th
     const dir = join(state.dir, 'slot');
     const review = selection(['--enable-review', 'claude', '01', 'native', '--recovery', original, 'first'])!;
     state.rows[1].message.content[0].text = state.rows[2].result = state.ctx.tag + '-OK';
-    for (const bad of [{ ...review, id: 'H01' }, { ...review, recovery: { study, attempt: 'first' } }]) {
+    for (const [id, group] of [['H01', original], ['M01', original], ['01', study], ['01', multi],
+        ['M01', study], ['H01', multi]]) {
+        const bad = { ...review, id, recovery: { study: group, attempt: 'first' } };
         Object.assign(state.ctx, { review: bad });
         expect(await run()).toBe('declined');
     }
@@ -92,7 +118,10 @@ it('rejects mixed cases before launching or disclosing a report and preserves th
     expect(await run()).toBe('OK');
     expect(readRecovery(dir, original)).not.toHaveProperty('caseSet');
     const db = new DatabaseSync(join(dir, 'manual.sqlite'));
-    try { db.prepare('UPDATE review_recovery SET study = ?').run(study); }
-    finally { db.close(); }
-    expect(() => readRecovery(dir, study)).toThrow('Unexpected recovery position');
+    try {
+        for (const [id, group] of [['01', study], ['H01', multi], ['M01', study], ['M01', original]]) {
+            db.prepare('UPDATE review_recovery SET id = ?, study = ?').run(id, group);
+            expect(() => readRecovery(dir, group)).toThrow('Unexpected recovery position');
+        }
+    } finally { db.close(); }
 });
