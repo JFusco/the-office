@@ -6,7 +6,7 @@ import { CODEX_DEFAULT_EFFORT, CODEX_DEFAULT_MODEL } from '../../../telemetry/mo
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from '../../claude';
 import type { Context } from '../request';
 import { recoveryOrder, recoveryOutcome } from './recovery-order';
-import { studyId, type Review } from './selection';
+import { studySet, type Review } from './selection';
 
 export interface RecoveryClaim {
     review: Review;
@@ -32,7 +32,7 @@ function route(provider: Context['provider']) {
 // Read at most one row beyond the experiment cap. Reject gaps and mixed
 // settings before using any outcome. Never expose account or code hashes.
 export function recoveryHistory(db: DatabaseSync, study: string) {
-    if (!studyId.test(study)) throw Error('Invalid study');
+    const set = studySet(study);
     const rows = db.prepare(`SELECT position, revision, provider, model, effort, account,
         id, approach, attempt, outcome FROM review_recovery WHERE study = ? ORDER BY position LIMIT 41`).all(study);
     let settings: z.infer<typeof binding> | undefined;
@@ -43,7 +43,7 @@ export function recoveryHistory(db: DatabaseSync, study: string) {
         if (!isDeepStrictEqual(settings, current)) throw Error('Inconsistent recovery study');
         return { id, approach, attempt, outcome };
     });
-    return { ...recoveryOrder(entries), settings };
+    return { ...recoveryOrder(entries, set), settings, set };
 }
 
 // Runs inside the existing exclusive reservation transaction. The sequence
@@ -66,7 +66,7 @@ export function beginRecovery(db: DatabaseSync, claim: RecoveryClaim) {
     if (prior.settings && !isDeepStrictEqual(prior.settings, settings))
         throw Error('Changed recovery settings');
     const next = { id, approach, attempt, outcome: null };
-    recoveryOrder([...prior.entries, next]);
+    recoveryOrder([...prior.entries, next], prior.set);
 
     const position = prior.entries.length + 1;
     const code = digest(study + tag);

@@ -11,7 +11,7 @@ const messages = {
     HELP: 'Verified review selection HELP.',
     'format-invalid': 'Verified review format failure. No selection. Saved the rejected answer locally. Do not repeat this position.',
     'format-retryable': 'Verified review format failure. No selection. One optional retry requires fresh approval before the next position.',
-    disabled: 'Disabled. Use --enable codex|claude, or --enable-review codex|claude 01-10 native|checklist [--run CLAUDE_RUN_ID | --recovery STUDY first|retry | --isolated-recovery CODEX_STUDY first|retry], in a local Mac terminal.',
+    disabled: 'Disabled. Use --enable codex|claude, or --enable-review codex|claude 01-10 native|checklist [--run CLAUDE_RUN_ID | --recovery STUDY first|retry | --isolated-recovery CODEX_STUDY first|retry], in a local Mac terminal. For H01-H10 use recovery with an r6h- study.',
     busy: 'Cannot reserve the pilot. Check for an active attempt or an unresolved hold.',
     declined: 'Stopped before the model request. Check the selected login, client, approval, clean revision and next study position.',
     limit: 'Subscription limit reached. Stopped without retry or substitution.',

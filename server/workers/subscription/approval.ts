@@ -1,4 +1,4 @@
-import type { Review } from './review/selection';
+import { studySet, type Review } from './review/selection';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import type { Provider } from '../../telemetry/subscription/boundary';
@@ -23,6 +23,8 @@ export async function confirmSettings(provider: Provider, signal: AbortSignal, r
             'One manual, tool-free ' + provider + ' request. Check the account signed into this CLI at ' + screen + '.',
             ...(review ? ['Fixed synthetic review ' + review.id + ' (' + review.approach + '). One selection only.'] : []),
             ...(review?.run ? ['One attempt in Claude comparison ' + review.run + '. A verified format failure consumes this position.'] : []),
+            ...(review?.recovery && studySet(review.recovery.study) === 'harder'
+                ? ['Harder case set. Use this study only for cases H01 through H10.'] : []),
             ...(review?.recovery?.isolatedCodex
                 ? ['Isolated Codex login. Check the personal account signed into this pilot home.'] : []),
             ...(review?.recovery ? [

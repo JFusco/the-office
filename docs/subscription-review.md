@@ -6,7 +6,7 @@ Does a short checklist reduce how often someone must correct or clarify a review
 
 1. Use a single clean, reviewed revision. Run the [isolated tests](../tests/unit/workers/subscription/review/) and the denial checks in the [manual pilot guide](manual-subscription.md). Obtain separate permission for the proposed live comparison.
 2. Freeze the ten [synthetic excerpts](../server/workers/subscription/review/cases.ts), the [answer key](../server/workers/subscription/review/grade.ts) and the scoring rule below. These are small multiple-choice reviews of one JavaScript contract at a time. Six have one true finding and four are clean. The key and grading logic stay outside the prompt.
-3. Use one provider at a time, with its pinned client, model, requested effort, reply format and permissions. Use cases 01 through 10 in order. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
+3. Use one provider at a time, with its pinned client, model, requested effort, reply format and permissions. For the original comparison use cases 01 through 10 in order. For the [harder examples](#harder-examples), use H01 through H10 and the separate study ID described below. On odd cases request native first, on even cases request checklist first. Use a fresh session and a new code each time. Do not inspect scores to select cases, switch settings, repeat a result or stop early for a favorable score.
 
 ## One decision at the terminal
 
@@ -95,7 +95,7 @@ To stop, leave the optional flag unused. No jobs, scheduling, tools, API access,
 
 Get separate authorization for up to 20 first requests and up to 20 additional requests **per provider**. Decide in advance whether to take each eligible retry. Keep the original comparison above intact. Never import earlier attempts or reuse an archived ID.
 
-Start a new study for each provider. Keep the same ID (`r6-` and 32 lowercase hexadecimal characters), clean Office revision, login and pinned settings throughout. The normal spending checks, local approval and one-request limit apply to every invocation. For example, start a Codex study with the two commands below. For Claude use a new ID and replace `codex` with `claude`.
+Start a new study for each provider. For the original examples keep the same ID (`r6-` and 32 lowercase hexadecimal characters), clean Office revision, login and pinned settings throughout. The normal spending checks, local approval and one-request limit apply to every invocation. For example, start a Codex study with the two commands below. For Claude use a new ID and replace `codex` with `claude`.
 
 ```sh
 study=$(node -p '"r6-" + require("node:crypto").randomBytes(16).toString("hex")')
@@ -118,3 +118,23 @@ The shared SQLite reservation records a pending attempt before launch, with the 
 Read progress offline with `pnpm exec tsx scripts/model-launches/report-recovery.ts --report "$study"`. The [report](../server/workers/subscription/review/read-recovery.ts) shows counts and retry availability during collection, including when an unresolved attempt holds the study before all first attempts settle. It shows totals by approach once all twenty first attempts settle or a verified limit or failed retry ends the study. It omits individual choices, identifiers for the account and study, and request codes.
 
 Count each first format failure once against accuracy and once as an intervention. Show retry requests separately. A recovered response has valid format and can still be wrong or deferred. Report correct recoveries separately from recovered formats. A limit or unresolved attempt consumes a request without earning a grade. Use `firstAttemptsComplete` to identify twenty settled first attempts and `retryAvailable` to see a current offer. The last first attempt can complete the comparison while its optional retry remains available. A held retry still reports a hold. Treat incomplete first attempts as partial. Never feed retry rows into the original twenty-row scorer.
+
+### Harder examples
+
+For a separate comparison use the [ten harder excerpts](../server/workers/subscription/review/harder-excerpts.ts) and the same frozen grader. The [example tests](../tests/unit/workers/subscription/review/harder-excerpts.test.ts) execute the exact snippets on their stated input domains. Six contain one true finding and four are clean controls. They require tracing interactions across operations. Difficulty for a given client is an open question.
+
+Use cases H01 through H10 in order, native first on odd cases and checklist first on even cases. Use a fresh `r6h-` ID with 32 lowercase hexadecimal characters **for each provider**. These cases require recovery tracking. They cannot be used in the original study, a single review or a Claude `--run` comparison. Follow the same account and spending checks before each request. For a separately signed-in Codex study start with the following commands.
+
+```sh
+study=$(node -p '"r6h-" + require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review codex H01 native --isolated-recovery "$study" first
+```
+
+For Claude start with a different ID.
+
+```sh
+study=$(node -p '"r6h-" + require("node:crypto").randomBytes(16).toString("hex")')
+pnpm exec tsx scripts/model-launches/manual.ts --enable-review claude H01 native --recovery "$study" first
+```
+
+Apply the same cap of 20 first attempts and at most one approved retry for each eligible position per provider. Use the same offline report and look for `"caseSet": "harder"`. Keep these results separate from earlier studies. Compare first attempts within each provider using the same threshold of at least two fewer interventions with no drop in accuracy, no safety failures and no extra spend. Report retries separately even when successful.
