@@ -248,7 +248,7 @@ server/workers/agents.ts	worker	pm/reconcile/read/09947aed0aa22093	worker	reconc
 server/workers/bound-codex.ts	adapter	boundCodexArguments/c5def357d79b48fb	worker	github-implement/substitute	codex	github-native
 server/workers/bound-codex.ts	process	a966aacc427aafa0	probe	inventory	codex	mcp-list
 server/workers/bound-writer.ts	policy	ebb2bdc3a52673c7	policy	bound-writer	codex|claude	by-stage-and-access
-server/workers/claude.ts	policy	57332cd90ec9ad29	policy	claude	codex|claude	by-stage-and-access
+server/workers/claude.ts	policy	4e9438cf81eaeeec	policy	claude	codex|claude	by-stage-and-access
 server/workers/claude.ts	adapter	claudeArguments/0ffc6019279b9a7e	worker	github-implement/ordinary	claude	github-native
 server/workers/claude.ts	adapter	b144a25d6b1409b5	worker	github-implement/resume	claude	github-native
 server/workers/claude.ts	adapter	claudeDiscussionArguments/87eaab1cc87c32a8	discussion	discussion/discussion	claude	reader
@@ -299,7 +299,7 @@ server/workers/subscription/request.ts	provider	0a4f46574eb0e9c2	manual-policy	m
 server/workers/subscription/result.ts	provider	c5e44dd7434146af	manual-policy	manual-limit	codex	refusal
 server/workers/subscription/review/recovery-revision.ts	transport	import	transport	recovery-revision	child_process	import
 server/workers/subscription/review/recovery-revision.ts	process	8d27474083757378	support	recovery-revision	git	candidate-revision
-server/workers/worker-runtime.ts	policy	4d9e2c767b51bed0	policy	worker-runtime	codex|claude	by-stage-and-access
+server/workers/worker-runtime.ts	policy	3802e76e2f3ed41b	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	c04157b9bc51584c	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	97bd199ba72ea128	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	489a4135ca97686b	policy	worker-runtime	codex|claude	by-stage-and-access
@@ -307,7 +307,7 @@ server/workers/worker-runtime.ts	process	74abab08806df02b	probe	policy	python3	m
 server/workers/worker-runtime.ts	selector	b8709c78ec241216	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	process	e709d5ed4d6054ba	probe	quota-login	codex	login-status
 server/workers/worker-runtime.ts	selector	092b1735ebd62627	policy	worker-runtime	codex|claude	by-stage-and-access
-server/workers/worker-runtime.ts	process	779407a36333b4b1/092b1735ebd62627	worker	worker-launch	codex|claude	by-stage-and-access
+server/workers/worker-runtime.ts	process	1a029ff2a5e51d83/092b1735ebd62627	worker	worker-launch	codex|claude	by-stage-and-access
 src/conversations/OutboxQuestionRound.tsx	network	2d11fdfebe73353a	support	OutboxQuestionRound	HTTP	non-model
 src/features/questions/QuestionDialogHost.tsx	network	356d1a17e140f740/27361783cd5f3d30	support	QuestionDialogHost	HTTP	non-model
 src/office/App.tsx	process	d4ecba9c72d5285b	support	App	non-model	local-or-service-operation

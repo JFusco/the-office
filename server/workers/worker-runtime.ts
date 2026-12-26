@@ -181,7 +181,7 @@ export class WorkerRuntime {
         this.timing.set(role, { id, started, timer: heartbeat });
         let reviewCompletion: ReviewCompletion | undefined;
         let workStatus: 'completed' | 'failed' | 'blocked' | 'interrupted' = 'failed';
-        let final = '', completedCodexMessage = false, actionsInFlight = 0, checkpointSha256: string | undefined;
+        let final = '', actionsInFlight = 0, checkpointSha256: string | undefined;
         let contractRefusal: CommandFailure | undefined;
         let session = '';
         let lastActivity = 0;
@@ -256,6 +256,56 @@ export class WorkerRuntime {
 EXECUTION: Filesystem remains read-only. The sole permitted external mutation is the exact one Slack message authorized above, using the connected Slack send tool. No other writes, retries, or configuration changes.` : sourceBoundary ? `${assignment}\n${sourceBoundary.execution}` : opts.readOnly && !claude ? `${assignment}
 READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may require network access outside the default sandbox. Use the normal per-command approval request for the exact read command and endpoint; automatic review handles that request. Do not change sandbox/configuration, enable unrestricted access, write files, or request a mutation during this read-only assignment. A rejected approval remains a blocker. Do not repeat denied provider operations or request broader permissions. ${opts.stage === 'github-lead-pr' ? 'For GitHub readiness, use the verified native policy packet in this handoff. When it proves the target is unprotected and no rulesets exist, an earlier connector denial for the unused administrative protection endpoint is retained as a diagnostic; it does not invalidate the successful permitted policy reads. Missing required policy evidence still blocks.' : 'A provider permission denial remains a blocker.'}` : assignment;
             };
+            // spawnCommand returns all stdout but streams only newline-terminated records.
+            let consumed = 0;
+            const consumeLine = (line: string) => {
+                if (!line.trim()) return;
+                let e: Record<string, any>, action = false;
+                try {
+                    e = JSON.parse(line);
+                    if (claude) {
+                        stream.consume(e);
+                        session = stream.session || id;
+                    }
+                    else {
+                        if (e.type === 'thread.started') session = e.thread_id;
+                        const item = e.item;
+                        if (item?.type === 'agent_message')
+                            final = e.type === 'item.completed' && typeof item.text === 'string' ? item.text : '';
+                        // An action still running when the worker is stopped means its checkpoint was not its last word.
+                        action = ['command_execution', 'mcp_tool_call', 'web_search'].includes(item?.type);
+                        if (action) actionsInFlight += e.type === 'item.started' ? 1 : e.type === 'item.completed' ? -1 : 0;
+                    }
+                }
+                catch {
+                    if (claude) stream.rejectQuotaStream();
+                    else final = '';
+                    return;
+                }
+                try {
+                    if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
+                    if (claude) {
+                        for (const c of e.message?.content || [])
+                            if (c.type === 'tool_use')
+                                progress({ name: c.name, command: c.input?.command });
+                        return;
+                    }
+                    if (e.type === 'thread.started') {
+                        saveIdentity(session);
+                        this.store.agent(role, { sessionId: session });
+                        this.store.checkpointWork(id, this.store.clock.monotonic() - started, { sessionId: session });
+                    }
+                    if (e.type === 'turn.completed' && e.usage) {
+                        this.store.checkpointWork(id, this.store.clock.monotonic() - started, { inputTokens: e.usage.input_tokens ?? null, outputTokens: e.usage.output_tokens ?? null });
+                        this.store.emit('usage', `${role} used ${e.usage.input_tokens ?? 0} input / ${e.usage.output_tokens ?? 0} output tokens · ${e.usage.cached_input_tokens ?? 0} cached input`, role, opts.ticket);
+                    }
+                    if (e.type === 'item.started' && action)
+                        progress({ name: e.item.tool || e.item.type, command: e.item.command });
+                }
+                catch {
+                    // Local reporting is best-effort once the provider record has been consumed.
+                }
+            };
             const launchPolicy = workerLaunchPolicy(profile, opts.stage || 'assignment', !!opts.slackSend, handsOff(this.store));
             if (!retainLaunchPolicy(dir, { version: 1, workerId: id, stage: opts.stage || 'assignment', program: claude ? 'claude' : 'codex', profile: { name: profile.name, readOnly: profile.readOnly }, effective: launchPolicy, ...(desktopArguments.length || binding ? { desktopToolsDisabled: true as const } : {}), workspaceRoot: environment?.NPM_CONFIG_WORKSPACE_DIR, at: this.store.clock.now().toISOString() }))
                 this.store.emit('worker-diagnostic-unavailable', 'Worker launch-policy diagnostic could not be retained; execution policy unchanged.', role, opts.ticket);
@@ -269,39 +319,9 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
             contract.before(args, cliInput, schemaPath);
             const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, ...budget, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
-                    try {
-                        const e = JSON.parse(line);
-                        if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
-                        if (claude) {
-                            stream.consume(e);
-                            session = stream.session || id;
-                            for (const c of e.message?.content || [])
-                                if (c.type === 'tool_use')
-                                    progress({ name: c.name, command: c.input?.command });
-                            return;
-                        }
-                        if (e.type === 'thread.started') {
-                            session = e.thread_id;
-                            saveIdentity(session);
-                            this.store.agent(role, { sessionId: session });
-                            this.store.checkpointWork(id, this.store.clock.monotonic() - started, { sessionId: session });
-                        }
-                        const item = e.item;
-                        if (e.type === 'item.completed' && item?.type === 'agent_message') {
-                            final = item.text;
-                            completedCodexMessage = true;
-                        }
-                        if (e.type === 'turn.completed' && e.usage) {
-                            this.store.checkpointWork(id, this.store.clock.monotonic() - started, { inputTokens: e.usage.input_tokens ?? null, outputTokens: e.usage.output_tokens ?? null });
-                            this.store.emit('usage', `${role} used ${e.usage.input_tokens ?? 0} input / ${e.usage.output_tokens ?? 0} output tokens · ${e.usage.cached_input_tokens ?? 0} cached input`, role, opts.ticket);
-                        }
-                        // An action still running when the worker is stopped means its checkpoint was not its last word.
-                        if (['command_execution', 'mcp_tool_call', 'web_search'].includes(item?.type)) actionsInFlight += e.type === 'item.started' ? 1 : e.type === 'item.completed' ? -1 : 0;
-                        if (e.type === 'item.started' && ['command_execution', 'mcp_tool_call', 'web_search'].includes(item?.type))
-                            progress({ name: item.tool || item.type, command: item.command });
-                    }
-                    catch { if (claude && line.trim()) stream.rejectQuotaStream(); }
-                } }).catch(error => {
+                consumed += line.length + 1;
+                consumeLine(line);
+            } }).catch(error => {
                 contractRefusal = contract.refused(error) || undefined;
                 if (contractRefusal) throw error;
                 const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
@@ -313,20 +333,11 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                 this.store.emit('worker-output-recovered', 'Saved completed result recovered after an output or time limit; no work replayed.', role, opts.ticket);
                 return '';
             });
-            let payload: unknown, directResponse: boolean;
+            for (const line of raw.slice(consumed).split('\n')) consumeLine(line);
+            let payload: unknown;
             if (claude) {
-                const streamedResult = !!stream.result;
-                if (!streamedResult)
-                    for (const line of raw.split('\n'))
-                        try {
-                            if (line.trim()) stream.consume(JSON.parse(line));
-                        }
-                        catch { stream.rejectQuotaStream(); }
                 retainClaudeCompletion();
                 const completed = stream.finish(id);
-                // onLine sees newline-terminated events. A trailing fragment after a streamed result can contradict it.
-                directResponse = stream.quotaTerminal(id)?.session_id === id &&
-                    (!streamedResult || !raw.slice(raw.lastIndexOf('\n') + 1).trim());
                 session = id;
                 payload = completed.data;
                 this.store.agent(role, { observedModel: completed.model });
@@ -334,20 +345,9 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
                 this.store.emit('usage', `Alex (Opus 5.5) · provider aggregate ${completed.usage.input_tokens ?? 'unknown'} input / ${completed.usage.output_tokens ?? 'unknown'} output tokens · ${completed.usage.cache_read_input_tokens ?? 'unknown'} cache read / ${completed.usage.cache_creation_input_tokens ?? 'unknown'} cache write`, role, opts.ticket);
             }
             else {
-                if (!final) {
-                    for (const line of raw.split('\n'))
-                        try {
-                            const e = JSON.parse(line);
-                            if (e.type === 'turn.started' || e.type === 'assistant') dispatchExposure(this.store, id);
-                            if (e.item?.type === 'agent_message') {
-                                final = e.item.text;
-                                completedCodexMessage = e.type === 'item.completed';
-                            }
-                        }
-                        catch { }
-                }
-                payload = binding ? boundCodexResult(raw,session) : final;
-                directResponse = !!binding || completedCodexMessage;
+                if (binding) final = boundCodexResult(raw, session);
+                if (!final) throw new Error('Codex did not complete its final answer');
+                payload = final;
             }
             const { result, normalization } = parseWorkerResult(payload, schema, !claude);
             if (binding?.route.stage === 'implement' && (result as StageResult)?.prerequisites?.length) {
@@ -371,7 +371,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const completion = { session, provider: claude ? 'claude' as const : 'codex' as const,
                 resultSha256: createHash('sha256').update(readFileSync(resolve(dir, 'result.json'))).digest('hex') };
             writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, ...completion, checkpointSha256 }), { mode: 0o600, flag: 'wx' });
-            if (directResponse && !normalization && !checkpointSha256) contract.compatible();
+            if (!normalization && !checkpointSha256) contract.compatible();
             if (opts.technicalReview) reviewCompletion = completion;
             const outcome = (result as any)?.outcome;
             workStatus = outcome === 'failed' ? 'failed' : outcome === 'blocked' ? 'blocked' : 'completed';

@@ -74,7 +74,7 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/workers/subscription/review/recovery-revision.ts', 'process', '8d27474083757378', 'support', 'recovery-revision', 'git', 'candidate-revision'],
     ['server/workers/worker-runtime.ts', 'process', '74abab08806df02b', 'probe', 'policy', 'python3', 'model-policy'],
     ['server/workers/worker-runtime.ts', 'process', 'e709d5ed4d6054ba', 'probe', 'quota-login', 'codex', 'login-status'],
-    ['server/workers/worker-runtime.ts', 'process', '779407a36333b4b1/092b1735ebd62627', 'worker', 'worker-launch', ...selectedWorker],
+    ['server/workers/worker-runtime.ts', 'process', '1a029ff2a5e51d83/092b1735ebd62627', 'worker', 'worker-launch', ...selectedWorker],
 ];
 
 function expectedRoute({ file, kind, key, family }: RouteSite): ExpectedRoute {
@@ -165,7 +165,7 @@ it('rejects conflicting classifications for an indistinguishable source identity
 });
 
 it('classifies the model subprocess at the worker runtime dispatch', () => {
-    const site = { file: 'server/workers/worker-runtime.ts', kind: 'process', key: '779407a36333b4b1/092b1735ebd62627', line: 271 };
+    const site = { file: 'server/workers/worker-runtime.ts', kind: 'process', key: '1a029ff2a5e51d83/092b1735ebd62627', line: 321 };
     expect(reconcile([site], entries).rows[0]).toMatchObject({
         family: 'worker', trigger: 'worker-launch', executable: 'codex|claude', profile: 'by-stage-and-access',
         environment: 'service process plus launch overrides', endpoint: 'native CLI configuration, unverified',
