@@ -38,9 +38,10 @@ export function previewStore(store: Store) {
                 const { key, pr, date, revision, candidate, evidenceId } = entry;
                 entry = { key, pr, date, revision, candidate, evidenceId, label: 'duplicate' };
             }
-            db.prepare('INSERT INTO brain_preview(project,id,wording,entry) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING')
+            const inserted = db.prepare('INSERT INTO brain_preview(project,id,wording,entry) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING')
                 .run(id, entry.key, 'practice' in entry ? wording : null, JSON.stringify(entry));
             db.prepare('DELETE FROM brain_preview WHERE rowid IN (SELECT rowid FROM brain_preview WHERE project=? ORDER BY rowid DESC LIMIT -1 OFFSET 100)').run(id);
+            return inserted.changes === 1 && entry.label === 'Proposed practice';
         },
         apply(input: unknown) {
             const parsed = command.safeParse(input);

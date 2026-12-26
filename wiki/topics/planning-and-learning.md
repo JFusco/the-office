@@ -34,3 +34,5 @@ The [isolated retrospective preview](../journal/2026-12-18-harper-retrospectives
 [Private feedback and evidence](../journal/2026-12-18-harper-feedback.md) stay in disposable project databases across reloads. Filter by project to change its preview setting. All six switches start off. Open Evidence and coverage to compare the suggested check with any independent observation on the merge. The candidate can differ from the delivered revision. Delivery counts cover the latest 100 retained records per project. Text screening and matching terms alone cannot establish technical relevance or privacy on real work.
 
 [Accepted delivery evidence](../journal/2026-12-18-harper-delivery-evidence.md) now supports the private suggestions panel through ordinary Office handlers. The server and project switches default off. The pilot keeps proposals separate from project lessons and Brain publication.
+
+[Private proposal staging](../journal/2026-12-26-private-harper-proposals.md) requires a separate operator grant. Eligible new previews can stage a bounded reference without a feedback click. The staging operation grants no right to send or publish anything.

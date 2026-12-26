@@ -1,3 +1,4 @@
+import { harperOffer } from './brain/harper-requests';
 import type { PendingRetrospective } from '../../src/contracts/knowledge';
 import { isSha, originalGit } from '../delivery/publication/original-git';
 import { commitChanges } from '../delivery/publication/package-impact';
@@ -49,7 +50,7 @@ export async function deliveryPreview(store: Store, pending: PendingRetrospectiv
         const changes = await commitChanges(git, parents[1], revision);
         if (!changes.length || changes.some(({ path }) => !code.test(path) || restricted.test(path))) return;
         return {
-            store: records,
+            store: records, offer: harperOffer(store, validation.summary),
             source: { kind: 'engineering', project, repository, jobId, review, candidate, revision, evidenceId: event.id },
             current: (entry, last) => previewEnabled() && store.project.repo === repo &&
                 learningDigest([entry.opportunities, last]) === binding,

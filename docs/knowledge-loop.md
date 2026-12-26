@@ -35,6 +35,27 @@ Only a single completed engineering delivery can qualify. Harper checks accepted
 
 **Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. It sends nothing to Brain, reads no Project Memory records and supplies no suggestions to agents.
 
+### Private proposal staging
+
+Staging is off by default. It creates a local reference for a potential Brain submission. This step has no sender, credentials or permission to publish. No feedback click is needed. Enabling the preview alone leaves staging off.
+
+The service switch `OFFICE_HARPER_INBOX=1` and a separate grant are both required in addition to the existing preview controls. The operator keeps `harper-inbox.json` in the project’s private data directory. The directory and file must belong to the service user with no group or other access. The file must be regular and singly linked. Keep keys and source material out of this file.
+
+Use compact UTF-8 JSON with these fields in order and at most one final newline. The limit is 4,096 bytes.
+
+| Field | Required value |
+| --- | --- |
+| `version`, `producer` | Number `1` and string `harper` |
+| `project`, `repository`, `checkout` | The configured project ID, GitHub repository and checkout directory, matched exactly |
+| `destination`, `destinationSha256` | `brain-private-inbox` and the lowercase SHA-256 hex digest of the canonical Brain checkout path |
+| `mode`, `grantId` | `shadow` or `live`, and a distinct lowercase version 4 UUID issued for this grant |
+
+Neither mode transfers data here. The digest binds a destination for future verification. Staging alone cannot establish that a receiver is available or trusted. Remove the grant or switch off the feature to stop new staging. Replacing the file invalidates a pending review’s binding.
+
+For a single supported condition in accepted delivery evidence, Harper may choose a matching practice and reason from a short list. The current choices cover filtered tests, pagination, uncertain writes and dialog focus. Only a newly inserted **Proposed practice** with matching phrases and context can stage a request. The closed vocabulary limits what can be expressed. A match cannot prove relevance or success. Other suggestions retain their ordinary private behavior.
+
+Each queue row holds the project ID, a preview reference, a random request ID, grant and proposal digests, and creation time. The source wording remains in the private preview. A failed review transaction leaves no request. Staging retains up to 12 requests per project, drops duplicate proposals within a grant and removes references older than 72 hours or missing their preview on the next staging attempt. A full queue or unavailable staging table skips the new request. Ratings and historical previews never generate requests.
+
 ## When Harper runs
 
 Each accepted observation keeps its source reference. A new event ID, a later read time or reworded diagnostic alone cannot spend another review. The decision uses the project, typed subject, run, progress since a stop, stage, result and structured facts that affect the next decision. A maintenance readback shares the stopped run's `maintenanceStopKey`. Work that advances and hits a fresh stop can be reviewed again.
