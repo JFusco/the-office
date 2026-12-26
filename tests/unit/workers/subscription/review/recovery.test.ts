@@ -55,6 +55,9 @@ describe.each(['codex', 'claude'] as const)('%s manual recovery', provider => {
     });
     it('requires a fresh approval, code and original settings for its only retry', async () => {
         const { state, run, reply, report } = pilot();
+        state.approved = false;
+        expect(await run()).toBe('declined');
+        state.approved = true;
         expect(await run()).toBe('format-retryable');
         expect(report()).toMatchObject({ status: 'in-progress', requests: 1, retryAvailable: true });
         expect(report()).not.toHaveProperty('native');
@@ -73,6 +76,17 @@ describe.each(['codex', 'claude'] as const)('%s manual recovery', provider => {
         reply('retry', 'c'.repeat(24));
         expect(await run()).toBe('declined');
         expect(state.launches).toHaveLength(2);
+        expect(state.usageChecks).toEqual([true, true, false, false]);
+    });
+    it('checks usage again for a new study in the same reservation directory', async () => {
+        const { state, run, reply } = pilot();
+        reply('first', state.ctx.tag);
+        expect(await run()).toBe('A');
+        const other = 'r6-' + 'a'.repeat(32);
+        Object.assign(state.ctx, { review: selection([...args.slice(0, 5), other, 'first']) });
+        state.approved = false;
+        expect(await run()).toBe('declined');
+        expect(state.usageChecks).toEqual([true, true]);
     });
     it.each(['HELP', 'B'])('never repeats a valid %s', async key => {
         const { state, run, reply } = pilot();
@@ -102,6 +116,7 @@ describe.each(['codex', 'claude'] as const)('%s manual recovery', provider => {
         Object.assign(state.ctx, { review: selection(args.slice(0, 4)) });
         expect(await run()).toBe('held');
         expect(claim).toThrow('Outstanding launch');
+        expect(state.usageChecks).toEqual([true]);
     });
     it('declines a revision change before dispatch', async () => {
         const { state, run } = pilot();
@@ -140,8 +155,10 @@ describe.each(['codex', 'claude'] as const)('%s manual recovery', provider => {
         expect(await run()).toBe('limit');
         expect(report()).toMatchObject({ status: 'limit', requests: 2, retryAvailable: false,
             native: { first: { formatFailures: 1 }, retries: { requests: 1, recovered: 0, formatFailures: 0 } } });
-        state.ctx.tag = 'd'.repeat(24);
+        const next = ['--enable-review', provider, '01', 'checklist', '--recovery', study, 'first'];
+        Object.assign(state.ctx, { tag: 'd'.repeat(24), review: selection(next) });
         expect(await run()).toBe('declined');
         expect(state.launches).toHaveLength(2);
+        expect(state.usageChecks).toEqual([true, false]);
     });
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { command } from '../process';
 import { admit, type Decision, type ReportHold } from './admit';
-import { confirmSettings } from './approval';
+import { confirmRequest } from './approval';
 import { nativeClient } from './client';
 import { schema } from './request';
 import { selection } from './review/selection';
@@ -30,7 +30,7 @@ export async function manual(args: string[], signal: AbortSignal, reportHold?: R
             mkdirSync(join(root, 'empty'));
             writeFileSync(join(root, 'output.json'), JSON.stringify(schema), { flag: 'wx', mode: 0o600 });
             return await admit({ root, home, user, provider, review, session: randomUUID(), tag: randomBytes(12).toString('hex') }, slot, client,
-                command, confirmSettings, Date.now, signal, reportHold);
+                command, confirmRequest, Date.now, signal, reportHold);
         } finally { rmSync(root, { recursive: true, force: true }); }
     } finally { slot.close(); }
 }

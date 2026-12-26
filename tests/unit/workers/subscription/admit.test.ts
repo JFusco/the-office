@@ -1,8 +1,7 @@
 import { it, expect, describe } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fixture } from './fixture';
-import { CommandFailure } from '../../../../server/workers/process';
+import { fixture, nativeLimit } from './fixture';
 import { manual } from '../../../../server/workers/subscription/manual';
 
 it('requires explicit local opt-in and exactly one known provider', async () => {
@@ -11,9 +10,11 @@ it('requires explicit local opt-in and exactly one known provider', async () => 
 });
 
 describe.each(['codex','claude'] as const)('%s', provider => {
-    it('checks the same subscription twice then dispatches one restricted assignment', async () => {
+    it('checks usage for a standalone request and verifies the login at launch and completion', async () => {
         const { state, run, claim } = fixture(provider);
         expect(await run()).toBe('completed');
+        expect(state.usageChecks).toEqual([true]);
+        expect(state.holds).toEqual([]);
         expect(state.checked).toBe(3);
         expect(state.launches).toHaveLength(1);
         const args = state.launches[0];
@@ -51,6 +52,7 @@ describe.each(['codex','claude'] as const)('%s', provider => {
                 }
             };
             expect(await run()).toBe('declined');
+            expect(s.holds).toEqual([]);
             expect(s.launches).toHaveLength(0);
             claim().close();
         });
@@ -60,7 +62,7 @@ describe.each(['codex','claude'] as const)('%s', provider => {
         s.rows.push(provider==='codex' ? {type:'turn.failed',error:{message:"You've hit your usage limit."}} :
             {type:'result',is_error:true,terminal_reason:'api_error',api_error_status:429,api_error_origin:'first_party',
                 api_error_type:'rate_limit_error',api_error:'usage_limit_reached',session_id:s.ctx.session});
-        s.onRun=()=>{throw Object.assign(new CommandFailure('limit','other',true),{nativeExitCode:1});};
+        s.onRun = nativeLimit;
         expect(await run()).toBe('limit');
         expect(s.launches).toHaveLength(1);
         claim().close();

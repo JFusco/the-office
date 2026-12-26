@@ -19,7 +19,7 @@ const scriptHelper = { ...helper, account: local.account, environment: local.env
 const qualificationCapture = { ...local, environment: 'disposable qualification home' };
 
 const manual = {
-    account: 'local operator, native login and fresh spending confirmation',
+    account: 'local operator, native login and spending check at startup',
     environment: 'fixed replacement environment in a disposable directory',
     endpoint: 'native CLI, first-party subscription required', fallback: 'none',
     stop: 'limit, cancellation or uncertain outcome',

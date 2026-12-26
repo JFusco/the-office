@@ -12,14 +12,14 @@ import { argumentsFor, environment, type Context } from './request';
 import { outcome, type Verification } from './result';
 import type { reserve } from './slot';
 import type { nativeClient } from './client';
-import type { confirmSettings } from './approval';
+import type { confirmRequest } from './approval';
 
 type RecordStatus = 'saved' | 'unavailable';
 export type ReportHold = (step: Verification, record?: RecordStatus) => void;
 export type Decision = 'declined' | 'held' | 'limit' | 'completed' | 'format-invalid' | 'format-retryable' | Choice;
 
 export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, client: ReturnType<typeof nativeClient>,
-    execute: typeof command, approve: typeof confirmSettings, now: () => number, signal: AbortSignal,
+    execute: typeof command, approve: typeof confirmRequest, now: () => number, signal: AbortSignal,
     reportHold?: ReportHold, readRevision: () => string = recoveryRevision): Promise<Decision> {
     const options = () => ({ cwd: join(ctx.root, 'empty'), replaceEnv: environment(ctx), timeout: 10_000, signal });
     function active() {
@@ -57,9 +57,13 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
         function verifySource() {
             if (revision !== undefined && readRevision() !== revision) throw Error('Changed recovery checkout');
         }
-        const identity = await identify(), start = now();
+        const identity = await identify();
+        const checkUsage = review?.recovery && revision !== undefined
+            ? slot.prepare({ review, identity, provider: ctx.provider, revision, tag: ctx.tag })
+            : review?.run !== undefined ? slot.prepare({ review, identity }) : true;
+        const start = now();
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-        if (!await approve(ctx.provider, deadline, ctx.review)) return 'declined';
+        if (!await approve(ctx.provider, deadline, checkUsage, review)) return 'declined';
         const current = () => {
             active();
             deadline.throwIfAborted();
@@ -79,9 +83,7 @@ export async function admit(ctx: Context, slot: ReturnType<typeof reserve>, clie
                     verifySource();
                     current();
                     started = now();
-                    if (review?.recovery && revision !== undefined)
-                        slot.dispatch({ review, identity, provider: ctx.provider, revision, tag: ctx.tag });
-                    else slot.dispatch(review?.run !== undefined ? { review, identity } : undefined);
+                    slot.dispatch();
                     dispatched = true;
                 }),
                 onOutput: (stream, text) => { if (stream === 'stdout') stdout += text; },

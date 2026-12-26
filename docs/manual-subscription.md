@@ -4,7 +4,7 @@ The optional [manual command](../scripts/model-launches/manual.ts) asks one nati
 
 ## Before starting
 
-Use a local Mac terminal in the Office checkout. The pilot is off unless you pass the enable flag and confirm the conditions for that one request. The two commands below are alternatives for addition. The same account and spending checks apply to every fixed review. Each approved invocation sends a real request and uses plan allowance.
+Use a local Mac terminal in the Office checkout. The pilot is off unless you pass the enable flag and approve a request. Choose one of the two addition commands below. Each launch uses plan allowance.
 
 ```sh
 pnpm exec tsx scripts/model-launches/manual.ts --enable codex
@@ -14,7 +14,9 @@ pnpm exec tsx scripts/model-launches/manual.ts --enable claude
 1. Check the same personal account signed into the CLI. Make sure its terms permit your use. Leave other sessions running. If you cannot verify the account, remaining allowance or spending settings, press Return to decline.
 2. For Codex, check [ChatGPT Usage](https://chatgpt.com/settings/usage). Require Pro 500, included usage remaining, zero credits and automatic reload off. [Codex can use an existing credit balance automatically](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
 3. For Claude Code, check [Claude Usage](https://claude.ai/settings/usage). Require Ultra, included usage remaining and Usage credits off. [Disabling usage credits limits Claude to included usage](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans).
-4. Only for the chosen provider, confirm all the displayed conditions by entering the fresh line within one minute. Do not change accounts or spending settings during the attempt.
+4. Enter the displayed line within one minute. Keep the account and spending settings unchanged throughout the study.
+
+**Check usage once per provider at the start of a tracked comparison.** A declined start leaves the check due. Later requests under the same study or run ID, including eligible retries, require only a fresh `Run once` approval. Each standalone request starts with its own usage check.
 
 **The operator checks the spending controls.** Native login status does not expose all of them. The command does not inspect billing pages, change settings or measure individual charges. A false confirmation or a concurrent settings change can expose paid usage. The client can finish a turn already in progress when a limit is reached. Office stops on a refusal and never resubmits or sends the request elsewhere.
 
@@ -36,7 +38,7 @@ With the pinned Codex CLI installed, use [ChatGPT sign-in with local file storag
   "$HOME/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex" login -c 'forced_login_method="chatgpt"' -c 'cli_auth_credentials_store="file"')
 ```
 
-Use `--isolated-recovery` in place of `--recovery` from the first request through any retry. Use the same study ID for offline reports. Verify the account and spending settings for each attempt. A successful login status alone does not identify the account or confirm spending controls.
+Use `--isolated-recovery` in place of `--recovery` from the first request through any retry. Use the same study ID for offline reports. Check the account and spending settings for that login at startup.
 
 The login check, model request and native receipt use the same private directory. Both directories and the single regular login file must belong to the operator with no group or other permissions. Missing files or unsafe paths stop the request. Changing the login or switching modes cannot continue an existing study. Never retry an uncertain outcome. Reconcile the shared hold first.
 
@@ -77,12 +79,12 @@ These checks establish the tested configuration behavior. Neither a successful s
 ## If the run stops
 
 - **Disabled or declined** means no model request was sent.
-- **Limit** means the client reported a subscription refusal. An additional, unrecognized native error keeps the reservation on hold even when the terminal reports a limit. Wait for the provider to restore included usage. A new attempt requires a new manual decision.
+- **Limit** means the client reported a subscription refusal. An additional, unrecognized native error keeps the reservation on hold even when the terminal reports a limit. A confirmed limit ends that study. Wait for included usage to return before approving a new study or standalone request.
 - **Busy or held** means the slot is unavailable. A single local SQLite reservation in `~/.office-subscription/manual.sqlite` covers both providers across checkouts. A preflight crash frees the lock. The slot stays closed if the process dies after it could have sent the request, or if execution is cancelled, the model changes, the addition answer is wrong, the review reply cannot be verified or safely classified or completion evidence is missing.
 
 - **Verified review format failure** in a [tracked Claude comparison](subscription-review.md#track-a-claude-comparison) means Office recorded a completed but invalid response after all final checks. This consumes one attempt without accepting a selection. The next position requires a new manual approval.
 
-- **Optional retry** (exit 3) applies only in a separately authorized [recovery study](subscription-review.md#separate-retry-experiment) for Codex or Claude. One additional request for this position requires a new spending check and approval. Exit 2 offers no retry. A second format failure ends the study. Never retry a limit, uncertain response or valid selection.
+- **Optional retry** (exit 3) applies only in a separately authorized [recovery study](subscription-review.md#separate-retry-experiment) for Codex or Claude. One additional request for this position requires a new approval. Exit 2 offers no retry. A second format failure ends the study. Never retry a limit, uncertain response or valid selection.
 
 For a held attempt, the terminal identifies the check Office could not verify. For instance, a Codex receipt failure calls for checking the matching native record, while an account confirmation failure calls for reconciling the login. Cancellation before result verification can appear as a client exit. Cancellation during the account recheck can appear as an account confirmation failure. This label never includes a raw provider error or response. It cannot establish whether an earlier step succeeded remotely.
 

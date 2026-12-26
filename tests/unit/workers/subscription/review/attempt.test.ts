@@ -89,6 +89,7 @@ it('binds the run to one account and each of the twenty ordered positions across
     }
     expect(await run()).toBe('declined');
     expect(state.launches).toHaveLength(20);
+    expect(state.usageChecks).toEqual([true, ...Array(19).fill(false)]);
     expect(recorded().map(r => r.outcome)).toEqual(['B','HELP','HELP','B','B','HELP','HELP','B','B','HELP',
         'HELP','B','B','HELP','HELP','B','B','HELP','HELP','B']);
 });
@@ -187,7 +188,8 @@ it('keeps the position spent on a crash between dispatch and verification', () =
     const { review, claim, recorded } = comparison();
     const owner = claim();
     try {
-        owner.dispatch({ review, identity: 'synthetic' });
+        owner.prepare({ review, identity: 'synthetic' });
+        owner.dispatch();
         expect(claim).toThrow('Outstanding launch');
     } finally { owner.close(); }
     expect(claim).toThrow('Outstanding launch');
