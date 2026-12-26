@@ -33,7 +33,7 @@ The pilot is off by default. With the Office server flag `OFFICE_HARPER_PREVIEW=
 
 Only a single completed engineering delivery can qualify. Harper checks accepted validation and closeout evidence against the locally available merge and its candidate parent. Missing history, mixed changes and private or curation evidence stop the suggestion. Eligible reviews omit other projects’ guidance and use the ordinary retrospective call. A validation check supports a **Proposed practice** only. Possible overlap or incomplete Brain coverage holds the wording back.
 
-**Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. It sends nothing to Brain, reads no Project Memory records and supplies no suggestions to agents.
+**Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. Rating or opening a preview sends nothing to Brain. The preview reads no Project Memory records and supplies no suggestions to agents.
 
 ### Private proposal staging
 
@@ -50,11 +50,31 @@ Use compact UTF-8 JSON with these fields in order and at most one final newline.
 | `destination`, `destinationSha256` | `brain-private-inbox` and the lowercase SHA-256 hex digest of the canonical Brain checkout path |
 | `mode`, `grantId` | `shadow` or `live`, and a distinct lowercase version 4 UUID issued for this grant |
 
-Neither mode transfers data here. The digest binds a destination for future verification. Staging alone cannot establish that a receiver is available or trusted. Remove the grant or switch off the feature to stop new staging. Replacing the file invalidates a pending review’s binding.
+Neither mode transfers data during staging. The digest binds the destination for the separate sender. Staging alone cannot establish that a receiver is available or trusted. Remove the grant or switch off the feature to stop new staging. Replacing the file invalidates a pending review’s binding.
 
 For a single supported condition in accepted delivery evidence, Harper may choose a matching practice and reason from a short list. The current choices cover filtered tests, pagination, uncertain writes and dialog focus. Only a newly inserted **Proposed practice** with matching phrases and context can stage a request. The closed vocabulary limits what can be expressed. A match cannot prove relevance or success. Other suggestions retain their ordinary private behavior.
 
 Each queue row holds the project ID, a preview reference, a random request ID, grant and proposal digests, and creation time. The source wording remains in the private preview. A failed review transaction leaves no request. Staging retains up to 12 requests per project, drops duplicate proposals within a grant and removes references older than 72 hours or missing their preview on the next staging attempt. A full queue or unavailable staging table skips the new request. Ratings and historical previews never generate requests.
+
+### Automatic private submission
+
+Submission is independently off by default. The operator authorizes a project once. A newly staged, eligible practice then needs no save, rating or approval. A staging-only request stays local even if the operator enables submission later. Such references share the 12-slot limit and can temporarily block a new proposal or the same practice under the same grant. They retain their ordinary lifetime until expiry or removal of the source preview. Shadow creates only a receipt in Brain. Live offers the proposal to the private inbox for normal nightly curation. Neither can publish a note.
+
+Provision the dedicated Brain receiver outside any checkout and record the SHA-256 digest of its approved `manifest.json` during installation. Keep the release and its parent owner-only (0700), files owner-only (0600) and the release immutable while authorized. The trusted Office installation must use native Node 24.15 or later in the Node 24 series. Use a fresh grant UUID and Ed25519 key pair for each project and mode. Register only its public key, grant, producer and mode with Brain. Never reuse a revoked grant. The project’s Office data directory must also be outside Git.
+
+In addition to the preview and staging controls, set `OFFICE_HARPER_SEND=1` and supply two private files in that project’s Office data directory. Use owner-only permissions and regular, singly linked files. Never paste private material into a prompt, issue, command argument or review.
+
+- `harper-sender.json` uses the same compact encoding and size limit as the staging grant. Supply these fields in order.
+  - `version` is `1`. Copy `grantId`, `mode` and `destinationSha256` from the staging grant.
+  - `release` is the canonical absolute directory of the approved receiver. `releaseSha256` is the lowercase hex digest of the exact manifest bytes.
+  - `publicKey` is the unpadded base64url encoding of the Ed25519 SPKI DER public key.
+- `harper-sender.pk8` holds the matching private key in PKCS#8 DER. Office uses it only for local signatures.
+
+Each existing Office tick may start one background request. The service checks the source, validation digest, project, settings, holds, age, grant generation and receiver pin again. A project hold at review time keeps the proposal local even after the hold lifts. A later hold pauses an already authorized request. **Skip** suppresses unsent work. It cannot recall a submission. Office runs its own Node executable against the dedicated release only. Signed requests go through standard input. The receipt must match the request ID, mode and exact lesson digest.
+
+Before admitting a new reference, Office frees slots held by malformed, stale, skipped and terminal requests. Holds preserve otherwise valid work. A positive receipt at preflight leaves a grant-scoped practice digest and its queue status. Subsequent reads cannot authorize a submission even if Brain reports the receipt absent. The digest survives queue cleanup until the next grant replaces it. An unavailable preflight waits at least 30 minutes before another read. Only a recorded preflight hold or an explicit local refusal before the receiver launched permits a fresh intent. An unknown process failure gives no such permission. After a submit attempt, only a matching status read can settle uncertainty. No response, an absent receipt and a malformed result grant no retry. The private queue tracks pending curation by status while the source and authorization remain current, for up to 72 hours. Expiry stops polling. Effects retain the original dispatch outcome, including unresolved uncertainty. Expired or invalid sources cannot be used for recovery. A later review of the same practice under the same grant cannot reopen an expired request, trigger another submission or settle the old outcome. A confirmed receipt describes intake only. Brain owns the final disposition.
+
+Disable the sender switch to pause transfers or remove its authorization file to invalidate queued work. Revoke the corresponding Brain grant to refuse further receipts. These controls cannot undo an already accepted write. Receiver upgrades and mode changes require fresh authorization.
 
 ## When Harper runs
 
@@ -202,13 +222,13 @@ Lessons shows the status, scope, checks, exclusions and sharing conditions of ea
 
 **Asking Harper** (`conversations/knowledge-conversations.ts`)
 
-Harper ranks matching lessons, earlier decisions, retrospectives and blocker resolutions against the question. She groups equivalent advice before applying limits and distinguishes hypotheses, approved guidance and checked methods. Only accepted project work enters the automated loop. Private Project Memory sessions remain outside it. External Brain is a read-only reference.
+Harper ranks matching lessons, earlier decisions, retrospectives and blocker resolutions against the question. She groups equivalent advice before applying limits and distinguishes hypotheses, approved guidance and checked methods. Only accepted project work enters the automated loop. Private Project Memory sessions remain outside it. Harper reads published Brain references without changing them.
 
 Only Joe can ask Harper a question, in Harper's chat. Letting Morgan forward a teammate's question to Harper is not built: no conversation so far has needed more than the supplied lessons, the unblock brief and the lookup. Revisit it if Morgan's replies show questions about past blockers or lessons that a lookup could not answer.
 
 ## External Brain
 
-The Office reads Brain (`brain/reader.ts`, a read-only CLI transport) and never writes to it. The Brain repository is still an ordinary delivery project; that is repository work, not a knowledge write.
+The Office reads published Brain pages through `brain/reader.ts`. Only the separately authorized [private sender](#automatic-private-submission) can offer Harper proposals. The Brain repository remains an ordinary delivery project.
 
 Office lessons hold only what this Office knows: a project's repository, harness and process, or the Office itself. General framework, CMS, tooling and platform guidance belongs in Brain, which teammates already receive at dispatch and by lookup. Before a retrospective's packet is frozen, the harness searches Brain for the subject and adds up to five related notes (path, title, a short summary) as a bounded `brain` section (`brain-overlap.ts`). Harper is told not to propose a lesson that only restates one, and to say in her summary when a note is wrong or missing something. The notes are never catalog evidence, so no lesson can cite one. When Brain is unavailable the section is left out and the retrospective runs as before; a frozen retry reuses its packet and does not read Brain again. The weekly roll-up carries the same rule for office-wide proposals. `pnpm office audit-lessons --project <id>` lists active lessons that have Brain notes on the same topic, for Joe to judge; it changes nothing.
 
@@ -218,7 +238,7 @@ The Office has no link, upload or Slack channel sources. Its knowledge is Harper
 
 ## What Joe decides
 
-Harper's proposals reach Joe as one weekly digest (`knowledge-outbox.ts`, `src/conversations/lesson-digest.ts`),
+Harper's Office proposals reach Joe as one weekly digest (`knowledge-outbox.ts`, `src/conversations/lesson-digest.ts`),
 not one question each. A proposal made during a week appears the following Monday (Eastern time),
 dated by when it was made. Opening the digest shows each proposal with its own decision; every proposal
 can also be decided at any time in the Lessons panel, and the digest clears once its proposals are decided.

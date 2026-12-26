@@ -184,6 +184,7 @@ server/jira-azure/qa/continue-access-only-plan.ts	process	e7a77e8fe419cb5b	batch
 server/knowledge/artifacts/extraction.ts	transport	import	transport	extraction	child_process	import
 server/knowledge/artifacts/extraction.ts	process	f1155ba23af81b7a	support	extraction	non-model	local-or-service-operation
 server/knowledge/artifacts/extraction.ts	process	ccde493f0ef4e5bf	support	extraction	non-model	local-or-service-operation
+server/knowledge/brain/harper-transport.ts	process	3057baacf1033886	brain	harper-inbox	node+brain	submit-or-status
 server/knowledge/brain/reader.ts	process	bd1fc1980a7a52bd	brain	reader	node+brain	read-status-or-knowledge
 server/leadership/daily-cto.ts	worker	cto/daily-cto/read/944068513d6bc2e8	worker	daily-cto/ordinary	codex	reader
 server/maintenance/brain/brain-followup.ts	worker	pm/maintenance-blocker/default/0a41647abb0056a2	worker	maintenance-blocker/ordinary	codex	github-native

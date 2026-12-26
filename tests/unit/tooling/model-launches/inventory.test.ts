@@ -36,6 +36,7 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/github/metered-runner.ts', 'policy', '196cb5750950f822', 'dispatch', 'metered-runner', 'caller-selected', 'forwarded'],
     ['server/initiative/schedule.ts', 'worker', 'selected/selected/selected/b2051d0e15ac1223', 'discussion', 'initiative-turn', 'codex|claude', 'reader'],
     ['server/jira-azure/qa/continue-access-only-plan.ts', 'process', 'e7a77e8fe419cb5b', 'batch', 'qa-run-next', 'python3+qa_harness', 'external-qa'],
+    ['server/knowledge/brain/harper-transport.ts', 'process', '3057baacf1033886', 'brain', 'harper-inbox', 'node+brain', 'submit-or-status'],
     ['server/maintenance/maintenance.ts', 'worker', 'selected/selected/selected/2a02edbb33740f4c', 'worker', 'maintenance/ordinary', ...selectedWorker],
     ['server/maintenance/pre-tool-command-inventory.ts', 'process', 'a237e0226ec33c5f', 'support', 'pre-tool-command-inventory', 'python3', 'non-model'],
     ['server/office/http/project-code-graph.ts', 'process', '3201b5e0de29e3a6', 'support', 'project-code-graph', 'git', 'local-or-service-operation'],

@@ -8,8 +8,9 @@ path for each major provider action. A proof used for learning cannot authorize 
 The [knowledge loop](knowledge-loop.md) can check an accepted comparison handoff, revision range,
 validation or recovery. Existing owners still decide acceptance. A later observed
 workflow can corroborate a method across independent repositories. Learning adds
-no delivery, recovery or publication authority. External Brain is read-only and
-private Project Memory sessions stay outside the loop.
+no delivery, recovery or publication authority. Published Brain notes stay
+read-only. A separate project grant can authorize [private submissions](knowledge-loop.md#automatic-private-submission).
+Private Project Memory sessions stay outside the loop.
 
 There is no separate QA dispatcher or learning system. The diagrams describe
 the supported process, not proof that a particular ticket passed it. Configured
@@ -2809,9 +2810,17 @@ using the original completed worker result before harness additions. A Codex
 result completed from its checkpoint retains the exact checkpoint digest.
 Re-accepted QA and recovered Jira attempts retain the original worker link.
 Assignment detail shows the accepted references and explanations.
-Feedback/curation is asynchronous and does not gate a completed delivery. External
-Brain content stays read-only. A lesson proposal is not an accepted lesson or a
-global rule. Repeated mechanical defects belong in code and behavioral tests.
+Feedback and curation run asynchronously and cannot block delivery. A proposal
+confers no publication authority. Repeated mechanical defects belong in code
+and behavioral tests.
+
+Only a new eligible Harper suggestion can carry an explicit sender grant from
+the accepting review. After project coordination the existing Office tick may
+start one background request, counted by the deployment fence. The service
+checks the project and Brain holds, private source, grant, destination and
+receiver release. It dispatches through Effects once per grant and practice.
+A proven pre-launch refusal can resume. A matching status read confirms the receipt. Uncertainty permits readback only.
+Brain owns private intake, nightly curation and any later publication.
 
 Avery's scheduled review is at 5 PM America/New_York on weekdays. Project
 maintenance and learning follow their own configured cadence and budgets; no

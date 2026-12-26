@@ -50,7 +50,7 @@ export async function deliveryPreview(store: Store, pending: PendingRetrospectiv
         const changes = await commitChanges(git, parents[1], revision);
         if (!changes.length || changes.some(({ path }) => !code.test(path) || restricted.test(path))) return;
         return {
-            store: records, offer: harperOffer(store, validation.summary),
+            store: records, offer: harperOffer(store, validation.summary, job.key),
             source: { kind: 'engineering', project, repository, jobId, review, candidate, revision, evidenceId: event.id },
             current: (entry, last) => previewEnabled() && store.project.repo === repo &&
                 learningDigest([entry.opportunities, last]) === binding,
