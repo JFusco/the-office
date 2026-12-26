@@ -23,7 +23,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
     const temp = resolve(parent, '.office-scratch');
     mkdirSync(temp, { recursive: true });
     ownedPath(store, temp);
-    const scratch = review ? '' : await materializePair(delivery.execute, mkdtempSync(resolve(temp, 'paired-')), store.project.repository, job.pr, input);
+    const scratch = review ? '' : await materializePair(delivery.execute, mkdtempSync(resolve(temp, 'paired-')), store.project, job.pr, input);
     assertDeliveryMayMutate(store, jobs, job, input.head);
     const task = [
         `Review the verified Pin Courier major upgrade in ${store.project.repository} PR #${job.pr}, head ${input.head}, base ${input.base}, GitHub test merge ${input.after}.`,

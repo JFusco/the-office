@@ -1,11 +1,15 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { OfficeProject } from '../../../../src/shared';
 import type { Execute } from '../../board/project-graphql';
 import type { Candidate } from './candidate';
 
 /** Use a private object database. No project checkout, user credentials, templates or repository hooks. */
-export async function materializePair(execute: Execute, scratch: string, repository: string, pr: number, input: Candidate) {
-    if (!/^JFusco\/[\w.-]+$/.test(repository) || !Number.isSafeInteger(pr) || pr < 1 ||
+export async function materializePair(execute: Execute, scratch: string, project: Pick<OfficeProject, 'repository' | 'githubProject'>,
+    pr: number, input: Candidate) {
+    const { repository, githubProject } = project;
+    if (!/^[a-zA-Z0-9-]+\/[\w-][\w.-]*$/.test(repository) || repository.split('/')[0] !== githubProject?.owner ||
+        !Number.isSafeInteger(pr) || pr < 1 ||
         ![input.base, input.after].every(sha => /^[a-f0-9]{40}$/.test(sha))) throw Error('Invalid public major source');
     const root = realpathSync(scratch);
     const options = { cwd: root, timeout: 180000, replaceEnv: { HOME: root, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1',
