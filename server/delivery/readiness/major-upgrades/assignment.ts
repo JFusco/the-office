@@ -35,7 +35,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
             'QA evidence, for inspection only: ' + JSON.stringify({ cases: qa?.result.evidence, logs: ['before.json', 'after.json'].map(name => resolve(qa!.major!.root, name)) }),
         ].join('\n') : [
             `Inspect the Office archives under ${scratch}/before and ${scratch}/after. Identify the affected features. The harness will run the same focused existing tests on both revisions. Select a representative success case and a negative control covering the affected behavior. Block if coverage does not exist.`,
-            'Provide two checks evidence items, ids positive and negative, commit equal to the PR head. Each path must be a relative .test file path, each summary the exact test title as printed in TAP, and environment node or vitest. Select the same runner for both cases. Explain coverage in the overall result summary.',
+            'Provide two checks evidence items, ids positive and negative, commit equal to the PR head. Each path must be a relative .test file path, each summary the exact test title as printed in TAP, and environment node or vitest. For a named node project in vitest.config.js alongside browser projects use vitest-node. Select the same runner for both cases. Explain coverage in the overall result summary.',
         ].join('\n'),
     ].join('\n');
     const options = { artifactsRoot: root, cwd: root, ticket: job.key, requestId: job.id, enqueuedAt: job.requestedAt,

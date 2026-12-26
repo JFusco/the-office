@@ -15,7 +15,7 @@ export function regressionCases(result: StageResult) {
         return { id, file: item.path, title: item.summary.trim() };
     });
     const runners = result.evidence.filter(e => ['positive', 'negative'].includes(e.id)).map(e => e.environment);
-    if (!['node', 'vitest'].includes(runners[0]) || runners[0] !== runners[1]) throw Error('Expected one supported test runner');
+    if (!['node', 'vitest', 'vitest-node'].includes(runners[0]) || runners[0] !== runners[1]) throw Error('Expected one supported test runner');
     if (cases[0].title === cases[1].title) throw Error('A distinct negative control is required');
     return cases;
 }
@@ -29,6 +29,12 @@ export function testSandbox(directory: string, tools: string[], install: boolean
         '(allow file-read* (literal "/") (literal "/dev/urandom") (literal "/dev/random"))',
         install ? '(allow network-outbound)(allow file-read* file-write* (subpath "/private/tmp/pnpm-store-operation-locks-' + process.getuid!() + '"))' : ''].join('\n');
 }
+
+// Selecting by CLI name still initializes unrelated Storybook plugins. Keep the original Node project and its hooks.
+const nodeProject = `import original from "../vitest.config.js";
+const projects = original.test.projects.filter(project => project?.test?.name === "node");
+if (projects.length !== 1 || projects[0].test.browser?.enabled) throw Error("Expected one Node project");
+export default { ...original, test: { ...original.test, projects } };`;
 
 /** Each command and receipt belongs to the harness. Models select test files and judge coverage only. */
 export async function pairedTests(execute: Execute, scratch: string, root: string, input: Candidate, result: StageResult) {
@@ -51,9 +57,12 @@ export async function pairedTests(execute: Execute, scratch: string, root: strin
         const run = (args: string[], install = false) => execute('/usr/bin/sandbox-exec',
             ['-p', testSandbox(cwd, tools, install), node, ...args], { cwd, replaceEnv, timeout: 600000 });
         await run([pnpm, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], true);
-        const command = result.evidence.some(e => e.id === 'positive' && e.environment === 'vitest')
-            ? ['node_modules/vitest/vitest.mjs', 'run', '--reporter=tap', ...files]
-            : ['--test', '--test-reporter=tap', ...files];
+        const runner = result.evidence.find(e => e.id === 'positive')!.environment;
+        const config = '.test-home/paired.config.mjs';
+        if (runner === 'vitest-node') writeFileSync(resolve(cwd, config), nodeProject, { flag: 'wx', mode: 0o600 });
+        const command = runner === 'node' ? ['--test', '--test-reporter=tap', ...files]
+            : ['node_modules/vitest/vitest.mjs', 'run', '--reporter=tap', '--pool=threads',
+                ...(runner === 'vitest-node' ? ['--config=' + config] : []), ...files];
         const output = await run(command);
         writeFileSync(resolve(root, side + '.json'), JSON.stringify({ sha, cases, command, exit: 0, output }), { flag: 'wx', mode: 0o600 });
         if (!cases.every(c => output.split('\n').some(line => /^\s*ok \d+ - /.test(line) &&
