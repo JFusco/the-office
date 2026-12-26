@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { expect, it } from 'vitest';
 import { inventory, matches, reconcile, type Entry } from '../../../../scripts/model-launches/inventory.ts';
-import { compare } from '../../../../scripts/model-launches/compare.ts';
 import { discover } from '../../../../scripts/model-launches/discover.ts';
 import { workerProfile } from '../../../../server/workers/worker-profiles.ts';
 
@@ -16,8 +15,6 @@ const selectedWorker = ['codex|claude', 'by-stage-and-access'] as const;
 // values being checked are used to select an expectation.
 const routeCases: readonly (readonly [file: string, kind: string, key: string, expectedFamily: Entry['family'], ...route: ExpectedRoute])[] = [
     ['scripts/model-launches/sources.ts', 'process', '16fb716b665fb62f', 'support', 'audit-source-scan', 'git', 'host-working-tree'],
-    ['scripts/model-launches/trace.ts', 'process', '635db4ff7a84197e', 'support', 'trace-project-init', 'git', 'disposable-git-project'],
-    ['scripts/model-launches/trace.ts', 'process', 'bad250a4797c7ed3', 'fixture', 'trace-sandbox-launch', 'sandbox-exec', 'offline'],
     ['scripts/qualify-source-review.py', 'foreign', 'ddaeaba9ba32c181', 'qualification', 'qualify-source-review', 'python3+codex', 'restricted-reader'],
     ['scripts/qualify-source-review.ts', 'worker', 'pm/selected/selected/7190d7c556d245eb', 'qualification-capture', 'source-review-capture', 'codex-capture', 'restricted-reader'],
     ['scripts/qualify-source-review.ts', 'process', 'ff7b6ba1775fb22c', 'support', 'qualification-revision', 'git', 'candidate-revision'],
@@ -66,12 +63,6 @@ const routeCases: readonly (readonly [file: string, kind: string, key: string, e
     ['server/workers/worker-profiles.ts', 'adapter', '8fe34584c765bc2c', 'worker', 'slack-send/ordinary', 'codex', 'slack-native'],
     ['server/workers/worker-profiles.ts', 'adapter', '7893b73159f10c40', 'worker', 'transition/ordinary', 'codex', 'jira-native'],
     ['server/workers/worker-profiles.ts', 'adapter', '06c5e5249bec7f2c', 'worker', 'qa/ordinary', 'codex', 'qa-native'],
-    ['server/workers/subscription/admit.ts', 'process', '63a0a2c5927d1965', 'manual-status', 'manual-auth', 'codex|claude', 'login-status'],
-    ['server/workers/subscription/admit.ts', 'process', '049f9b3a7219629e', 'manual', 'manual-subscription', 'codex|claude', 'tool-free'],
-    ['server/workers/subscription/boundary.ts', 'provider', '99aa55591f5113e1', 'manual-policy', 'manual-preferences', 'codex|claude', 'managed-policy'],
-    ['server/workers/subscription/request.ts', 'provider', '0a4f46574eb0e9c2', 'manual-policy', 'manual-selection', 'codex', 'tool-free'],
-    ['server/workers/subscription/result.ts', 'provider', 'c5e44dd7434146af', 'manual-policy', 'manual-limit', 'codex', 'refusal'],
-    ['server/workers/subscription/review/recovery-revision.ts', 'process', '8d27474083757378', 'support', 'recovery-revision', 'git', 'candidate-revision'],
     ['server/workers/worker-runtime.ts', 'process', '74abab08806df02b', 'probe', 'policy', 'python3', 'model-policy'],
     ['server/workers/worker-runtime.ts', 'process', 'e709d5ed4d6054ba', 'probe', 'quota-login', 'codex', 'login-status'],
     ['server/workers/worker-runtime.ts', 'process', '1a029ff2a5e51d83/092b1735ebd62627', 'worker', 'worker-launch', ...selectedWorker],
@@ -93,9 +84,6 @@ function expectedRoute({ file, kind, key, family }: RouteSite): ExpectedRoute {
     if (family === 'dispatch' && kind === 'process') return [name, 'caller-selected', 'forwarded'];
     if (family === 'policy' && (kind === 'policy' || kind === 'selector')) return [name, ...selectedWorker];
     if (family === 'review' && kind === 'policy') return ['review-installation', 'python+review_cli', 'external-review'];
-    if (family === 'fixture' && /^(process|selector|transport)$/.test(kind)
-        && /^scripts\/model-launches\/(?:exercise|isolation|observe|stub)\.cjs$/.test(file))
-        return [name, 'sandbox-fixture', 'offline'];
     if (family === 'support') {
         if (kind === 'network') return [name, 'HTTP', 'non-model'];
         if (kind === 'foreign' && extension === '.py') return [name, 'python3', 'non-model'];
@@ -156,7 +144,7 @@ it('keeps distinct forwarding triggers attached to their source lines in either 
 
 it('rejects conflicting classifications for an indistinguishable source identity', () => {
     const sites = discover('forward.ts', 'spawn(choice)\nspawn(choice)');
-    const entry: Entry = { ...sites[0], family: 'fixture', trigger: 'startup', executable: 'synthetic', profile: 'offline' };
+    const entry: Entry = { ...sites[0], family: 'support', trigger: 'startup', executable: 'synthetic', profile: 'offline' };
     const conflict = { ...entry, trigger: 'shutdown' };
     expect(reconcile(sites, [entry, entry]).ok).toBe(true);
     for (const order of [[entry, conflict], [conflict, entry]]) {
@@ -170,18 +158,6 @@ it('classifies the model subprocess at the worker runtime dispatch', () => {
         family: 'worker', trigger: 'worker-launch', executable: 'codex|claude', profile: 'by-stage-and-access',
         environment: 'service process plus launch overrides', endpoint: 'native CLI configuration, unverified',
         fallback: 'developer binding only after quota and proof checks', stop: 'refusal, budget, cancellation or invalid result',
-    });
-});
-
-it('reports local operator context and no fallback for manual policy sites', () => {
-    const routes = entries.filter(row => row.family === 'manual-policy');
-    const { rows } = reconcile(routes.map(row => ({ ...row, line: 1 })), routes);
-    expect(rows).toHaveLength(3);
-    for (const row of rows) expect(row).toMatchObject({
-        account: 'local operator, native login and spending check at startup',
-        environment: 'fixed replacement environment in a disposable directory',
-        endpoint: 'selection only',
-        fallback: 'none',
     });
 });
 
@@ -230,10 +206,6 @@ it.each([
         'transport', 'sources', 'child_process', 'import', 'caller controlled', 'no model request identified'],
     ['scripts/model-launches/sources.ts', 'process', '16fb716b665fb62f',
         'support', 'audit-source-scan', 'git', 'host-working-tree', 'caller controlled', 'no model request identified'],
-    ['scripts/model-launches/trace.ts', 'process', '635db4ff7a84197e',
-        'support', 'trace-project-init', 'git', 'disposable-git-project', 'caller controlled', 'no model request identified'],
-    ['scripts/model-launches/trace.ts', 'process', 'bad250a4797c7ed3',
-        'fixture', 'trace-sandbox-launch', 'sandbox-exec', 'offline', 'clean sandbox for adapters', 'local only'],
     ['scripts/qualify-source-review.ts', 'transport', 'import',
         'transport', 'qualify-source-review', 'child_process', 'import', 'caller controlled', 'no model request identified'],
     ['scripts/qualify-source-review.ts', 'worker', 'pm/selected/selected/7190d7c556d245eb',
@@ -248,45 +220,4 @@ it.each([
     expect(reconcile([{ file, kind, key, line: 1 }], entries).rows[0]).toMatchObject({
         family, trigger, executable, profile, environment, endpoint,
     });
-});
-
-it('checks both the adapter report and the independently observed subprocess sequence', () => {
-    const calls = [
-        'plan-review/ordinary/codex/reader', 'github-implement/ordinary/claude/github-native',
-        'github-implement/resume/claude/github-native', 'inventory', 'github-implement/substitute/codex/github-native',
-        'discussion/discussion/claude/reader', 'discussion/discussion/codex/reader', 'vendor-review/restricted/codex/reader',
-        'brain-maintenance/ordinary/codex/brain-native', 'policy', 'qa/ordinary/codex/qa-native',
-        'slack-send/ordinary/codex/slack-native', 'transition/ordinary/codex/jira-native',
-    ];
-    const observed = ['codex','claude','claude','codex','claude','codex','codex','codex','codex','codex','codex'];
-    const { nativeStubs, injected, matched, adapterIndices } = compare(entries, { calls, observed });
-    const mapped = adapterIndices.map(i => entries[i]);
-    expect(new Set(adapterIndices).size).toBe(11);
-    expect(mapped.every(row => row.kind === 'adapter')).toBe(true);
-    expect(mapped.map(row => [row.trigger, row.executable, row.profile].join('/'))).toEqual(calls.filter(call => call.includes('/')));
-    expect({ nativeStubs, injected }).toEqual({ nativeStubs: 11, injected: 2 });
-    const sampled = entries.filter((_, index) => matched[index]);
-    expect(sampled).toHaveLength(12);
-    expect(sampled).toEqual(expect.arrayContaining([
-        expect.objectContaining({ file: 'server/workers/codex.ts', kind: 'adapter', trigger: 'plan-review/ordinary' }),
-        expect.objectContaining({ file: 'server/workers/worker-profiles.ts', kind: 'adapter', trigger: 'brain-maintenance/ordinary' }),
-        expect.objectContaining({ file: 'server/workers/worker-profiles.ts', kind: 'adapter', trigger: 'slack-send/ordinary' }),
-        expect.objectContaining({ file: 'server/workers/worker-profiles.ts', kind: 'adapter', trigger: 'transition/ordinary' }),
-        expect.objectContaining({ file: 'server/workers/bound-codex.ts', kind: 'process', trigger: 'inventory' }),
-    ]));
-    const callers = [
-        'c791dc1d6f4de8ff', 'b1342369943614cb', '86dbba430b5a07f4', '4a604112fc539f6f', '74abab08806df02b',
-    ];
-    for (const key of callers) {
-        const index = entries.findIndex(row => row.key.split('/').at(-1) === key);
-        expect(matched[index]).toBe(false);
-        expect(() => compare(entries.filter((_, i) => i !== index), { calls, observed })).toThrow('Source and trace disagree');
-    }
-    expect(() => compare(entries.filter(row => row.kind !== 'adapter' || row.trigger !== 'plan-review/ordinary'),
-        { calls, observed })).toThrow('Missing adapter route');
-    expect(() => compare(entries, { calls, observed: [...observed, 'network'] })).toThrow();
-    expect(() => compare(entries, { calls, observed: observed.slice(1) })).toThrow();
-    expect(() => compare(entries, { calls: calls.slice(1), observed })).toThrow();
-    expect(() => compare(entries, { calls: ['plan-review/ordinary/claude/reader', ...calls.slice(1)], observed })).toThrow();
-    expect(() => compare(entries.filter(row => row.family !== 'discussion'), { calls, observed })).toThrow();
 });
