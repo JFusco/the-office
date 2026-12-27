@@ -14,7 +14,7 @@ export type FixtureState = {
 const iso=(now:number,minutesAgo=0)=>new Date(now-minutesAgo*60000).toISOString();
 const agents=(now:number):Agent[]=>([['pm','Morgan','Project manager'],['analyst','Casey','Technical Business Analyst'],['developer','Alex','Developer'],['lead','Sam','Lead developer'],['qa','Riley','QA engineer'],['cto','Avery','Technology & priorities']] as [Role,string,string][])
   .map(([id,name,title])=>({id,name,title,activity:'idle',task:'Ready for the next handoff',ticket:'',sessionId:id==='qa'?'fixture-session-riley':'',lastSeen:iso(now,1),
-    ...(id==='developer'?{provider:'claude' as const,model:'claude-opus-5-5',effort:'medium',observedModel:'claude-opus-5-5'}:{}),
+    ...(id==='developer'?{provider:'claude' as const,model:'claude-opus-5-6',effort:'high',observedModel:'claude-opus-5-6'}:{}),
     ...(id==='pm'?{lastOutcome:{ticket:'CEC-101',summary:'Fixture outcome: requirements confirmed and handed to development.',status:'completed',at:iso(now,30)}}:{})}));
 const ticket=(now:number,over:Partial<Ticket>&Pick<Ticket,'key'|'summary'>):Ticket=>({type:'Bug',status:'To Do',statusId:'',assignee:'Fixture User',subtask:false,boardMember:true,url:`https://example.org/browse/${over.key}`,updated:iso(now,20),
   stage:'mailbox',activity:'idle',blocker:'',runId:'',attempt:0,commit:'',branch:'',worktree:'',previewUrl:'',prId:0,results:{},findings:[],evidence:[],pilot:false,observedAt:iso(now,5),...over});

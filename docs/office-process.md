@@ -1323,6 +1323,14 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
+### Office model assignments
+
+For new work, Alex uses Claude Opus 5.6 at high effort. Avery and Sam use
+GPT-6.3 Astra at xhigh. Casey, Riley and Ellis use GPT-6.3 Astra at high.
+Morgan and Harper use GPT-6.2 Sol at high. Explicit Codex role settings
+take precedence. Retained QA Team work keeps its separate lead policy.
+Historical runs retain the settings recorded at the time.
+
 ### Claude subscription quota
 
 A first-party Claude developer run can report that its subscription has reached a usage limit.
@@ -1333,14 +1341,18 @@ that subscription share the wait across restarts. A missing reliable reset gives
 15-minute cooldown. An authentication failure, a warning or a generic 429 keeps its own handling.
 
 An operator can select the Codex model and effort for ordinary hands-off GitHub developer
-stages in the local configuration. Each stage needs its own entry, as in this example.
+stages in the local configuration. Each stage needs its own entry.
+For a site already using GPT-6.2 Sol as Alex’s
+fallback, set only the effort on the existing implementation and base update
+entries in `office-config.json` to `xhigh` before the next idle restart. Leave
+absent routes disabled. The example shows both eligible stages.
 
 ```json
 {
   "delivery": {
     "quotaRoutes": [
-      { "stage": "implement", "role": "developer", "provider": "codex", "model": "gpt-6-astra", "effort": "high" },
-      { "stage": "update-base", "role": "developer", "provider": "codex", "model": "gpt-6-astra", "effort": "high" }
+      { "stage": "implement", "role": "developer", "provider": "codex", "model": "gpt-6.2-sol", "effort": "xhigh" },
+      { "stage": "update-base", "role": "developer", "provider": "codex", "model": "gpt-6.2-sol", "effort": "xhigh" }
     ]
   }
 }

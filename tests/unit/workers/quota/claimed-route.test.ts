@@ -77,7 +77,7 @@ test('one subscription refusal routes a fresh project claim through confined Cod
             }
             if (args[0]==='mcp') return '[]';
             launches.push(program);
-            expect(args).toEqual(expect.arrayContaining(['--model','gpt-6-astra','model_reasoning_effort="high"','features.plugins=false','features.multi_agent=false','--approve-for-me']));
+            expect(args).toEqual(expect.arrayContaining(['--model','gpt-6.2-sol','model_reasoning_effort="xhigh"','features.plugins=false','features.multi_agent=false','--approve-for-me']));
             expect(options?.terminateStragglers).toBe(true);
             const output=args[args.indexOf('--add-dir')+1],check=resolve(output,'checks.txt'),pr=resolve(output,'pr.json');
             git(['commit','--allow-empty','-qm','fix: fixture']); const head=git(['rev-parse','HEAD']);
@@ -86,6 +86,7 @@ test('one subscription refusal routes a fresh project claim through confined Cod
             const schema=JSON.parse(readFileSync(args[args.indexOf('--output-schema')+1],'utf8'));
             const final={...native,prerequisites:[],resolution:null,...(schema.properties.knowledgeCitations?{knowledgeCitations:[]}:{})};
             const session=crypto.randomUUID(), result=JSON.stringify(final),rows=records(session,null);
+            Object.assign(rows.find(row => row.type === 'turn_context')!.payload, {model:'gpt-6.2-sol',effort:'xhigh'});
             Object.assign(rows[0].payload,{cwd:job.worktree});Object.assign(rows.at(-1)!.payload,{last_agent_message:result});
             writeThread(home,second.store.state.workLog!.at(-1)!.startedAt,session,null,rows);
             const lines=[{type:'thread.started',thread_id:session},{type:'turn.started'},{type:'item.completed',item:{type:'agent_message',text:result}},
@@ -96,7 +97,7 @@ test('one subscription refusal routes a fresh project claim through confined Cod
         await expect(claimedDelivery(second.store,job,()=>codex.run('developer','fixture',ResultSchema,opts))).rejects.toThrow('No qualified Codex');
         expect(second.store.state.workLog?.length??0).toBe(0);
         expect(quota.wait(second.store,job,second.store.clock.now())?.state).toBe('waiting');
-        LOCAL_BINDINGS.delivery={quotaRoutes:[{stage:'implement',role:'developer',provider:'codex',model:'gpt-6-astra',effort:'high'}]};
+        LOCAL_BINDINGS.delivery={quotaRoutes:[{stage:'implement',role:'developer',provider:'codex',model:'gpt-6.2-sol',effort:'xhigh'}]};
         expect(quota.wait(second.store,job,second.store.clock.now())).toBeUndefined();
         second.delivery.execute=async(program,args,options)=>program==='git'?git(args):second.execute(program,args,options);
         for (const failure of ['logged-out','account-changed'] as const) {
@@ -129,8 +130,8 @@ test('one subscription refusal routes a fresh project claim through confined Cod
             expect(job.head).toBe(result.commit);
         });
         expect(launches).toEqual(['claude','codex']);
-        expect(second.store.state.workLog!.at(-1)).toMatchObject({quotaWriter:true,role:'developer',provider:'codex',requestedModel:'gpt-6-astra',
-            requestedEffort:'high',observedModel:'gpt-6-astra',observedEffort:'high'});
+        expect(second.store.state.workLog!.at(-1)).toMatchObject({quotaWriter:true,role:'developer',provider:'codex',requestedModel:'gpt-6.2-sol',
+            requestedEffort:'xhigh',observedModel:'gpt-6.2-sol',observedEffort:'xhigh'});
         const reader = new Agents(second.store,async(program,args) => { expect(program).toBe('codex');expect(args).toContain('read-only');throw new Error('independent reader'); });
         reader.quota=quota;
         await expect(reader.run('lead','fixture',z.object({ok:z.boolean()}),{readOnly:true,stage:'github-review',cwd:job.worktree})).rejects.toThrow('independent reader');

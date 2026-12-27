@@ -380,10 +380,10 @@ test('Claude writer JSON uses the exact issued schema and the nullable legacy re
             expect(new Ajv().compile(nativeSchema)(writer)).toBe(true);
             expect(options?.input).toContain('original ownership is unresolved');
             const events = [
-                { type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' },
-                { type: 'assistant', session_id: session, message: { id: 'fixture', model: 'claude-opus-5-5', content: [] } },
+                { type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-6' },
+                { type: 'assistant', session_id: session, message: { id: 'fixture', model: 'claude-opus-5-6', content: [] } },
                 { type: 'result', session_id: session, subtype: 'success', is_error: false, structured_output: writer,
-                    modelUsage: { 'claude-opus-5-5': {} }, usage: { input_tokens: 1, output_tokens: 1 } },
+                    modelUsage: { 'claude-opus-5-6': {} }, usage: { input_tokens: 1, output_tokens: 1 } },
             ].map(event => JSON.stringify(event));
             events.forEach(event => options?.onLine?.(event));
             return events.join('\n');

@@ -14,9 +14,11 @@ export const OPENAI_PRICING_AS_OF = '2026-11-07';
 export const OPENAI_LONG_CONTEXT_INPUT_TOKENS = 272_000;
 
 type Rates = { input: number; cachedInput: number; output: number; write30m: number; write12h: number };
-interface ModelRow { short: Rates; long: Rates }
+interface ModelRow { asOf?: string; short: Rates; long: Rates }
 
 const CODEX_ROWS: Readonly<Record<string, ModelRow>> = {
+    'gpt-6.3-astra': { asOf: '2026-12-26', short: { input: 8, cachedInput: 0.4, output: 40, write30m: 10, write12h: 20 }, long: { input: 16, cachedInput: 0.8, output: 60, write30m: 20, write12h: 40 } },
+    'gpt-6.2-sol': { asOf: '2026-12-26', short: { input: 2, cachedInput: 0.1, output: 10, write30m: 2.5, write12h: 5 }, long: { input: 4, cachedInput: 0.2, output: 15, write30m: 5, write12h: 10 } },
     'gpt-6-astra': { short: { input: 10, cachedInput: 1, output: 50, write30m: 12.5, write12h: 25 }, long: { input: 20, cachedInput: 2, output: 75, write30m: 25, write12h: 50 } },
     'gpt-6.1-sol': { short: { input: 2, cachedInput: 0.1, output: 10, write30m: 2.5, write12h: 5 }, long: { input: 4, cachedInput: 0.2, output: 15, write30m: 5, write12h: 10 } },
     'gpt-6-sol': { short: { input: 2, cachedInput: 0.2, output: 10, write30m: 2.5, write12h: 5 }, long: { input: 4, cachedInput: 0.4, output: 15, write30m: 5, write12h: 10 } },
@@ -31,12 +33,12 @@ export function codexPricedModels(): string[] { return Object.keys(CODEX_ROWS); 
 export function codexPriceRef(model: string, contextBand: 'short' | 'long', cacheWriteDuration: CacheWriteDuration | null): PriceRef | null {
     const row = Object.hasOwn(CODEX_ROWS, model) ? CODEX_ROWS[model] : undefined;
     if (!row) return null;
-    const rates = row[contextBand];
+    const rates = row[contextBand], asOf = row.asOf ?? OPENAI_PRICING_AS_OF;
     const cacheWrite = cacheWriteDuration === '30m' ? rates.write30m : cacheWriteDuration === '12h' ? rates.write12h : null;
     return {
-        id: `openai:${model}:standard:${contextBand}:${cacheWriteDuration ?? 'no-write-duration'}:global:${OPENAI_PRICING_AS_OF}`,
+        id: `openai:${model}:standard:${contextBand}:${cacheWriteDuration ?? 'no-write-duration'}:global:${asOf}`,
         provider: 'codex', model, tier: 'standard', contextBand, cacheWriteDuration, region: 'global',
         rates: { input: rates.input, cachedInput: rates.cachedInput, cacheWrite, output: rates.output },
-        sourceUrl: OPENAI_PRICING_URL, asOf: OPENAI_PRICING_AS_OF,
+        sourceUrl: OPENAI_PRICING_URL, asOf,
     };
 }
