@@ -1,9 +1,9 @@
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { outsideGit } from './harper-release';
 import { z } from 'zod';
 import type { Store } from '../../store/store';
 import { learningDigest } from '../digest';
+import { grantDirectory } from './harper-authority';
 import { harperGrant, ownerConfig, ownerFile } from './harper-grant';
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -13,13 +13,13 @@ const sender = z.object({
 }).strict();
 
 // A project may still stage locally without ever allowing sends. The sender
-// requires a second grant and an Office data directory outside Git.
+// requires a second grant and an authorization directory outside Git.
 export function senderApproval(store: Store) {
     if (process.env.OFFICE_HARPER_SEND !== '1') return;
     const grant = harperGrant(store);
     if (!grant) return;
     try {
-        const directory = realpathSync(store.dataRoot);
+        const directory = grantDirectory(store, 'send');
         if (!outsideGit(directory)) return;
         const config = ownerConfig(directory, 'harper-sender.json', sender);
         if (!config) return;

@@ -24,6 +24,7 @@ function setup(coverage: typeof examples[number]['coverage'] = 'gap') {
     const { context, done, store } = review;
     cleanup.push(review.close);
     delete context.preview;
+    vi.stubEnv('OFFICE_HARPER_AUTHORITY_ROOT', undefined);
     vi.stubEnv('OFFICE_HARPER_PREVIEW', '1');
     vi.stubEnv('OFFICE_HARPER_INBOX', '1');
     const { id: project, repository, repo: checkout } = store.project;

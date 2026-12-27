@@ -38,3 +38,5 @@ The [isolated retrospective preview](../journal/2026-12-18-harper-retrospectives
 [Private proposal staging](../journal/2026-12-26-private-harper-proposals.md) requires a separate operator grant. Eligible new previews can stage a bounded reference without a feedback click. The staging operation grants no right to send or publish anything.
 
 [Automatic private submission](../journal/2026-12-26-harper-private-inbox.md) requires independent sender permission when a new eligible proposal is staged. Receipt checks recover interrupted transfers without resending an uncertain write. Brain retains all publication decisions.
+
+[Harper authorization](../journal/2026-12-27-harper-authorization.md) can live outside Git independently of the project databases. An explicit service root selects one project directory for both grants and the signing key. Missing files cannot trigger a fallback to the store.

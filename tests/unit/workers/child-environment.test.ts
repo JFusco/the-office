@@ -1,10 +1,31 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { childEnvironment } from '../../../server/workers/child-environment';
 import { spawnCommand } from '../../../server/workers/spawn-command';
 
 const previous = { GH_TOKEN: process.env.GH_TOKEN, OFFICE_ENV_KEEP: process.env.OFFICE_ENV_KEEP };
 afterEach(() => {
+    vi.unstubAllEnvs();
     for (const [name, value] of Object.entries(previous)) value === undefined ? delete process.env[name] : (process.env[name] = value);
+});
+
+test('Harper authorization stays with the service across worker inheritance, overrides and replacements', async () => {
+    const service = { OFFICE_HARPER_AUTHORITY_ROOT: '/synthetic', OFFICE_HARPER_PREVIEW: '1',
+        OFFICE_HARPER_INBOX: '1', OFFICE_HARPER_SEND: '1' };
+    for (const [name, value] of Object.entries(service)) vi.stubEnv(name, value);
+    const overrides = { ...service, OFFICE_ENV_KEEP: 'caller' };
+    const replaced = Object.assign(Object.create(null), overrides);
+    for (const env of [childEnvironment({ env: overrides }), childEnvironment({}, replaced),
+        childEnvironment({ envRemove: ['OFFICE_ENV_KEEP'], env: overrides })]) {
+        expect(env.OFFICE_ENV_KEEP).toBe('caller');
+        for (const name of Object.keys(service)) expect(env[name]).toBeUndefined();
+    }
+    const out = await spawnCommand(process.execPath, ['-e',
+        'process.stdout.write(JSON.stringify(process.argv.slice(1).filter(name => name in process.env)))',
+        ...Object.keys(service)], { readOnly: true });
+    expect(JSON.parse(out)).toEqual([]);
+    for (const [name, value] of Object.entries(service)) expect(process.env[name]).toBe(value);
+    expect(overrides).toMatchObject(service);
+    expect(replaced).toMatchObject(service);
 });
 
 test('removals apply to a replacement map and leave its other entries as given', () => {

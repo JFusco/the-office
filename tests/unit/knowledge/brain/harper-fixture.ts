@@ -23,6 +23,7 @@ export function fixture(mode: 'live' | 'shadow' = 'shadow', projectName = exampl
     const { context, done, store } = review;
     cleanup.push(review.close);
     delete context.preview;
+    vi.stubEnv('OFFICE_HARPER_AUTHORITY_ROOT', undefined);
     for (const key of ['PREVIEW', 'INBOX', 'SEND']) vi.stubEnv('OFFICE_HARPER_' + key, '1');
     const directory = realpathSync(store.dataRoot);
     const area = (name: string) => {
