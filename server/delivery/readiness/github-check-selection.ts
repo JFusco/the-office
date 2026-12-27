@@ -70,7 +70,9 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
    for(const {run} of family){
     const same=relevant.find((x:any)=>x.id===run.id&&x.run_attempt===run.run_attempt);
     if(!same)continue; // A newer attempt is checked by the ordering and coverage rules below.
-    const agreement=runInventoryAgreement(run,same);
+    const first=run.run_attempt>1 ? await delivery.api(`actions/runs/${run.id}/attempts/1`) : undefined;
+    if(first)requireThat(isDeepStrictEqual(runIdentity(first,repo,head,pr),sample.identity),'Original workflow context differs');
+    const agreement=runInventoryAgreement(run,same,first);
     requireThat(agreement!=='conflict','Historical workflow inventory changed during selection');
     if (same.status === 'completed') {
      const attemptKey = `${run.id}:${run.run_attempt}`;

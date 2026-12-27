@@ -250,3 +250,47 @@ test.each([
     else expect(error.message).toContain('Historical workflow inventory changed');
     expect(checksReadAgain(error)).toBe(index === undefined);
 });
+function retriedWorkflow() {
+    const f = fixture();
+    const first = { ...f.runs[0], conclusion: 'failure' };
+    const listed = f.inventory.workflow_runs[0];
+    const start = '2026-10-31T00:56:36Z';
+    Object.assign(listed, { run_attempt: 2, run_started_at: start });
+    Object.assign(f.runs[0], { run_attempt: 2, run_started_at: start, created_at: '2026-10-31T00:56:37Z' });
+    for (const item of [f.jobs[0], f.raw.check_runs[0]]) {
+        Object.assign(item, { started_at: '2026-10-31T00:56:40Z', completed_at: '2026-10-31T00:56:59Z' });
+    }
+    f.jobs[0].run_attempt = 2;
+    const firstPath = `actions/runs/${first.id}/attempts/1`;
+    const read = f.api.getMockImplementation()!;
+    f.api.mockImplementation(async path => path === firstPath ? first : read(path));
+    return { ...f, first, listed };
+}
+
+test('a delayed successful retry can supersede the older cancelled workflow on the same head', async () => {
+    const f = retriedWorkflow();
+    const selected = await f.select();
+    expect(checksPassed(selected, f.statuses, head)).toBe(true);
+    expect(selected.superseded).toMatchObject([{ currentRunId: f.first.id, currentAttempt: 2 }]);
+    expect(f.api).toHaveBeenCalledWith(`actions/runs/${f.first.id}/attempts/1`);
+});
+
+test.each(['head', 'base', 'suite', 'attempt', 'number', 'id', 'origin', 'start', 'missing', 'reversed', 'result'])(
+    'a delayed retry cannot excuse inconsistent %s evidence', async field => {
+        const f = retriedWorkflow();
+        if (field === 'head') f.first.head_sha = 'b'.repeat(40);
+        if (field === 'base') {
+            f.first.pull_requests = structuredClone(f.first.pull_requests);
+            f.first.pull_requests[0].base.sha = 'e'.repeat(40);
+        }
+        if (field === 'suite') f.first.check_suite_id++;
+        if (field === 'attempt') f.first.run_attempt++;
+        if (field === 'number') f.first.run_number++;
+        if (field === 'id') f.first.id++;
+        if (field === 'origin') f.listed.created_at = '2026-10-31T00:54:40Z';
+        if (field === 'start') f.listed.run_started_at = '2026-10-31T00:56:33Z';
+        if (field === 'missing') delete f.listed.run_started_at;
+        if (field === 'reversed') f.first.created_at = f.listed.created_at = '2026-10-31T00:57:00Z';
+        if (field === 'result') f.listed.conclusion = 'failure';
+        await expect(f.select()).rejects.toThrow();
+    });
