@@ -8,7 +8,7 @@ import {checkJobAgreement,isKnownCheckStatus} from './check-job-agreement';
 import { harnessMayMerge } from './merge-ceiling';
 import {teamReviewedHead} from './team-review';
 import {findingsBlock} from '../findings/advisory';
-import {sameProviderInstant} from './provider-instant';
+import {runInventoryAgreement} from './run-inventory-agreement';
 import {completedExecution} from '../../workers/worker-completion';
 import {continuationWorkerProof,assertContinuationWorker} from '../recovery/implementation/continuation-evidence';
 import {digest} from '../../store/readback-evidence';
@@ -18,7 +18,7 @@ import type {GitHubDelivery} from '../pipeline/github-delivery';
 import type {TicketJob} from '../../../src/shared';
 function requireThat(value:unknown,message:string):asserts value{if(!value)throw new Error(message);}
 export class CurrentChecksWait extends Error {}
-/** A check run and its Actions job were read on either side of the check finishing. Nothing is known about the head from this read. */
+/** Two reads straddled progress on the same check or workflow attempt. Nothing is known about the head from this read. */
 export class CheckStillFinishing extends Error {}
 /** Whether the merge stage should keep watching and read the checks again, where any other error stops it. */
 export const checksReadAgain=(error:unknown)=>error instanceof CurrentChecksWait||error instanceof CheckStillFinishing;
@@ -35,6 +35,8 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
  const groups=new Map<string,any[]>();
  for(const c of raw.check_runs){if(c.app?.slug!=='github-actions'||!id(c.app.id)||typeof c.name!=='string'||!c.name)continue;const key=JSON.stringify([c.app.id,c.name]),group=groups.get(key)||[];group.push(c);groups.set(key,group);}
  const effective=[...raw.check_runs],superseded:any[]=[],workflows:any[]=[];
+ const completedConclusions = new Map<string, string>();
+ let finishing:CheckStillFinishing|undefined,queued:CurrentChecksWait|undefined;
  for(const group of groups.values()){
   if(group.length<2)continue;
   const pr=providedPR||await delivery.verifyPR(job,true);
@@ -47,7 +49,7 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
    const agreement=checkJobAgreement(c,j,{repository:repo,head,runId});
    requireThat(agreement.identity,'Actions job does not match exact check-run');
    // A check that finishes between the two reads was read mid-flight. That is its own error, not a `CurrentChecksWait`:
-   // nothing may take it as "checks are pending". Only the merge stage reads again on it (`checksReadAgain`).
+   // nothing may take it as "checks are pending". The merge observer can read again without using this selection.
    if(agreement.differing.length&&agreement.moving)throw new CheckStillFinishing(`Check ${c.name} is still finishing (${agreement.differing.join(', ')} changed between reads)`);
    requireThat(!agreement.differing.length,`Actions job does not match exact check-run: ${agreement.differing.join(', ')} differ`);
    requireThat(isKnownCheckStatus(c.status),'Actions job does not match exact check-run: missing or unknown status');
@@ -64,14 +66,31 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
    requireThat(Number.isInteger(inventory?.total_count)&&inventory.total_count>=0&&inventory.total_count<=100&&Array.isArray(inventory.workflow_runs)&&inventory.total_count===inventory.workflow_runs.length&&new Set(inventory.workflow_runs.map((x:any)=>x.id)).size===inventory.workflow_runs.length,'Complete bounded workflow-run inventory required');
    const relevant=inventory.workflow_runs.filter((x:any)=>isDeepStrictEqual(runIdentity(x,repo,head,pr),sample.identity));
    requireThat(relevant.length&&family.every(b=>relevant.some((x:any)=>x.id===b.run.id&&x.run_attempt>=b.run.run_attempt)),'Original workflow runs missing from current inventory');
-   for(const b of family){const same=relevant.find((x:any)=>x.id===b.run.id&&x.run_attempt===b.run.run_attempt);if(same)requireThat(isDeepStrictEqual([same.status,same.conclusion,same.check_suite_id],[b.run.status,b.run.conclusion,b.run.check_suite_id])&&sameProviderInstant(same.created_at,b.run.created_at),'Historical workflow inventory changed during selection');}
+   // Validate every family before returning a wait. A moving attempt cannot excuse a conflicting one.
+   for(const {run} of family){
+    const same=relevant.find((x:any)=>x.id===run.id&&x.run_attempt===run.run_attempt);
+    if(!same)continue; // A newer attempt is checked by the ordering and coverage rules below.
+    const agreement=runInventoryAgreement(run,same);
+    requireThat(agreement!=='conflict','Historical workflow inventory changed during selection');
+    if (same.status === 'completed') {
+     const attemptKey = `${run.id}:${run.run_attempt}`;
+     const priorConclusion = completedConclusions.get(attemptKey);
+     requireThat(priorConclusion === undefined || priorConclusion === same.conclusion,
+      `Historical workflow inventory changed during selection: conflicting conclusions for run ${run.id} attempt ${run.run_attempt}`);
+     completedConclusions.set(attemptKey, same.conclusion);
+    }
+    if(agreement==='moving')finishing??=new CheckStillFinishing(
+     `Workflow run ${run.id} attempt ${run.run_attempt} changed from ${run.status}/${run.conclusion} to ${same.status}/${same.conclusion} between reads`);
+   }
    relevant.sort((a:any,b:any)=>b.run_number-a.run_number||b.run_attempt-a.run_attempt);
    const latest=relevant[0];requireThat(relevant.every((x:any)=>x.id===latest.id||x.run_number!==latest.run_number),'Ambiguous workflow run ordering');
    const current=family.filter(b=>b.run.id===latest.id&&b.run.run_attempt===latest.run_attempt);
-   if(!current.length&&pending(latest)&&raw.check_runs.filter((c:any)=>!family.some(b=>b.check.id===c.id)).every((c:any)=>pass(c)||pending(c))&&(!statuses||['success','pending'].includes(statuses.state)&&statuses.statuses.every((s:any)=>['success','pending'].includes(s.state))))throw new CurrentChecksWait('Newer workflow execution is queued; waiting for its matching check/job coverage');
+   if(!current.length&&pending(latest)&&raw.check_runs.filter((c:any)=>!family.some(b=>b.check.id===c.id)).every((c:any)=>pass(c)||pending(c))&&(!statuses||['success','pending'].includes(statuses.state)&&statuses.statuses.every((s:any)=>['success','pending'].includes(s.state)))){
+    queued??=new CurrentChecksWait('Newer workflow execution is queued; waiting for its matching check/job coverage');
+    continue;
+   }
    requireThat(current.length===1,'Newer workflow execution has missing or ambiguous matching check/job coverage');
    const chosen=current[0];
-   requireThat(chosen.run.status===latest.status&&chosen.run.conclusion===latest.conclusion&&sameProviderInstant(chosen.run.created_at,latest.created_at),'Workflow inventory changed during selection');
    for(const b of family){
     if(b===chosen)continue;
     const newer=b.run.id===latest.id?latest.run_attempt>b.run.run_attempt:latest.run_number>b.run.run_number;
@@ -82,6 +101,8 @@ export async function selectCurrentChecks(delivery:GitHubDelivery,job:TicketJob,
    workflows.push({id:latest.id,status:latest.status,conclusion:latest.conclusion});
   }
  }
+ if(finishing)throw finishing;
+ if(queued)throw queued;
  return {raw,effective,superseded,workflows};
 }
 export function runIdentity(r:any,repository:string,head:string,pr:any){

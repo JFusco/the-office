@@ -1287,22 +1287,47 @@ function queuedWorkflowCoverage(a:ReturnType<typeof setup>){
  };
  return()=>{appeared=true;};
 }
-function finishingCheckCoverage(a: ReturnType<typeof setup>) {
+function finishingCheckCoverage(a: ReturnType<typeof setup>, moving: 'check' | 'workflow' = 'check') {
  const repo=a.store.project.repository,pr=a.pr,original=a.delivery.api.bind(a.delivery);let settled=false;
  const makeRun=(n:number)=>({id:100+n,workflow_id:50,run_number:n,run_attempt:1,check_suite_id:200+n,path:'.github/workflows/check.yml',event:'pull_request',head_branch:pr.head.ref,head_sha:head,created_at:`2026-10-28T14:0${n}:00Z`,status:'completed',conclusion:n===1?'cancelled':'success',repository:{id:1,full_name:repo},head_repository:{id:1,full_name:repo},pull_requests:[{number:700,id:70,head:{sha:head,ref:pr.head.ref,repo:{id:1}},base:{sha:pr.base.sha,ref:'main',repo:{id:1}}}]});
  const makeJob=(n:number)=>({id:300+n,name:'check',app:{id:15368,slug:'github-actions'},head_sha:head,status:'completed',conclusion:n===1?'cancelled':'success',started_at:`2026-10-28T14:0${n}:01Z`,completed_at:`2026-10-28T14:0${n}:05Z`,details_url:`https://github.com/${repo}/actions/runs/${100+n}/job/${300+n}`,check_suite:{id:200+n}});
  // Until it settles, the list still shows the newer check running while its job already reports it finished.
- const makeCheck=(n:number)=>n===2&&!settled?{...makeJob(n),status:'in_progress',conclusion:null,completed_at:null}:makeJob(n);
+ const makeCheck=(n:number)=>moving==='check'&&n===2&&!settled?{...makeJob(n),status:'in_progress',conclusion:null,completed_at:null}:makeJob(n);
  a.delivery.api=async path=>{
   if(path.includes('/check-runs')){const check_runs=[1,2].map(makeCheck);return {total_count:2,check_runs};}
   if(path.startsWith('actions/jobs/')){const n=Number(path.split('/').at(-1))-300,c=makeJob(n);return{id:c.id,run_id:100+n,run_attempt:1,head_sha:head,name:c.name,html_url:c.details_url,check_run_url:`https://api.github.com/repos/${repo}/check-runs/${c.id}`,status:c.status,conclusion:c.conclusion,started_at:c.started_at,completed_at:c.completed_at};}
-  if(path.startsWith('actions/runs/'))return makeRun(Number(path.split('/')[2])-100);
+  if(path.startsWith('actions/runs/')){
+   const run=makeRun(Number(path.split('/')[2])-100);
+   return moving==='workflow'&&run.run_number===2&&!settled?{...run,status:'in_progress',conclusion:null}:run;
+  }
   if(path.startsWith('actions/workflows/'))return{total_count:2,workflow_runs:[2,1].map(makeRun)};
   if(path===`commits/${head}/status`)return{sha:head,state:'pending',total_count:0,statuses:[]};
   return original(path);
  };
  return () => { settled = true; };
 }
+
+test('a finishing workflow keeps a reviewed merge watching until one fresh observation releases it', async () => {
+    const a = acceptedMergeResume(), settle = finishingCheckCoverage(a, 'workflow');
+    a.job.status = 'queued';
+    const steps = structuredClone(a.job.steps);
+    await a.delivery.step(a.job);
+    expect(a.job).toMatchObject({ stage: 'merge', status: 'watching', stop: { kind: 'provider-checks' } });
+    expect(a.job.detail).toContain('Workflow run 102 attempt 1');
+    await a.delivery.observe();
+    expect(a.job.status).toBe('watching');
+    expect(a.job.mergeAttempt).toBeUndefined();
+    expect(a.store.getEffect(a.job.mergeIntentId || `merge:${a.job.id}:${head}`)).toBeFalsy();
+    settle();
+    await a.delivery.observe();
+    expect(a.job).toMatchObject({ stage: 'merge', status: 'queued' });
+    expect(a.job.steps).toEqual(steps);
+    expect(a.run).not.toHaveBeenCalled();
+    expect(a.calls.some(c => c.includes('/merge --method PUT'))).toBe(false);
+    await a.delivery.step(a.job);
+    expect(a.calls.filter(c => c.includes('/merge --method PUT'))).toHaveLength(1);
+    expect(a.run).not.toHaveBeenCalled();
+});
 
 test('a finishing check saves a provider wait when the scheduler steps a retained merge', async () => {
     const a = acceptedMergeResume();
@@ -1317,11 +1342,11 @@ test('a finishing check saves a provider wait when the scheduler steps a retaine
     expect(a.run).not.toHaveBeenCalled();
 });
 
-test('a finishing check blocks preparation with an unclassified stop', async () => {
+test.each(['check', 'workflow'] as const)('a finishing %s blocks preparation with an unclassified stop', async moving => {
     const a = setup();
     Object.assign(a.job, { stage: 'prepare-pr', status: 'queued', pr: a.pr.number, head });
     a.pr.draft = false;
-    finishingCheckCoverage(a);
+    finishingCheckCoverage(a, moving);
     const result = a.result();
     result.findings = [{ id: 'checks', status: 'open', summary: 'Checks are running', actual: 'Check coverage unsettled', expected: 'Passing checks', attempts: 0 }];
     const run = vi.spyOn(a.engine.agents, 'run').mockResolvedValue(result);
@@ -1330,7 +1355,7 @@ test('a finishing check blocks preparation with an unclassified stop', async () 
 
     expect(run).toHaveBeenCalledTimes(1);
     expect(a.job).toMatchObject({ stage: 'prepare-pr', status: 'blocked', stop: { kind: 'unclassified' } });
-    expect(a.job.detail).toContain('Check check is still finishing');
+    expect(a.job.detail).toContain(moving === 'check' ? 'Check check is still finishing' : 'Workflow run 102 attempt 1');
 });
 
 test('a check read on either side of finishing keeps the retained merge watching, and its settled read releases it',async()=>{
