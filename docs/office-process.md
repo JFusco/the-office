@@ -1150,6 +1150,12 @@ checks the reviewed head again on its next pass. Only fresh, consistent results 
 the merge. A failure follows normal failure handling. Conflicting final results, backward
 transitions and changes to run identity still stop verification. A recheck never resends a merge.
 
+For a retry, GitHub can date the individual attempt at its own start while the workflow
+listing keeps the original creation time. The Office checks the listing against the first
+attempt in the same workflow and pull request, then compares the retry with the start time
+reported by both reads. The two-second clock tolerance stays the same. Missing or
+contradictory evidence stops selection.
+
 ### Waiting for npm releases
 
 The optional GitHub project setting `policy.npmPublisher` is `push` when pushes trigger Release and `quality` when a successful Quality run triggers it. Configure the latter only after the release workflow names its triggering run, attempt and SHA. Leave this setting absent for other projects.

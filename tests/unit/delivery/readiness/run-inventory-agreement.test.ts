@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { runInventoryAgreement } from '../../../../server/delivery/readiness/run-inventory-agreement';
 
-const active = { id: 11, run_attempt: 2, run_number: 5, check_suite_id: 42, created_at: '2026-10-31T00:54:51Z', status: 'in_progress', conclusion: null };
+const active = { id: 11, run_attempt: 1, run_number: 5, check_suite_id: 42, created_at: '2026-10-31T00:54:51Z', status: 'in_progress', conclusion: null };
 const done = { ...active, status: 'completed', conclusion: 'success' };
 
 test('stable results agree and forward progress allows a fresh read within provider clock skew', () => {
