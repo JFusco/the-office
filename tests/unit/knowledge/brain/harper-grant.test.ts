@@ -8,6 +8,7 @@ import { knowledgeStore } from '../knowledge-fixture';
 afterEach(() => { vi.unstubAllEnvs(); });
 
 test('an owner-only project grant and independent service opt-in are both needed', () => {
+    vi.stubEnv('OFFICE_HARPER_AUTHORITY_ROOT', undefined);
     const { store, close } = knowledgeStore();
     try {
         const file = join(store.dataRoot, 'harper-inbox.json');

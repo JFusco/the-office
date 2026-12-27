@@ -35,11 +35,23 @@ Only a single completed engineering delivery can qualify. Harper checks accepted
 
 **Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. Rating or opening a preview sends nothing to Brain. The preview reads no Project Memory records and supplies no suggestions to agents.
 
+### Harper authorization directory
+
+Use a private authorization directory outside Git when Office stores its project databases under a checkout. This setting affects only Harper authorization. The databases, feedback and request queue stay in place.
+
+1. Choose a canonical absolute directory outside every checkout. Set `OFFICE_HARPER_AUTHORITY_ROOT` in the Office service environment to its exact path, without a trailing slash. The service user must own it with mode 0700. Use no symlink components.
+2. Create a 0700 subdirectory there for each authorized project, named by its exact supported project ID. The same user must own it. Project metadata cannot choose the root. Install `harper-inbox.json` there for staging. For automatic submission add `harper-sender.json` and `harper-sender.pk8` in that same subdirectory. Each file must be regular, singly linked, owned by the service user and mode 0600.
+3. Set only the service switches needed for the intended operation. Apply environment changes through the normal guarded service restart. Enable Harper lessons and Brain suggestions for each selected project. A directory alone enables nothing. The worker launcher removes the root setting and the preview, inbox and sender switches from child environments.
+
+When the setting is present, even an empty value, an unsafe path or a missing project grant leaves the corresponding operation disabled. Harper never searches the project store as a fallback. When the setting is absent, existing installations keep using the project’s private Office data directory. Automatic submission still requires that directory to be outside Git.
+
+For a migration, disable sending, reconcile outstanding receipts, revoke old grants and remove obsolete authorizations before switching locations. Provision fresh grants and keys for the new location. Existing requests do not transfer. To roll back, disable sending and revoke the new grants first. Only unset the root after checking for older authorizations in the project data directories. Keep credential files out of every checkout.
+
 ### Private proposal staging
 
 Staging is off by default. It creates a local reference for a potential Brain submission. This step has no sender, credentials or permission to publish. No feedback click is needed. Enabling the preview alone leaves staging off.
 
-The service switch `OFFICE_HARPER_INBOX=1` and a separate grant are both required in addition to the existing preview controls. The operator keeps `harper-inbox.json` in the project’s private data directory. The directory and file must belong to the service user with no group or other access. The file must be regular and singly linked. Keep keys and source material out of this file.
+The service switch `OFFICE_HARPER_INBOX=1` and a separate grant are both required in addition to the existing preview controls. The operator keeps `harper-inbox.json` in the project’s [authorization directory](#harper-authorization-directory). The directory and file must belong to the service user with no group or other access. The file must be regular and singly linked. Keep keys and source material out of this file.
 
 Use compact UTF-8 JSON with these fields in order and at most one final newline. The limit is 4,096 bytes.
 
@@ -60,9 +72,9 @@ Each queue row holds the project ID, a preview reference, a random request ID, g
 
 Submission is independently off by default. The operator authorizes a project once. A newly staged, eligible practice then needs no save, rating or approval. A staging-only request stays local even if the operator enables submission later. Such references share the 12-slot limit and can temporarily block a new proposal or the same practice under the same grant. They retain their ordinary lifetime until expiry or removal of the source preview. Shadow creates only a receipt in Brain. Live offers the proposal to the private inbox for normal nightly curation. Neither can publish a note.
 
-Provision the dedicated Brain receiver outside any checkout and record the SHA-256 digest of its approved `manifest.json` during installation. Keep the release and its parent owner-only (0700), files owner-only (0600) and the release immutable while authorized. The trusted Office installation must use native Node 24.15 or later in the Node 24 series. Use a fresh grant UUID and Ed25519 key pair for each project and mode. Register only its public key, grant, producer and mode with Brain. Never reuse a revoked grant. The project’s Office data directory must also be outside Git.
+Provision the dedicated Brain receiver outside any checkout and record the SHA-256 digest of its approved `manifest.json` during installation. Keep the release and its parent owner-only (0700), files owner-only (0600) and the release immutable while authorized. The trusted Office installation must use native Node 24.15 or later in the Node 24 series. Use a fresh grant UUID and Ed25519 key pair for each project and mode. Register only its public key, grant, producer and mode with Brain. Never reuse a revoked grant. The project’s authorization directory must also be outside Git.
 
-In addition to the preview and staging controls, set `OFFICE_HARPER_SEND=1` and supply two private files in that project’s Office data directory. Use owner-only permissions and regular, singly linked files. Never paste private material into a prompt, issue, command argument or review.
+In addition to the preview and staging controls, set `OFFICE_HARPER_SEND=1` and supply two private files in that project’s authorization directory. Use owner-only permissions and regular, singly linked files. Never paste private material into a prompt, issue, command argument or review.
 
 - `harper-sender.json` uses the same compact encoding and size limit as the staging grant. Supply these fields in order.
   - `version` is `1`. Copy `grantId`, `mode` and `destinationSha256` from the staging grant.
