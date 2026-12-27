@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-26-diagnose-accessibility-comparison-rejections-25955f4cc1.md]
+issue: 'https://github.com/jfusco/the-office/issues/2453'
+issues: ['https://github.com/jfusco/the-office/issues/2453']
 ---
 # Accessibility source handoff decisions
 
