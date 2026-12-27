@@ -1141,6 +1141,15 @@ For drafts published by the older CMS maintenance workflow, the harness still ve
 historical run, issue, and reviewed head before marking the draft ready. Existing recovery
 jobs retain their own evidence and merge authority.
 
+### When a workflow changes during merge verification
+
+To distinguish duplicate Actions checks, the Office reads individual run attempts and then
+lists the workflow runs. If the same attempt goes from queued to running or finishes between
+reads, the Office discards that selection. Before any merge attempt, the merge observer
+checks the reviewed head again on its next pass. Only fresh, consistent results can release
+the merge. A failure follows normal failure handling. Conflicting final results, backward
+transitions and changes to run identity still stop verification. A recheck never resends a merge.
+
 ### Waiting for npm releases
 
 The optional GitHub project setting `policy.npmPublisher` is `push` when pushes trigger Release and `quality` when a successful Quality run triggers it. Configure the latter only after the release workflow names its triggering run, attempt and SHA. Leave this setting absent for other projects.

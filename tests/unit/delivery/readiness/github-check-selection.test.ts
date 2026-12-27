@@ -1,3 +1,4 @@
+import { CurrentChecksFailed } from '../../../../server/delivery/readiness/current-checks-failed';
 import {expect,test,vi} from 'vitest';
 import {CheckStillFinishing,checksReadAgain,CurrentChecksWait,selectCurrentChecks,checksPassed,checksPending,checksFailed,currentMergeChecks} from '../../../../server/delivery/readiness/github-check-selection';
 import {preparationChecksPending} from '../../../../server/delivery/readiness/preparation-checks';
@@ -170,4 +171,82 @@ test('a fresh publisher read at merge preflight can withdraw a green merge decis
   running=true;
   await expect(currentMergeChecks(f.delivery,f.job,f.pr)).rejects.toBeInstanceOf(CurrentChecksWait);
  }finally{policy.mockRestore();}
+});
+
+test.each([0, 1])('an attempt finishing during selection invalidates the entire read, including run at index %i', async index => {
+    const f = fixture();
+    Object.assign(f.runs[index], { status: 'in_progress', conclusion: null });
+    const error = await f.select().catch(e => e);
+    expect(error).toBeInstanceOf(CheckStillFinishing);
+    expect(error).not.toBeInstanceOf(CurrentChecksWait);
+    expect(error.message).toContain(`Workflow run ${f.runs[index].id} attempt 1`);
+    expect(error.message).toContain(`in_progress/null to completed/${f.inventory.workflow_runs[index].conclusion}`);
+    expect(checksReadAgain(error)).toBe(true);
+});
+
+test('a workflow finishing with failure requires a new read and then reports a failed head', async () => {
+    const f = fixture();
+    Object.assign(f.runs[0], { status: 'in_progress', conclusion: null });
+    f.inventory.workflow_runs[0].conclusion = 'failure';
+    await expect(currentMergeChecks(f.delivery, f.job, f.pr)).rejects.toBeInstanceOf(CheckStillFinishing);
+    Object.assign(f.runs[0], f.inventory.workflow_runs[0]);
+    await expect(currentMergeChecks(f.delivery, f.job, f.pr)).rejects.toBeInstanceOf(CurrentChecksFailed);
+});
+
+test.each([0, 1])('a moving run at index %i cannot hide a conflicting final result', async index => {
+    const f = fixture();
+    Object.assign(f.runs[index], { status: 'in_progress', conclusion: null });
+    f.inventory.workflow_runs[1 - index].conclusion = 'failure';
+    const error = await f.select().catch(e => e);
+    expect(error.message).toContain('Historical workflow inventory changed');
+    expect(checksReadAgain(error)).toBe(false);
+});
+
+test.each(['finishing', 'settled'])('missing status on the older attempt blocks a %s newer run', async state => {
+    const f = fixture();
+    if (state === 'finishing') Object.assign(f.runs[0], { status: 'in_progress', conclusion: null });
+    Reflect.deleteProperty(f.runs[1], 'status');
+    delete f.inventory.workflow_runs[1].status;
+    const selection = currentMergeChecks(f.delivery, f.job, f.pr);
+    await expect(selection).rejects.toThrow('Historical workflow inventory changed');
+    expect(checksReadAgain(await selection.catch(error => error))).toBe(false);
+});
+
+test('a queued replacement cannot turn an inconsistent read into evidence that checks are pending', async () => {
+    const f = fixture();
+    Object.assign(f.runs[0], { status: 'in_progress', conclusion: null });
+    f.inventory.workflow_runs.push({ ...f.runs[0], id: 900, run_number: 145, status: 'queued', check_suite_id: 901 });
+    f.inventory.total_count++;
+    await expect(f.select()).rejects.toBeInstanceOf(CheckStillFinishing);
+});
+
+test.each([
+    { changedRun: 'neither', index: undefined },
+    { changedRun: 'stable', index: 1 },
+    { changedRun: 'moving', index: 0 },
+])('a second duplicate check group validates final results (changed run: $changedRun)', async ({ index }) => {
+    const f = fixture();
+    Object.assign(f.runs[0], { status: 'in_progress', conclusion: null });
+    // A second job name on both attempts gives the selector a second group to validate.
+    for (const original of f.raw.check_runs.slice()) {
+        const id = original.id + 10, name = 'quality';
+        const details_url = original.details_url.replace(/\d+$/, String(id));
+        f.raw.check_runs.push({ ...original, id, name, details_url });
+        f.raw.total_count++;
+        const job = f.jobs.find((j: any) => j.id === original.id);
+        f.jobs.push({ ...job, id, name, html_url: details_url, check_run_url: job.check_run_url.replace(/\d+$/, String(id)) });
+    }
+    let reads = 0;
+    f.delivery.api = async (path: string) => {
+        const result = await f.api(path);
+        if (path.startsWith('actions/workflows/') && ++reads === 2 && index !== undefined) {
+            result.workflow_runs[index].conclusion = 'failure';
+        }
+        return result;
+    };
+    const error = await f.select().catch(e => e);
+    expect(reads).toBe(2);
+    if (index === undefined) expect(error).toBeInstanceOf(CheckStillFinishing);
+    else expect(error.message).toContain('Historical workflow inventory changed');
+    expect(checksReadAgain(error)).toBe(index === undefined);
 });
