@@ -1,3 +1,4 @@
+import { writeComparisonPacket } from '../../../server/maintenance/source-comparison-packet';
 import { afterEach, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { assertStrictOutputSchema } from '../../../server/workers/structured-output';
@@ -974,6 +975,47 @@ const reversion = (row: ManifestRow): ManifestRow => ({
 function readPacket(store: Store, id: string) {
     return JSON.parse(readFileSync(join(store.dataRoot, 'runs', id, 'source-comparisons.json'), 'utf8'));
 }
+
+test.each(['single', 'multipart'])('document-wide baseline failures remain read-only with a %s packet', async format => {
+    const { maintenance, store, execute, provider, runAgent } = setup({ equalPassage: true });
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const prompt = runAgent.mock.calls[0][1];
+    expect(prompt).toContain('An empty array never covers the document');
+    expect(prompt).toContain('An unchanged meaning does not make a changed passage eligible');
+    const assessment = run.steps[0].result as MaintenanceResult & { findings: z.output<typeof sourceReviewFindings> };
+    const finding = assessment.findings[0];
+    const packet = readPacket(store, run.id), [entry] = packet.issues;
+    const scope = entry.comparison.scopes[0];
+    scope.fragment = '';
+    scope.observed = 'private changed text';
+    scope.changed = true;
+    entry.locators = entry.accepted.locators = { '': scope.ids };
+    entry.baselineIneligible = 'private detail';
+    const root = join(store.dataRoot, 'runs', run.id);
+    rmSync(join(root, 'source-comparisons.json'));
+    if (format === 'multipart') packet.padding = 'x'.repeat(32 * 1024 * 1024);
+    run.sourceComparison!.sha256 = writeComparisonPacket(root, packet).sha256;
+    expect(readPacket(store, run.id).version).toBe(format === 'multipart' ? 2 : 1);
+    // Two reviews named changed root passages. Two more omitted the registered root entirely.
+    for (const [affected, reason] of [
+        [[{ fragment: '', ids: scope.ids }], 'changed passage'],
+        [[], 'empty affected scope'],
+    ] as const) {
+        finding.affected = [...affected];
+        await expect(sourceHandoff(store, run, assessment, execute)).rejects.toThrow(reason);
+        const result = run.steps.at(-1)!.result;
+        expect(result.blocker).toContain('evidence=' + entry.id);
+        expect(result.blocker).toMatch(/comparison=[a-f0-9]{64}/);
+        expect(result.blocker).not.toContain('private');
+        expect(result.receipts).toEqual([]);
+    }
+    if (format === 'multipart') {
+        rmSync(join(root, 'source-comparisons.2.part'));
+        await expect(sourceHandoff(store, run, assessment, execute)).rejects.toThrow('unreadable part 2');
+    }
+    expect(provider.writes).toEqual([]);
+});
 
 test.each([
     { sibling: 'unknown', reverse: false }, { sibling: 'unknown', reverse: true },

@@ -4772,6 +4772,19 @@ then the complete byte count, digest, run identity and issue count. A missing
 or changed part blocks use of the whole comparison. A comparison larger than
 128 MiB stops before publication. No passage is shortened to fit.
 
+A baseline update requires the complete registered scope, both verified digests,
+unchanged passages, matching links and an eligible observation with no gaps.
+A document-wide entry has an empty fragment and its registered IDs. An empty
+list omits that entry. Even if the meaning seems unchanged, a changed passage
+cannot advance the baseline. Use a contract change only when warranted by
+the comparison. Otherwise leave the issue unchanged and explain why.
+
+A rejected comparison records the failed condition in the source-handoff
+blocker with the issue number, cited and saved evidence IDs and a fingerprint
+of the evaluated comparison. An unreadable packet has no verified comparison.
+A failed part reports its ordinal. These errors omit passage text and paths.
+All actionable findings still pass verification before assignment or board writes.
+
 The PM reads the private comparison and cites its exact evidence ID and affected
 scope for each trusted open scanner issue. The next scheduler claim verifies
 the saved packet before admitting any new write. It checks issue authorship by

@@ -65,6 +65,10 @@ function readObject(store: Owner, path: string, hash: string, limit = objectLimi
     return file.bytes;
 }
 
+export class UnreadableComparisonPart extends Error {
+    constructor(index: number) { super(`The saved private accessibility comparison cannot be verified (unreadable part ${index + 1})`); }
+}
+
 export function readComparisonPacket(store: Owner, officeRun: string, hash: string): unknown {
     if (!/^[a-zA-Z0-9-]+$/.test(officeRun)) throw new Error('Accessibility comparison run has invalid ownership');
     const root = resolve(store.dataRoot, 'runs', officeRun);
@@ -79,11 +83,13 @@ export function readComparisonPacket(store: Owner, officeRun: string, hash: stri
         const name = partName(i);
         if (part.file !== name || part.offset !== offset || offset + part.bytes > index.bytes)
             throw new Error('The saved accessibility comparison has an invalid part sequence');
-        const chunk = readObject(store, join(root, name), part.sha256, part.bytes);
-        if (chunk.length !== part.bytes) throw new Error('The saved accessibility comparison part is incomplete');
-        aggregate.update(chunk);
-        offset += chunk.length;
-        return decoder.decode(chunk);
+        try {
+            const chunk = readObject(store, join(root, name), part.sha256, part.bytes);
+            if (chunk.length !== part.bytes) throw new UnreadableComparisonPart(i);
+            aggregate.update(chunk);
+            offset += chunk.length;
+            return decoder.decode(chunk);
+        } catch { throw new UnreadableComparisonPart(i); }
     });
     if (offset !== index.bytes || aggregate.digest('hex') !== index.sha256)
         throw new Error('The complete accessibility comparison cannot be verified');

@@ -289,3 +289,12 @@ Historical validation requires the original refusal, evidence of independent ver
 The explicit superseded-writer decision preserves the failed worker, retained result and checkout. It withdraws the exact unsent card request only inside the cancellation transaction after a distinct closing merge. [Retain superseded writers on explicit closure](../journal/2026-12-25-superseded-writer.md)
 
 A separate closing merge can precede the source-closed stop. The operator must confirm a closed, unmerged Office PR and its exact publication alongside the PR that closed the issue. Cancellation keeps both histories and never schedules cleanup. [Account for a closed draft after alternate delivery](../journal/2026-12-25-alternate-publication.md)
+
+### Accessibility comparison decisions
+
+A document-wide source still has a registered scope. The reviewer lists the
+empty fragment with its contract IDs. A changed passage blocks a baseline update
+even when the reviewer judges the meaning unchanged. The [handoff rules](../../docs/office-process.md)
+describe the distinction. A rejected comparison retains identifiers and a
+fingerprint so operators can distinguish scope errors from unreadable evidence
+without exposing the private text.
