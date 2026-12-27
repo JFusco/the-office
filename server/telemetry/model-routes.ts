@@ -1,21 +1,21 @@
 import type { Role } from '../../src/shared';
 import { DEVELOPER_EFFORT, DEVELOPER_MODEL } from '../workers/claude';
 
-/**
- * One model and effort per role, resolved once per invocation so the requested settings,
- * the CLI arguments and the price lookup all agree.
- *
- * The developer is pinned to Claude by identity validation in `ClaudeStream`. Every other role
- * runs Codex; until now those inherited `~/.codex/config.toml`, so the defaults below reproduce
- * what ran (gpt-6-astra / high). Retained QA Team runs keep their lead policy; routine Office QA uses this role route directly.
- */
+/** Resolve the model and effort once per invocation. Retained QA Team runs keep their lead policy. */
 export interface ModelRoute { provider: 'claude' | 'codex'; model: string; effort: string; source: 'default' | 'config' | 'qa-policy' }
 export type ModelOverrides = Partial<Record<Role, { model: string; effort: string }>>;
 
-export const CODEX_DEFAULT_MODEL = 'gpt-6-astra';
-export const CODEX_DEFAULT_EFFORT = 'high';
+const CODEX_DEFAULTS = {
+    cto:       { model: 'gpt-6.3-astra', effort: 'xhigh' },
+    lead:      { model: 'gpt-6.3-astra', effort: 'xhigh' },
+    analyst:   { model: 'gpt-6.3-astra', effort: 'high' },
+    qa:        { model: 'gpt-6.3-astra', effort: 'high' },
+    it:        { model: 'gpt-6.3-astra', effort: 'high' },
+    pm:        { model: 'gpt-6.2-sol', effort: 'high' },
+    knowledge: { model: 'gpt-6.2-sol', effort: 'high' },
+} as const satisfies Record<Exclude<Role, 'developer'>, { model: string; effort: string }>;
+
 export const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
-const CODEX_ROLES: readonly Role[] = ['pm', 'lead', 'qa', 'cto', 'it', 'analyst', 'knowledge'];
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 
 export function validModelSetting(value: unknown): value is { model: string; effort: string } {
@@ -29,7 +29,7 @@ export function assertModelOverrides(value: unknown): asserts value is ModelOver
     if (value === undefined) return;
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Model overrides must be an object keyed by role');
     for (const [role, setting] of Object.entries(value))
-        if (!(CODEX_ROLES as readonly string[]).includes(role) || !validModelSetting(setting))
+        if (!Object.hasOwn(CODEX_DEFAULTS, role) || !validModelSetting(setting))
             throw new Error(`Model override for ${role} must name a Codex role with {model, effort}`);
 }
 
@@ -45,5 +45,5 @@ export async function resolveModelRoute(role: Role, overrides: ModelOverrides = 
     const override = overrides[role];
     if (override) return { provider: 'codex', ...override, source: 'config' };
     if (role === 'qa' && useQATeamPolicy) return qaPolicyRoute(await qaPolicy());
-    return { provider: 'codex', model: CODEX_DEFAULT_MODEL, effort: CODEX_DEFAULT_EFFORT, source: 'default' };
+    return { provider: 'codex', ...CODEX_DEFAULTS[role], source: 'default' };
 }

@@ -17,6 +17,15 @@ function setup(extra:Record<string,unknown>={},project='cec'){const store=new St
 test('implementation uses the pinned Claude provider and validates its structured result and model evidence',async()=>{
   const{agents,store,calls}=setup();expect(await agents.run('developer','Synthetic implementation transport test; no actual work',schema,{ticket:'CEC-999',stage:'implement'})).toEqual({ok:true});expect(calls).toHaveLength(1);expect(calls[0].program).toBe('claude');expect(calls[0].args[calls[0].args.indexOf('--permission-mode')+1]).toBe('auto');expect(calls[0].args).not.toContain('--fallback-model');expect(calls[0].args).not.toContain('--dangerously-skip-permissions');expect(store.state.agents.find(a=>a.id==='developer')?.observedModel).toBe(DEVELOPER_MODEL);expect(agents.active.size).toBe(0);expect(store.state.workLog![0]).toMatchObject({ticket:'CEC-999',stage:'implement',status:'completed',model:DEVELOPER_MODEL,inputTokens:10,outputTokens:3});expect(store.state.workLog![0].reportedAt).not.toBe('');
 });
+test('Alex receives one Opus 5.6 High assignment and rejects an older assistant',async()=>{
+  const {agents,calls}=setup({assistantModel:'claude-opus-5-5'});
+  await expect(agents.run('developer','Synthetic upgrade check',schema)).rejects.toThrow('No fallback accepted');
+  expect(calls).toHaveLength(1);
+  const {args,input}=calls[0];
+  expect(args[args.indexOf('--model')+1]).toBe('claude-opus-5-6');
+  expect(args[args.indexOf('--effort')+1]).toBe('high');
+  expect(input).toContain('Use the pinned claude-opus-5-6 model');
+});
 test('developer read-only messages retain plan permissions, while PM keeps Codex',async()=>{
   const{agents,calls}=setup();await agents.run('developer','Synthetic read-only test',schema,{readOnly:true});expect(calls[0].args[calls[0].args.indexOf('--permission-mode')+1]).toBe('plan');expect(calls[0].input).toContain('do not change files or external services');await agents.run('pm','Synthetic PM test',schema,{readOnly:true});expect(calls[1].program).toBe('codex');expect(calls[1].args).toContain('--sandbox');
   expect(calls[1].args).not.toContain('suppress_unstable_features_warning=true');

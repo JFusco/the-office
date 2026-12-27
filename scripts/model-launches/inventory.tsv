@@ -223,7 +223,7 @@ server/scheduling/scheduled-work.ts	policy	8bd96763e5101272	policy	scheduled-wor
 server/scheduling/scheduled-work.ts	worker	it/selected/selected/9585552f312490f0	worker	IT-investigation/ordinary	codex	by-stage-and-access
 server/scheduling/scheduled-work.ts	worker	knowledge/selected/selected/089f7caca62b50d5	worker	retrospective-or-rollup/ordinary	codex	by-stage-and-access
 server/store/timed-statements.ts	process	634b0f2fd21b8855	support	timed-statements	non-model	local-or-service-operation
-server/telemetry/model-routes.ts	policy	0417ca076a6c2658	policy	model-routes	codex|claude	by-stage-and-access
+server/telemetry/model-routes.ts	policy	35ca13f0e0107b21	policy	model-routes	codex|claude	by-stage-and-access
 server/workers/agents.ts	worker	selected/selected/selected/f629c52361038793/7da6ded3e5f4961b	worker	schema-forward/ordinary	codex|claude	by-stage-and-access
 server/workers/agents.ts	worker	selected/selected/selected/f629c52361038793/03ee4db355cd5cde	worker	result-forward/ordinary	codex|claude	by-stage-and-access
 server/workers/agents.ts	worker	pm/slack-send/read/86dbba430b5a07f4	worker	slack-send/ordinary	codex	slack-native
@@ -242,7 +242,7 @@ server/workers/agents.ts	worker	pm/reconcile/read/09947aed0aa22093	worker	reconc
 server/workers/bound-codex.ts	adapter	boundCodexArguments/c5def357d79b48fb	worker	github-implement/substitute	codex	github-native
 server/workers/bound-codex.ts	process	a966aacc427aafa0	probe	inventory	codex	mcp-list
 server/workers/bound-writer.ts	policy	ebb2bdc3a52673c7	policy	bound-writer	codex|claude	by-stage-and-access
-server/workers/claude.ts	policy	4e9438cf81eaeeec	policy	claude	codex|claude	by-stage-and-access
+server/workers/claude.ts	policy	ce0389df8a9fa274	policy	claude	codex|claude	by-stage-and-access
 server/workers/claude.ts	adapter	claudeArguments/0ffc6019279b9a7e	worker	github-implement/ordinary	claude	github-native
 server/workers/claude.ts	adapter	b144a25d6b1409b5	worker	github-implement/resume	claude	github-native
 server/workers/claude.ts	adapter	claudeDiscussionArguments/87eaab1cc87c32a8	discussion	discussion/discussion	claude	reader
@@ -286,7 +286,7 @@ server/workers/worker-profiles.ts	adapter	4c411c53853f6919	worker	brain-maintena
 server/workers/worker-profiles.ts	adapter	8fe34584c765bc2c	worker	slack-send/ordinary	codex	slack-native
 server/workers/worker-profiles.ts	adapter	7893b73159f10c40	worker	transition/ordinary	codex	jira-native
 server/workers/worker-profiles.ts	adapter	06c5e5249bec7f2c	worker	qa/ordinary	codex	qa-native
-server/workers/worker-runtime.ts	policy	3802e76e2f3ed41b	policy	worker-runtime	codex|claude	by-stage-and-access
+server/workers/worker-runtime.ts	policy	b9fffbcd62d41e91	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	c04157b9bc51584c	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	97bd199ba72ea128	policy	worker-runtime	codex|claude	by-stage-and-access
 server/workers/worker-runtime.ts	selector	489a4135ca97686b	policy	worker-runtime	codex|claude	by-stage-and-access

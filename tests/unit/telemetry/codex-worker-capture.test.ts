@@ -47,17 +47,18 @@ test('the worker runtime pins the model, records requested settings and attaches
         const calls: string[][] = [];
         const execute: any = async (_program: string, args: string[], options: any) => {
             calls.push(args);
-            h.write(PARENT, rollout(PARENT, [{ input: 2_000, cached: 1_000, output: 20 }]));
+            h.write(PARENT, rollout(PARENT, [{ input: 2_000, cached: 1_000, output: 20 }], { model: 'gpt-6.3-astra', effort: 'xhigh' }));
             for (const event of [{ type: 'thread.started', thread_id: PARENT }, { type: 'item.completed', item: { type: 'agent_message', text: '{"ok":true}' } }]) options.onLine(JSON.stringify(event));
             return '';
         };
         await new WorkerRuntime(s, execute).run('cto', 'Capture fixture', z.object({ ok: z.boolean() }).strict(), { stage: 'daily-cto' });
         expect(calls[0].filter(arg => arg === '--model')).toHaveLength(1);
-        expect(calls[0]).toContain('gpt-6-astra');
+        expect(calls[0]).toContain('gpt-6.3-astra');
+        expect(calls[0]).toContain('model_reasoning_effort="xhigh"');
         const work = s.state.workLog!.at(-1)!;
-        expect(work).toMatchObject({ requestedModel: 'gpt-6-astra', requestedEffort: 'high', status: 'completed' });
-        // 1,000 uncached×$10 + 1,000 cached×$1 + 20 out×$50 = 12,000 µ$
-        expect(work.accounting?.cost).toMatchObject({ completeness: 'complete', microUsd: 12_000, valuation: 'price-table' });
+        expect(work).toMatchObject({ requestedModel: 'gpt-6.3-astra', requestedEffort: 'xhigh', status: 'completed' });
+        // 1,000 uncached×$8 + 1,000 cached×$0.40 + 20 out×$40 = 9,200 µ$
+        expect(work.accounting?.cost).toMatchObject({ completeness: 'complete', microUsd: 9_200, valuation: 'price-table' });
     }
     finally { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; }
 });

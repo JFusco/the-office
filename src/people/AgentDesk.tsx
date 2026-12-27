@@ -119,7 +119,7 @@ export function AgentDesk({
           <SectionTitle className="mb-4">Responsibilities</SectionTitle>
           <p className={mutedCopy}>{PERSONAS[agent.id].responsibilities}</p>
           <div data-panel-foot className="my-3 text-12 text-muted">
-            {agent.id === 'developer' && agent.model && <p>Configured model: {agent.model === 'claude-opus-5-5' ? 'Opus 5.5' : agent.model} · {agent.effort} effort</p>}
+            {agent.id === 'developer' && agent.model && <p>Configured model: {agent.model.replace(/^claude-opus-(\d+)-(\d+)$/, 'Opus $1.$2')} · {agent.effort} effort</p>}
             <p>{agent.sessionId ? 'Session running' : 'No session running'}</p>
           </div>
           <ReportsTo id={agent.id} snapshot={snapshot} names={names} onSelect={onSelect} />

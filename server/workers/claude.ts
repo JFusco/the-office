@@ -1,5 +1,5 @@
-export const DEVELOPER_MODEL='claude-opus-5-5';
-export const DEVELOPER_EFFORT='medium';
+export const DEVELOPER_MODEL='claude-opus-5-6';
+export const DEVELOPER_EFFORT='high';
 export function claudeArguments(schema:object,sessionId:string,readOnly:boolean,dirs:string[],resumeSession='') {
   const args=invocation(schema,sessionId,readOnly,DEVELOPER_EFFORT,'Read,Glob,Grep,Bash,Edit,Write,WebSearch,WebFetch');
   for(const dir of new Set(dirs))args.push('--add-dir',dir);
@@ -45,7 +45,7 @@ export class ClaudeStream {
     return {input_tokens:count('inputTokens','input_tokens'),output_tokens:count('outputTokens','output_tokens'),cache_read_input_tokens:count('cacheReadInputTokens','cache_read_input_tokens'),cache_creation_input_tokens:count('cacheCreationInputTokens','cache_creation_input_tokens')};
   }
   finish(expectedSession:string) {
-    const r=this.result;if(!r||r.is_error||r.subtype!=='success')throw new Error(`Opus 5.5 worker failed: ${r?.errors?.join('; ')||r?.result||r?.subtype||'no completed result'}. Reconcile prior effects before another attempt.`);
+    const r=this.result;if(!r||r.is_error||r.subtype!=='success')throw new Error(`${DEVELOPER_MODEL} worker failed: ${r?.errors?.join('; ')||r?.result||r?.subtype||'no completed result'}. Reconcile prior effects before another attempt.`);
     if(this.session!==expectedSession)throw new Error('Claude returned an unexpected session ID');
     if(this.quotaTerminal(expectedSession)?.session_id!==expectedSession)throw new Error('Claude did not return one final answer for the assigned session');
     const used=Object.keys(r.modelUsage||{});
