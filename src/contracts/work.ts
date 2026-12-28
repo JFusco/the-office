@@ -61,6 +61,8 @@ export interface GitHubFailure {
 }
 
 export interface StopReason {
+    /** Rate limit for read-only major candidate checks. Never grants a retry or a write. */
+    majorCheck?: { head: string; merge: string; nextAt: string; reason: string };
     /** Diagnostic only. Absent on historical or unattributable stops. */
     githubFailure?: GitHubFailure;
     /** An unfinished planning handoff needs ownership checks even without authenticated findings. */

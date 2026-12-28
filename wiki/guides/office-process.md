@@ -255,6 +255,17 @@ receipts and evidence for this candidate. Changed inputs, including a bot
 rebase or an advanced target, require fresh assessments. The existing bot
 redo, merge permissions and post-merge Actions checks still apply.
 
+Before requeuing a major merge on passing checks, the observer verifies the
+live target, companion issue and both test-merge parents. A mismatch keeps
+the job blocked. The PM queue shows the failed comparisons or unavailable
+read. For unchanged head and test merge, the observer checks the candidate
+again after five minutes. A new head or test merge can be checked sooner.
+This delay leaves existing bot recovery and Effect read-back in place.
+A previously released card for the same major merge stop stays released
+even if a restart finds a later stop timestamp. The Office preserves the
+earlier comment and board receipts. The next eligible candidate still
+passes through the normal QA, Lead and merge gates.
+
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
 configured GitHub Project board adopts Dependabot and pin-courier PRs
