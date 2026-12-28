@@ -1,3 +1,5 @@
+import { verifyMergeActions } from '../../../../server/delivery/closeout/closeout';
+import { mergeRetry } from '../../../fixtures/merge-retry';
 import { observeBinaryWrite, type WriteObservation } from '../../../../server/workers/binary-write-observation';
 import { logDestination } from '../../../../server/delivery/repairs/workflow-log/destination';
 import { currentAssignment } from '../../../../server/workers/assignment-context';
@@ -56,6 +58,19 @@ test('a completed no-write diagnosis is audited once with actual native and work
     expect(otherCalls(f.calls)).toHaveLength(0);
     // Only the one audit dispatch read the instructions; the saved proof is reused with no read.
     expect(f.calls.filter(c => c.args[0] === 'fetch')).toHaveLength(1);
+});
+test('closeout accepts an authenticated legacy audit-only proof and rejects a changed artifact', async () => {
+    const f = setup();
+    await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).resolves.toBe(true);
+    const { calls } = mergeRetry(f);
+    f.job.stage = 'closeout';
+    const close = () => claimedDelivery(f.store, f.job, () => verifyMergeActions(f.delivery, f.job));
+    await expect(close()).resolves.toContain('Merge Actions passed');
+    const { evidencePath } = f.job.ciRecoveryNoWriteProof!;
+    writeFileSync(evidencePath, readFileSync(evidencePath, 'utf8') + '\n');
+    await expect(close()).rejects.toThrow('Saved CI diagnosis reconciliation identity changed');
+    expect(calls).toHaveLength(1);
+    expect(f.runs()).toBe(1);
 });
 test('the read-back carries AGENTS.md from the fetched target and names that copy at launch', async () => {
     const f = setup(), execute = f.delivery.execute, audit = f.engine.agents.run;
@@ -191,6 +206,11 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
         const offline = completion.offlineNativeEvidence;
         vi.spyOn(completion, 'offlineNativeEvidence').mockImplementation((store, work, cwd, _roots, outputs, allowEmpty) => offline(store, work, cwd, f.roots, outputs, allowEmpty));
         f.delivery.verifyPR = async () => ({ ...f.pr, merged_at: '2026-11-09T01:00:00Z', merge_commit_sha: newHead });
+        if (prelaunch) {
+            const { failure, page } = mergeRetry(f);
+            failure.conclusion = 'cancelled';
+            page.workflow_runs = [failure];
+        }
         const marker = f.job.ciRecoveryAttemptAt;
         await expect(claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job))).rejects.toThrow(contradictory ? 'paired offline' : 'fixture provider read-back');
         expect(stages).toEqual(contradictory ? [] : ['ci-recovery-original-readback', 'ci-recovery']);
@@ -204,7 +224,7 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
 });
 
 
-test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained publisher audit with %s evidence', async mode => {
+function refusedCapture(mode: string) {
     const f = setup();
     const owner = { project: f.store.project.id, repository: f.store.project.repository, job: f.job.id,
         merge: newHead, run: 123, attempt: 1, invocation: crypto.randomUUID() };
@@ -217,6 +237,57 @@ test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained p
         receiptSha256: digest(receipt), disposition: receipt.disposition };
     f.job.ciDiagnosticAssignment = { version: 1, at: f.job.ciRecoveryAttemptAt!, inputSha256: digest(f.job.ciDiagnosticInput),
         claim: f.original.claimId, disposition: 'gap', reason };
+    return { ...f, paths };
+}
+
+test.each(['valid', 'archive', 'paused', 'bad digest', 'changed retry'])('ordinary recovery with %s proof', async mode => {
+    const f = refusedCapture(mode), { current, failure, pr, calls: retryReads } = mergeRetry(f);
+    const offline = completion.offlineNativeEvidence;
+    vi.spyOn(completion, 'offlineNativeEvidence').mockImplementation((store, work, cwd, _roots, outputs, allowEmpty) =>
+        offline(store, work, cwd, f.roots, outputs, allowEmpty));
+    if (mode === 'bad digest') f.audit.calls[0].inputSha256 = '1'.repeat(64);
+    let reads = 0;
+    f.delivery.verifyPR = async () => {
+        if (++reads === 2) {
+            if (mode === 'archive') writeFileSync(f.paths.archive, 'late');
+            if (mode === 'paused') f.store.state.paused = true;
+        }
+        return pr;
+    };
+    const recover = () => claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job));
+    if (mode === 'valid' || mode === 'changed retry') {
+        await recover();
+        expect(f.job).toMatchObject({ stage: 'closeout', status: 'queued' });
+        const saved = f.job.ciRecoveryNoWriteProof!;
+        expect(JSON.parse(readFileSync(saved.evidencePath, 'utf8'))).toMatchObject({ audit: f.audit, retry: { failure } });
+        if (mode === 'changed retry') current.updated_at = '2026-11-09T06:00:00Z';
+        const close = () => claimedDelivery(f.store, f.job, () => verifyMergeActions(f.delivery, f.job));
+        if (mode === 'changed retry') await expect(close()).rejects.toThrow('Saved CI retry');
+        else await expect(close()).resolves.toContain('succeeded on retry');
+        const repeat = claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots));
+        await expect(repeat).rejects.toThrow(); // Never admit another transition from closeout.
+        f.job.stage = 'ci-recovery';
+        if (mode === 'changed retry') await expect(recover()).rejects.toThrow('Saved CI retry');
+        else await recover();
+        expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+        if (mode === 'valid') {
+            delete f.job.ciDiagnosticAssignment;
+            delete f.job.ciDiagnosticInput;
+            const readsBeforeCloseout = retryReads.length;
+            await expect(close()).rejects.toThrow('original diagnostic bindings');
+            expect(retryReads).toHaveLength(readsBeforeCloseout);
+        }
+    } else {
+        await expect(recover()).rejects.toThrow();
+        expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+        expect(f.job.stage).toBe('ci-recovery');
+    }
+    expect(f.runs()).toBe(1);
+    expect(otherCalls(f.calls)).toEqual([]);
+});
+
+test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained publisher audit with %s evidence', async mode => {
+    const f = refusedCapture(mode);
     if (mode === 'external call') f.audit.calls[0].classification = 'external';
     const reader = f.putWorker('ci-recovery-original-readback', true, f.audit);
     f.job.ciPublisherRecovery = { head: f.job.head, merge: newHead, request: { failedRun: 123, failedAttempt: 1,

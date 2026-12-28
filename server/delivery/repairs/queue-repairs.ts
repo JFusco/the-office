@@ -86,6 +86,13 @@ export async function recoverMergeCI(this: GitHubDelivery, job: TicketJob) {
     if (!p.merged_at || !job.mergeCommit || p.merge_commit_sha !== job.mergeCommit)
         throw new Error('Merged CI recovery identity changed');
     const settledDiagnosis = !job.ciRecoveryAttemptAt || harnessDelivers(this.store, job) && !job.ciFollowupKey && await reconcileCIDiagnosis(this, job);
+    if (settledDiagnosis === 'verified-retry') {
+        job.stage = 'closeout';
+        job.status = 'queued';
+        job.detail = 'Verified the successful retry on the original merge. The failed attempt and independent audit are retained for closeout.';
+        this.store.emit('github-delivery-observed', job.detail, 'lead', job.key);
+        return;
+    }
     // A crash or operator recheck may resume after the retry already finished. Observe current
     // exact-merge runs before diagnosing a failure that may no longer exist.
     if (harnessDelivers(this.store, job) && !job.ciFollowupKey && settledDiagnosis) {
