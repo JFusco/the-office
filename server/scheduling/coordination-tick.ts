@@ -35,7 +35,7 @@ export async function tick(this: Coordinator, now = new Date()) {
         if (c.jobs?.some(j => !['completed', 'cancelled'].includes(j.status) && j.prerequisites?.length && jobMayRun(c, j)))
             enqueueRequest(this.store, 'observe-dependencies');
         // A job the project may run still gets its stopped card, and its ticket its hours and estimated cost; every other job and ticket is skipped.
-        // A Jira ticket has no job to narrow capture by, so Jira hours stay out. docs/office-process.md lists what else does.
+        // A Jira ticket has no job to narrow capture by, so Jira hours stay out. wiki/guides/office-process.md lists what else does.
         scheduleStoppedCards(this.store);
         if (this.store.project.provider === 'github') { captureTime(this.store, runnableTickets(c)); captureCost(this.store); }
         return;

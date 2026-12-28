@@ -1,6 +1,6 @@
 ---
 name: graphify
-description: Use the shared Graphify code map to trace current source relationships in the Office server, UI and scripts, assess impact, or refresh the map after code changes. Verify exact behavior in source; rationale lives in AGENTS.md and docs/.
+description: Use the shared Graphify code map to trace current source relationships in the Office server, UI and scripts, assess impact, or refresh the map after code changes. Verify exact behavior in source; rationale lives in AGENTS.md and wiki/.
 ---
 
 # Graphify code map
@@ -8,14 +8,14 @@ description: Use the shared Graphify code map to trace current source relationsh
 Use Graphify 0.9.105 from the repository root. The shared map is in
 `graphify-out/`; `.graphifyignore` limits it to maintained `server/`, `src/` and
 `scripts/` code. The map is orientation, not runtime proof, and it does not
-replace the design notes in `docs/` or the boundaries in `AGENTS.md`.
+replace the design notes in `wiki/` or the boundaries in `AGENTS.md`.
 
 - For broad current-code questions, run `graphify query "<question>"`.
   Use `graphify explain "<symbol>"`, `graphify path "<from>" "<to>"`, or
   `graphify affected "<symbol>"` for focused relationships and impact.
 - Follow returned file and line references into source. Confirm `INFERRED`
   and `AMBIGUOUS` relationships there. For an exact file or command question,
-  inspect source directly; read `docs/` and `AGENTS.md` for rationale.
+  inspect source directly; read `wiki/` and `AGENTS.md` for rationale.
 - GitHub refreshes the shared map after source merges to `main`. Use the
   **Refresh Office Graphify map** workflow on `main` to retry it.
 - The published Office HTML shows individual nodes. Search spans the full map.

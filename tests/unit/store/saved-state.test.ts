@@ -34,7 +34,7 @@ test.each([
     try { selectSaved(parts, row, '/data/brain/office.sqlite'); } catch (error) { refusal = error; }
     expect(refusal).toBeInstanceOf(SavedStateConflict);
     expect((refusal as SavedStateConflict).database).toBe('/data/brain/office.sqlite');
-    expect((refusal as Error).message).toMatch(/\/data\/brain\/office\.sqlite.*the whole state row and the state parts.*docs\/office-process\.md/);
+    expect((refusal as Error).message).toMatch(/\/data\/brain\/office\.sqlite.*the whole state row and the state parts.*wiki\/guides\/office-process\.md/);
 });
 
 function database(schema = true) {
@@ -79,7 +79,7 @@ test('a row that differs from the parts is refused by name, in its own read tran
     db.prepare('INSERT INTO state VALUES(1,?)').run('{"a":2}');
     const saved = () => [db.prepare('SELECT body FROM state').all(), db.prepare('SELECT * FROM state_parts ORDER BY position').all()], before = saved();
     expect(() => readSaved(db)).toThrow(SavedStateConflict);
-    expect(() => readSaved(db)).toThrow(/ in :memory: .*the whole state row and the state parts.*docs\/office-process\.md/);
+    expect(() => readSaved(db)).toThrow(/ in :memory: .*the whole state row and the state parts.*wiki\/guides\/office-process\.md/);
     expect(db.isTransaction).toBe(false);
     db.exec('BEGIN IMMEDIATE');
     expect(() => readSaved(db)).toThrow(SavedStateConflict);

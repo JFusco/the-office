@@ -11,4 +11,4 @@ issues: ['https://github.com/jfusco/the-office/issues/2018']
 
 [Comparison checks](../../server/knowledge/outcomes/comparison-inputs.ts) can repeat for the same writer and declared upstream range. The optional continuity check can reuse an identical positive observation in memory. Every use still verifies the saved file. Reviews, CI and independent validation retain their own checks. Tests exercise the [actual Azure policy matcher](../../server/jira-azure/azure.ts) and ticket runner after removal of an unused duplicate.
 
-See [write ownership](../../docs/write-ownership.md) and [delivery and recovery](../topics/delivery-and-recovery.md).
+See [write ownership](../guides/write-ownership.md) and [delivery and recovery](../topics/delivery-and-recovery.md).

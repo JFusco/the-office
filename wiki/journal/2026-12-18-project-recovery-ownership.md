@@ -10,4 +10,4 @@ issues: ['https://github.com/jfusco/the-office/issues/2205']
 
 A blocked delivery and its outbox reminder can refer to the same work. Each stays visible in its project until the owning record changes. Harper follows up with Morgan and records verified outcomes. A historical recommendation cannot authorize a retry or count as a new request for diagnosis.
 
-The scheduler checks old read-only resolutions against the original answers and receipts. Changed evidence makes a stop visible again. Restore checks continue to recognize earlier checkpoint formats. See [the recovery process](../../docs/office-process.md#incident-ledger) and [the backup procedure](../../docs/deployment.md#check-a-backup).
+The scheduler checks old read-only resolutions against the original answers and receipts. Changed evidence makes a stop visible again. Restore checks continue to recognize earlier checkpoint formats. See [the recovery process](../guides/office-process.md#incident-ledger) and [the backup procedure](../guides/deployment.md#check-a-backup).

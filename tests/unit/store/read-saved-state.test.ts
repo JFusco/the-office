@@ -61,7 +61,7 @@ describe('readSavedState', () => {
         const before = readFileSync(path);
         expect(() => readSavedState(path)).toThrow(SavedStateConflict);
         expect(() => readSavedState(path)).toThrow(path);
-        expect(() => readSavedState(path)).toThrow('docs/office-process.md');
+        expect(() => readSavedState(path)).toThrow('wiki/guides/office-process.md');
         expect(readFileSync(path).equals(before)).toBe(true);
     });
 

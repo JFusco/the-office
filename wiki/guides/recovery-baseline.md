@@ -1,12 +1,12 @@
 # Office recovery before dispatch changes
 
-Run the [19 cases](../tests/unit/delivery/recovery/baseline) from the repository root with the pinned Node and pnpm versions and Git installed.
+Run the [19 cases](../../tests/unit/delivery/recovery/baseline) from the repository root with the pinned Node and pnpm versions and Git installed.
 
 ```sh
 pnpm exec vitest run tests/unit/delivery/recovery/baseline --reporter=verbose
 ```
 
-Each case exercises the real operation in isolation. The [checker](../tests/unit/delivery/recovery/baseline/outcome.ts) also changes one field in a copy and requires that comparison to fail.
+Each case exercises the real operation in isolation. The [checker](../../tests/unit/delivery/recovery/baseline/outcome.ts) also changes one field in a copy and requires that comparison to fail.
 
 ## What continued automatically
 

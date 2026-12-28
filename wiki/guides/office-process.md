@@ -458,7 +458,7 @@ the actions taken, their terminal outcomes and any outstanding work. An independ
 signs those findings. Reconciliation can run
 `pnpm exec tsx scripts/covered-alert-inventory.ts PROJECT JOB` on its private host to read the
 original identity, retained artifact hashes and operation fingerprints. The Office verifies
-the versioned [assessment schema](../server/delivery/closeout/covered-alert/assessment.ts).
+the versioned [assessment schema](../../server/delivery/closeout/covered-alert/assessment.ts).
 Each signed row includes the matching input and output hashes, an action description,
 an outcome, its evidence hashes and a disposition of `read` or `accounted-local`. Unresolved
 obligations, unknown actions, missing evidence or an uncertain write keep the job pending.
@@ -4707,7 +4707,7 @@ The Accessibility Standards project's private Office registration sets
 `policy.checkpoint.hour` to `16` and `policy.checkpoint.weekends` to `true` for a
 daily 4 p.m. America/New_York checkpoint. It sets `policy.handsOff` to `true`
 and `policy.merge` to `harness`, and selects Pin Courier and wiki PRs for
-adoption; wiki PRs are no longer adopted (`docs/wiki-sync-adoption.md`). The operator read back the saved registration and resolved policy.
+adoption; wiki PRs are no longer adopted ([wiki automation](wiki-sync-adoption.md)). The operator read back the saved registration and resolved policy.
 Live service readback and observation of the scheduled checkpoint follow merge.
 
 The checkpoint requires the latest main-branch freshness workflow run to be a

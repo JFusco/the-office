@@ -334,7 +334,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                     }
                 }
                 // Adoption creates the tracking issue; discovery routes the linked PR once the issue is assigned.
-                // Wiki-sync PRs are not adopted: each wiki repository merges its own (docs/wiki-sync-adoption.md).
+                // Wiki-sync PRs are not adopted: each wiki repository merges its own (wiki/guides/wiki-sync-adoption.md).
                 if (attempt) attempt.adoptions = 'started';
                 await withGitHubSource('bot-adoption', async () => {
                     await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);

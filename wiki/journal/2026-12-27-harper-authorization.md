@@ -10,4 +10,4 @@ issues: ['https://github.com/jfusco/the-office/issues/2458']
 
 [Issue 2458](https://github.com/JFusco/the-office/issues/2458) lets an operator keep project databases in the existing Office installation while placing Harper authorization outside Git. The service selects the root. A supported project uses its own subdirectory for both staging and signing. Missing or unsafe authorization there disables that operation without searching a second location.
 
-[Isolated checks](../../tests/unit/knowledge/brain/harper-authority.test.ts) cover a checkout-backed store, a synthetic signed transfer, directory substitution and grant replacement. [Setup and rollback](../../docs/knowledge-loop.md#harper-authorization-directory) keep activation separate from installation. This change grants no project permission by itself.
+[Isolated checks](../../tests/unit/knowledge/brain/harper-authority.test.ts) cover a checkout-backed store, a synthetic signed transfer, directory substitution and grant replacement. [Setup and rollback](../guides/knowledge-loop.md#harper-authorization-directory) keep activation separate from installation. This change grants no project permission by itself.

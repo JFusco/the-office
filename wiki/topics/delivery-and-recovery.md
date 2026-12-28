@@ -1,12 +1,8 @@
 # GitHub delivery and recovery
 
-The [manual subscription pilot](../../docs/manual-subscription.md) has one reservation for both clients. Each reply must carry the current exercise code. Addition requires the correct sum. A [fixed code review](../../docs/subscription-review.md) requires [one plain line from Claude or one JSON answer from Codex](../journal/2026-12-25-claude-review-line.md), with accuracy graded separately. A confirmed limit ends the attempt. A lost result holds the reservation until the operator reconciles it. The terminal distinguishes [review format, request code and choice failures](../journal/2026-12-25-fixed-review-failures.md) without printing the rejected reply. A [local Claude rejection record](../journal/2026-12-25-local-claude-rejection.md) can accompany the hold. A Codex catalog or a Claude screen refresh alone does not establish tool use. Ordinary worker recovery is unchanged.
+Run the [offline recovery baseline](../guides/recovery-baseline.md) before changing dispatch. It checks ownership, retained work, restart limits, completion proof and external writes. A queued retry starts a new attempt. A blocked run must stay stopped until its cause is resolved.
 
-The [subscription report](../../docs/subscription-report.md) separates adapter samples from verified provider observations. Its synthetic results cannot authorize a launch, prove a charge or replace a receipt.
-
-Run the [offline recovery baseline](../../docs/recovery-baseline.md) before changing dispatch. It checks ownership, retained work, restart limits, completion proof and external writes. A queued retry starts a new attempt. A blocked run must stay stopped until its cause is resolved.
-
-Before changing worker dispatch, check the [offline model launch inventory](../../docs/model-launches.md). Review, QA and project helpers can start separate processes outside the shared worker command. A fixture match grants no permission to run a job. The [GitHub runner check](../journal/2026-12-25-github-runner-inventory.md) compares the full runner source with its reviewed entry, including the runner’s calls to the failure observer.
+Before changing worker dispatch, check the [offline model launch inventory](../guides/model-launches.md). Review, QA and project helpers can start separate processes outside the shared worker command. A fixture match grants no permission to run a job. The [GitHub runner check](../journal/2026-12-25-github-runner-inventory.md) compares the full runner source with its reviewed entry, including the runner’s calls to the failure observer.
 
 On an opted-in GitHub publisher, the Office checks the target’s release before merging. A pending release defers the merge through normal observation. See the [publisher wait](../journal/2026-12-14-publisher-merge-wait.md).
 
@@ -126,8 +122,8 @@ An ordinary Slack read-back recognizes the exact bare hostname label of a litera
 
 ## Evidence
 
-- [Office process](../../docs/office-process.md)
-- [Wiki sync adoption](../../docs/wiki-sync-adoption.md)
+- [Office process](../guides/office-process.md)
+- [Wiki sync adoption](../guides/wiki-sync-adoption.md)
 - [Initial hands-off delivery](https://github.com/JFusco/the-office/pull/1), [Brain hands-off rollout](https://github.com/JFusco/the-office/pull/19), [harness simplification](https://github.com/JFusco/the-office/pull/212), and [harness-owned intake](https://github.com/JFusco/the-office/pull/335)
 
 [Hands-off issue pickup](../journal/2026-11-29-human-assignee-and-pickup.md) retains the verified human assignees on each delivery. New unlinked issues enter from Ready. The harness can [prepare an eligible Backlog card](../journal/2026-12-04-hands-off-backlog-ready.md) by confirming its first placement, verifying the human owner, and moving it to Ready once. Assessment and delivery wait for a later observation of that verified card. Changing the project default applies to new assignments.
@@ -294,7 +290,15 @@ A separate closing merge can precede the source-closed stop. The operator must c
 
 A document-wide source still has a registered scope. The reviewer lists the
 empty fragment with its contract IDs. A changed passage blocks a baseline update
-even when the reviewer judges the meaning unchanged. The [handoff rules](../../docs/office-process.md)
+even when the reviewer judges the meaning unchanged. The [handoff rules](../guides/office-process.md)
 describe the distinction. A rejected comparison retains identifiers and a
 fingerprint so operators can distinguish scope errors from unreadable evidence
 without exposing the private text.
+
+## Retired subscription studies
+
+[The retirement change](https://github.com/JFusco/the-office/commit/88f0ad688f691f5a2183e891b1fb14b104daa06c) removed these studies. The following links describe their last revision.
+
+The [manual subscription pilot](https://github.com/JFusco/the-office/blob/75e1e100e5200fdbad5e7190bd3338aa1f4d33c7/docs/manual-subscription.md) has one reservation for both clients. Each reply must carry the current exercise code. Addition requires the correct sum. A [fixed code review](https://github.com/JFusco/the-office/blob/75e1e100e5200fdbad5e7190bd3338aa1f4d33c7/docs/subscription-review.md) requires [one plain line from Claude or one JSON answer from Codex](../journal/2026-12-25-claude-review-line.md), with accuracy graded separately. A confirmed limit ends the attempt. A lost result holds the reservation until the operator reconciles it. The terminal distinguishes [review format, request code and choice failures](../journal/2026-12-25-fixed-review-failures.md) without printing the rejected reply. A [local Claude rejection record](../journal/2026-12-25-local-claude-rejection.md) can accompany the hold. A Codex catalog or a Claude screen refresh alone does not establish tool use. Ordinary worker recovery is unchanged.
+
+The [subscription report](https://github.com/JFusco/the-office/blob/75e1e100e5200fdbad5e7190bd3338aa1f4d33c7/docs/subscription-report.md) separates adapter samples from verified provider observations. Its synthetic results cannot authorize a launch, prove a charge or replace a receipt.

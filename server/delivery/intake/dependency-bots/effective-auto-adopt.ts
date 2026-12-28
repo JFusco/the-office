@@ -7,7 +7,7 @@ import type { OfficeConfigProjectSettings, OfficeProject } from '../../../../src
  */
 export const AUTO_ADOPT_BOTS = ['dependabot', 'pin-courier'] as const;
 export type AutoAdoptBot = typeof AUTO_ADOPT_BOTS[number];
-/** Still accepted in a project's `autoAdopt`, so an older local config starts, but adopts nothing (`docs/wiki-sync-adoption.md`). */
+/** Still accepted in a project's `autoAdopt`, so an older local config starts, but adopts nothing (`wiki/guides/wiki-sync-adoption.md`). */
 export const RETIRED_AUTO_ADOPT_BOTS = ['wiki-sync'] as const;
 export type EffectiveAutoAdopt = OfficeConfigProjectSettings['autoAdopt'];
 
