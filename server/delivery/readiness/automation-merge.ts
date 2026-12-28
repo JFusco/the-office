@@ -1,3 +1,4 @@
+import { candidateReady, recheckDue } from './major-upgrades/recheck';
 import { majorOwner, needsMajorReview } from './major-upgrades/candidate';
 import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
@@ -71,11 +72,14 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
         job.head = pr.head.sha; job.branch = pr.head.ref;
         delete job.reviewContext; delete job.reviewInputSha256;
     }
+    if (major && !recheckDue(job, pr, delivery.store.clock.now())) return true;
+    const snapshot = major ? digest(job) : '';
     try { await currentMergeChecks(delivery, job, pr); }
     catch (error) {
         if (error instanceof CurrentChecksFailed) error.automation = { bot, pr, adoption };
         throw error;
     }
+    if (major && !await candidateReady(delivery, job, pr, snapshot, adoption)) return true;
     job.stage = 'merge'; job.status = 'queued';
     job.detail = major ? 'Hosted checks passed. Checking major upgrade evidence.' : 'Current-head GitHub checks passed; Office merge queued under Joe’s no-extra-review/QA direction.';
     return true;

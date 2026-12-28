@@ -1,3 +1,4 @@
+import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
 import { runtimeOnly } from '../../triage/work-authority';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
 import { observeAutomationMerge } from '../readiness/automation-merge';
@@ -44,6 +45,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     if (background) await refreshStoppedConflicts(this);
     let supplementalHold: QuotaHold | undefined;
     for (const job of this.observableJobs().filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
+        rememberMajorStop(job);
         const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
         try {
             const p = await this.verifyPR(job);
@@ -162,7 +164,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
                 supplementalHold ??= hold;
             }
             else if (checksReadAgain(error)) {
-                job.status = 'watching';
+                if (!(job.status === 'blocked' && job.stop?.majorCheck?.head === job.head)) job.status = 'watching';
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;
             }
             else {

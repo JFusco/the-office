@@ -1,3 +1,4 @@
+import { repeatedMajorStop } from '../readiness/major-upgrades/recheck';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
@@ -27,6 +28,7 @@ export function scheduleStoppedCards(store: Store) {
         const previous = job.stoppedCard;
         if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
+            if (repeatedMajorStop(job, store.project.repository)) continue;
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||
                 store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
                 assessDeliveryEligibility(store, job).conflicts.length ||
