@@ -1,0 +1,401 @@
+[
+  {
+    "id": "cms-field-vocabulary@1.19.0",
+    "name": "cms-field-vocabulary",
+    "version": "1.19.0",
+    "size": 155172,
+    "unpackedSize": 2257521,
+    "shasum": "dffaac0b477736739abbfe8aaf017ce0ecb5a26e",
+    "integrity": "sha512-k2i0NqY6zBomuZhtmQeBDZWsGW6dQXS8HZBxDU5MRohw4rnxSSmslAf7Cw7bFMHs2SyecvuoPcdIh+B4wY3r6Q==",
+    "filename": "cms-field-vocabulary-1.19.0.tgz",
+    "files": [
+      {
+        "path": "CHANGELOG.md",
+        "size": 25970,
+        "mode": 420
+      },
+      {
+        "path": "LICENSE",
+        "size": 1066,
+        "mode": 420
+      },
+      {
+        "path": "OPERATING.md",
+        "size": 13689,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 12221,
+        "mode": 420
+      },
+      {
+        "path": "SECURITY.md",
+        "size": 3494,
+        "mode": 420
+      },
+      {
+        "path": "bin/cms-field-vocabulary.mjs",
+        "size": 3910,
+        "mode": 493
+      },
+      {
+        "path": "catalog/catalog.json",
+        "size": 911454,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/contentful.cma.saas.json",
+        "size": 33400,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/contentstack.cma.saas.json",
+        "size": 31180,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-paas.cms12-model.json",
+        "size": 40454,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-paas.cms12-property-data-type.json",
+        "size": 32316,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-paas.cms13-admin.json",
+        "size": 58916,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-paas.cms13-model.json",
+        "size": 48740,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-saas.cms-api-v1.json",
+        "size": 41250,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-saas.sdk-2.json",
+        "size": 46772,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-saas.sdk-3-1.json",
+        "size": 44902,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/optimizely-saas.sdk-3.json",
+        "size": 45930,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/sitecore-ai.authoring.current.json",
+        "size": 65735,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/sitecore-ai.content-sdk2.json",
+        "size": 78799,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/sitecore-on-prem.headless22.json",
+        "size": 35511,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/sitecore-on-prem.xp104-authoring.json",
+        "size": 64622,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core71-block-attribute-source.json",
+        "size": 13670,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core71-block-attributes.json",
+        "size": 18491,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core71-meta.json",
+        "size": 16005,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core71-rest-schema.json",
+        "size": 18577,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core72-block-attribute-source.json",
+        "size": 13061,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core72-block-attributes.json",
+        "size": 18655,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core72-meta.json",
+        "size": 16005,
+        "mode": 420
+      },
+      {
+        "path": "catalog/profiles/wordpress.core72-rest-schema.json",
+        "size": 18575,
+        "mode": 420
+      },
+      {
+        "path": "definitions/rendering-operations.json",
+        "size": 1700,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/contentful.cma.saas.md",
+        "size": 6879,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/contentstack.cma.saas.md",
+        "size": 3998,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/INDEX.md",
+        "size": 2777,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-paas.cms12-model.md",
+        "size": 4780,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-paas.cms12-property-data-type.md",
+        "size": 3637,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-paas.cms13-admin.md",
+        "size": 9199,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-paas.cms13-model.md",
+        "size": 11402,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-saas.cms-api-v1.md",
+        "size": 9917,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-saas.sdk-2.md",
+        "size": 5797,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-saas.sdk-3-1.md",
+        "size": 6128,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/optimizely-saas.sdk-3.md",
+        "size": 6196,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/sitecore-ai.authoring.current.md",
+        "size": 10829,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/sitecore-ai.content-sdk2.md",
+        "size": 12477,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/sitecore-on-prem.headless22.md",
+        "size": 7295,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/sitecore-on-prem.xp104-authoring.md",
+        "size": 8779,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core71-block-attribute-source.md",
+        "size": 2528,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core71-block-attributes.md",
+        "size": 2617,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core71-meta.md",
+        "size": 2399,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core71-rest-schema.md",
+        "size": 2682,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core72-block-attribute-source.md",
+        "size": 2213,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core72-block-attributes.md",
+        "size": 2617,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core72-meta.md",
+        "size": 2399,
+        "mode": 420
+      },
+      {
+        "path": "docs/platforms/wordpress.core72-rest-schema.md",
+        "size": 2682,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 4699,
+        "mode": 420
+      },
+      {
+        "path": "profiles/agent/generic.json",
+        "size": 1191,
+        "mode": 420
+      },
+      {
+        "path": "profiles/agent/react-nextjs.json",
+        "size": 4681,
+        "mode": 420
+      },
+      {
+        "path": "profiles/consumers/ai-orchestration.json",
+        "size": 520,
+        "mode": 420
+      },
+      {
+        "path": "profiles/consumers/cos.json",
+        "size": 473,
+        "mode": 420
+      },
+      {
+        "path": "profiles/consumers/generic.json",
+        "size": 506,
+        "mode": 420
+      },
+      {
+        "path": "profiles/context-budget.json",
+        "size": 739,
+        "mode": 420
+      },
+      {
+        "path": "schemas/agent-profile.schema.json",
+        "size": 1064,
+        "mode": 420
+      },
+      {
+        "path": "schemas/catalog.schema.json",
+        "size": 904,
+        "mode": 420
+      },
+      {
+        "path": "schemas/consumer-config.schema.json",
+        "size": 647,
+        "mode": 420
+      },
+      {
+        "path": "schemas/consumer-profile.schema.json",
+        "size": 1351,
+        "mode": 420
+      },
+      {
+        "path": "schemas/evidence-locators.schema.json",
+        "size": 1235,
+        "mode": 420
+      },
+      {
+        "path": "schemas/official-data-projection.schema.json",
+        "size": 2998,
+        "mode": 420
+      },
+      {
+        "path": "schemas/official-source.schema.json",
+        "size": 248,
+        "mode": 420
+      },
+      {
+        "path": "schemas/profile.schema.json",
+        "size": 10434,
+        "mode": 420
+      },
+      {
+        "path": "schemas/projection-manifest.schema.json",
+        "size": 1415,
+        "mode": 420
+      },
+      {
+        "path": "schemas/rendering-definitions.schema.json",
+        "size": 1245,
+        "mode": 420
+      },
+      {
+        "path": "schemas/selected-contract.schema.json",
+        "size": 2688,
+        "mode": 420
+      },
+      {
+        "path": "schemas/source-manifest.schema.json",
+        "size": 5315,
+        "mode": 420
+      },
+      {
+        "path": "schemas/source-profile.schema.json",
+        "size": 8737,
+        "mode": 420
+      },
+      {
+        "path": "schemas/sources-lock.schema.json",
+        "size": 8627,
+        "mode": 420
+      },
+      {
+        "path": "sources.lock.json",
+        "size": 211402,
+        "mode": 420
+      },
+      {
+        "path": "sources/evidence-locators.json",
+        "size": 16226,
+        "mode": 420
+      },
+      {
+        "path": "sources/official-sources.json",
+        "size": 64879,
+        "mode": 420
+      }
+    ],
+    "entryCount": 77,
+    "bundled": []
+  }
+]
