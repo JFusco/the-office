@@ -1,3 +1,4 @@
+import { recheckMajorValidation } from '../readiness/major-upgrades/validation-recheck';
 import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
 import { runtimeOnly } from '../../triage/work-authority';
 import { observeHumanMoves } from '../stopped-card/observe-human-move';
@@ -181,4 +182,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
         }
     }
     await observeHumanMoves(this);
+    for (const job of this.observableJobs()) {
+        if (job.stage === 'validate' && job.status === 'blocked') await recheckMajorValidation(this, job);
+    }
 }

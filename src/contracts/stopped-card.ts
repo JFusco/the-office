@@ -7,5 +7,6 @@ export interface StoppedCard {
     repository: string;
     phase: 'pending' | 'moved' | 'commented' | 'released';
     humanMoved?: true;
+    validation?: { head: string; merge: string; adoption: string; nextAt?: string };
     route?: { project: string; field: string; item: string; source: string; block: string };
 }

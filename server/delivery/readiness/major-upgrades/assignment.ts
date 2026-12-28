@@ -1,3 +1,4 @@
+import { consumeValidationBinding, verifyValidationDispatch } from './validation-return';
 import { materializePair } from './sources';
 import { pairedTests } from './paired-tests';
 import { mkdirSync, mkdtempSync } from 'node:fs';
@@ -23,6 +24,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
     const temp = resolve(parent, '.office-scratch');
     mkdirSync(temp, { recursive: true });
     ownedPath(store, temp);
+    const validation = job.stoppedCard?.validation;
     const scratch = review ? '' : await materializePair(delivery.execute, mkdtempSync(resolve(temp, 'paired-')), store.project, job.pr, input);
     assertDeliveryMayMutate(store, jobs, job, input.head);
     const task = [
@@ -40,6 +42,11 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
     ].join('\n');
     const options = { artifactsRoot: root, cwd: root, ticket: job.key, requestId: job.id, enqueuedAt: job.requestedAt,
         timeout: 3600000, inactivityTimeout: STAGE_STALL_LIMIT_MS };
+    if (!review && (validation || job.stoppedCard?.validation)) {
+        await verifyValidationDispatch(delivery, job, validation, input);
+        assertDeliveryMayMutate(store, jobs, job, input.head);
+        consumeValidationBinding(store, job, validation);
+    }
     const result = review
         ? await delivery.engine.agents.run('lead', task, ResultSchema, { ...options, readOnly: true, stage: 'github-major-review' })
         : await delivery.engine.agents.run('qa', task, ResultSchema, { ...options, readOnly: true, stage: 'github-major-checks' });
