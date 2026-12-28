@@ -1,3 +1,4 @@
+import type { Store } from '../../../store/store';
 import { majorBranch } from '../../intake/dependency-bots/major-lane';
 import { shown } from '../../parking/metadata-park-words';
 import { digest } from '../../../store/readback-evidence';
@@ -9,16 +10,22 @@ import { CandidateMismatch, legacyMismatch } from './candidate-proof';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 
-const mismatch = (text: string) => text === legacyMismatch || text.startsWith('Error: Major upgrade mismatch.');
+export const mismatch = (text: string) => text === legacyMismatch || text.startsWith('Error: Major upgrade mismatch.');
 const delay = 5 * 60_000;
 
+export function beforeMajorQA(store: Store, job: TicketJob) {
+    return !job.steps.some(s => s.stage === 'validate' || s.stage === 'major-checks' || s.stage === 'major-review' || s.major) &&
+        !store.state.workLog?.some(w => w.requestId === job.id && w.stage === 'github-major-checks');
+}
+
 /** A restart may schedule cards before the first poll. A newer stop time alone is not new evidence. */
-export function repeatedMajorStop(job: TicketJob, repository: string) {
+export function repeatedMajorStop(store: Store, job: TicketJob) {
+    if (job.stage === 'validate' && !beforeMajorQA(store, job)) return false;
     const card = job.stoppedCard, check = job.stop?.majorCheck;
     const original = check?.head === job.head ? check.reason : job.detail;
-    if (job.stage !== 'merge' || !job.existingPR || !majorBranch(job.branch) || job.stop?.botRedo || card?.phase !== 'released' ||
-        card.stage !== job.stage || card.repository !== repository || !mismatch(card.reason) ||
-        card.reason !== shown(original, 2, 480)) return false;
+    if (!['merge', 'validate'].includes(job.stage) || !job.existingPR || !majorBranch(job.branch) || job.stop?.botRedo || card?.phase !== 'released' ||
+        card.stage !== job.stage || card.repository !== store.project.repository || !mismatch(card.reason) ||
+        !(job.stage === 'validate' && mismatch(original) || card.reason === shown(original, 2, 480))) return false;
     try {
         const saved = JSON.parse(card.stop);
         return Array.isArray(saved) && saved.length === 3 && saved[0] === job.stage && saved[1] === job.head;

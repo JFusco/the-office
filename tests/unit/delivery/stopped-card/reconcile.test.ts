@@ -430,3 +430,60 @@ test('a card a person already moved keeps its release, so its stop is not admitt
     expect(f.store.state.coordination!.requests).toHaveLength(1);
     expect(f.state.mutations).toEqual([]);
 });
+
+async function automaticValidationReturn() {
+    const f = stopped();
+    f.job.stage = 'validate';
+    f.job.stoppedCard!.stage = 'validate';
+    f.job.stoppedCard!.stop = JSON.stringify(['validate', f.job.head, f.job.stop!.at]);
+    await run(f.store, f.delivery, f.request);
+    f.job.stoppedCard!.validation = { head: f.job.head, merge: 'c'.repeat(40), adoption: 'saved' };
+    f.job.status = 'queued';
+    scheduleStoppedCards(f.store);
+    f.store.save();
+    return f;
+}
+
+test('a human move after automatic validation admission prevents release across restart', async () => {
+    const f = await automaticValidationReturn();
+    const reopened = f.reopen();
+    const request = reopened.store.state.coordination!.requests!.at(-1)!;
+    f.state.cards[0].status = 'progress';
+    await run(reopened.store, reopened.delivery, request);
+    expect(reopened.delivery.jobs[0]).toMatchObject({ status: 'blocked', stoppedCard: { phase: 'commented', humanMoved: true } });
+    expect(reopened.delivery.jobs[0].stoppedCard?.validation).toBeUndefined();
+    expect(f.state.mutations.filter(m => m.method === 'GRAPHQL')).toHaveLength(1);
+});
+
+test.each(['before preflight', 'during preflight', 'after dispatch'])(
+    'automatic validation respects ticket ownership acquired %s', async timing => {
+        const f = await automaticValidationReturn(), { store, job, request, state } = f;
+        const work = { projectId: store.project.id, kind: 'delivery' as const, id: 'ticket:' + job.key };
+        const takeOwnership = () => store.claimWork(work, 'other', 'validate', 'delivery')!;
+        const writes = structuredClone(state.mutations);
+        if (timing === 'after dispatch') {
+            state.loseResponse = (_program, args) => args[1] === 'graphql';
+            await expect(run(store, f.delivery, request)).rejects.toThrow();
+            expect(state.cards[0].status).toBe('review');
+            state.loseResponse = () => false;
+            takeOwnership();
+            const dispatchedWrites = structuredClone(state.mutations);
+            await run(store, f.delivery, request);
+            expect(job.stoppedCard?.phase).toBe('released');
+            expect(state.mutations).toEqual(dispatchedWrites);
+            return;
+        }
+        let claim = timing === 'before preflight' ? takeOwnership() : undefined;
+        if (timing === 'during preflight') state.fail = (_program, args) => {
+            if (!claim && args[1]?.endsWith('/issues/5')) claim = takeOwnership();
+            return false;
+        };
+        await expect(run(store, f.delivery, request)).rejects.toThrow('Another owner is active');
+        expect(state.mutations).toEqual(writes);
+        expect(state.cards[0].status).toBe('block');
+        expect(job.stoppedCard).toMatchObject({ phase: 'commented', validation: { head: job.head } });
+        store.finishClaim(claim!.id, 'completed');
+        await run(store, f.delivery, request);
+        expect(job.stoppedCard?.phase).toBe('released');
+        expect(state.cards[0].status).toBe('review');
+    });

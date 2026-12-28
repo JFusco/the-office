@@ -266,6 +266,17 @@ even if a restart finds a later stop timestamp. The Office preserves the
 earlier comment and board receipts. The next eligible candidate still
 passes through the normal QA, Lead and merge gates.
 
+A major stopped at validation before paired QA gets a separate read-only
+check at most once every five minutes. The original Pin Courier adoption
+must still own the slot. The Office verifies the native issue link, signed
+bot head, target, hosted checks and both test-merge parents. It checks the
+original Block receipt and current Status revision before queuing validation.
+The normal card return, paired checks, independent review and merge preflight
+still apply. A human move requires explicit operator recovery through the
+existing PR preparation route. Changed heads, uncertain writes, another owner,
+holds and failed QA stay out of this path. A repeated observation never
+requests another comment or board move.
+
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
 configured GitHub Project board adopts Dependabot and pin-courier PRs

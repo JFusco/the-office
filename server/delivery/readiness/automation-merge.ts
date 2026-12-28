@@ -1,3 +1,4 @@
+import { verifyValidationReturn } from './major-upgrades/validation-return';
 import { candidateReady, recheckDue } from './major-upgrades/recheck';
 import { majorOwner, needsMajorReview } from './major-upgrades/candidate';
 import { routeMajor } from './major-upgrades/gate';
@@ -33,13 +34,18 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
 
 /** Keep the hosted-check shortcut for ordinary automation only. */
 export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob) {
+    const automatic = job.stage === 'validate' && job.stoppedCard?.validation;
+    if (automatic && (!job.existingPR || !harnessMayMerge(delivery.store) || !needsMajorReview(delivery, job)))
+        throw Error('Automatic validation no longer has major delivery authority');
     if (job.stage !== 'lead-pr' && !(job.stage === 'validate' && needsMajorReview(delivery, job))) return false;
     if (!job.existingPR || !harnessMayMerge(delivery.store)) return false;
     const head = job.head, pr = await delivery.verifyPR(job, true);
+    await verifyValidationReturn(delivery, job, pr);
     // A new published head is accepted only by the existing bot identity/commit qualification.
     const candidate = { ...job, head: pr.head.sha };
     const bot = await automationMergePolicy(delivery, candidate, pr);
     const major = majorOwner(delivery, job, pr, bot);
+    if (automatic && (!major || job.stoppedCard?.validation !== automatic)) throw Error('Automatic validation adoption changed');
     if (!bot) return false;
     assertDeliveryMayMutate(delivery.store, delivery.jobs, job, head);
     job.head = pr.head.sha; job.branch = pr.head.ref;

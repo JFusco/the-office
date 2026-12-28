@@ -28,7 +28,7 @@ export function scheduleStoppedCards(store: Store) {
         const previous = job.stoppedCard;
         if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
-            if (repeatedMajorStop(job, store.project.repository)) continue;
+            if (repeatedMajorStop(store, job)) continue;
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||
                 store.state.coordination?.requests?.some(r => r.key === job.key && ['queued', 'working'].includes(r.status)) ||
                 assessDeliveryEligibility(store, job).conflicts.length ||

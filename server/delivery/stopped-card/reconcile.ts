@@ -1,4 +1,5 @@
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
+import { validationOwnershipRefusal } from '../readiness/major-upgrades/validation-return';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
 import { assertBoardAdmissionBinding, assertBoardContinuation, blockedBoardEpisodeId, completedBoardContinuation } from '../recovery/board-block-history';
 import { hasRecoveredReviewCardReturn, recoveredReviewCardId, verifyRecoveredReviewCardReturn } from '../recovery/technical-review/card-return';
@@ -80,7 +81,12 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         const recoveredCard = recoveredReviewCardId(store, job);
         if (recoveredCard && recoveredCard !== card.id && !hasRecoveredReviewCardReturn(store, job, recoveredCard))
             throw new Error('The original technical-review card return has no verified Effect receipt');
-        if (!priorMove(store, job, card, true)?.dispatchedAt) assertBoardContinuation(store, job);
+        const automatic = job.stage === 'validate' && card.validation;
+        if (!priorMove(store, job, card, true)?.dispatchedAt) {
+            const refusal = automatic && validationOwnershipRefusal(store, job);
+            if (refusal) throw Error(refusal);
+            assertBoardContinuation(store, job);
+        }
         const required = saved?.episode === card.id && !saved.refusal;
         const verify = async () => {
             if (!ownership) throw new Error('Fresh original-issue ownership is required for the stopped-card return');
@@ -93,8 +99,19 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             } catch (error) { return String(error); }
             return blockedOwnerRefusal(store, job, currentOwner?.());
         };
+        const claimFreshReturn = () => (automatic ? validationOwnershipRefusal(store, job) : undefined) ??
+            (required ? claimReturn() : undefined);
         const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
-            required ? verify : undefined, required ? claimReturn : undefined);
+            required ? verify : undefined, required || automatic ? claimFreshReturn : undefined);
+        if (card.validation && job.stage === 'validate' && !moved) {
+            guard();
+            card.humanMoved = true;
+            delete card.validation;
+            job.status = 'blocked';
+            job.detail = 'Validation requires operator review after a change to the original Block lane.';
+            store.save();
+            return;
+        }
         if (recoveredCard === card.id) {
             if (!moved) throw new Error('The original technical-review stopped card could not be returned');
             await verifyRecoveredReviewCardReturn(store, execute, job, card);
