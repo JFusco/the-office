@@ -8,4 +8,4 @@ issues: ['https://github.com/jfusco/the-office/issues/2290']
 
 # Establish the offline recovery baseline
 
-Before changing dispatch, we checked when interrupted work can restart and when it must wait. The [19 cases](../../docs/recovery-baseline.md) preserve the difference between a new attempt, a verified external write and a blocked run. Each case also rejects one deliberately incorrect result. The running service and its permissions are unchanged.
+Before changing dispatch, we checked when interrupted work can restart and when it must wait. The [19 cases](../guides/recovery-baseline.md) preserve the difference between a new attempt, a verified external write and a blocked run. Each case also rejects one deliberately incorrect result. The running service and its permissions are unchanged.

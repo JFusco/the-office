@@ -9,7 +9,7 @@ export interface SavedSelection { source: 'none' | 'row' | 'parts'; rows: PartRo
 /** A store whose two saved copies disagree. Nothing was changed; a person decides which copy is the state. */
 export class SavedStateConflict extends Error {
     constructor(readonly database: string) {
-        super(`The saved state in ${database} exists in two copies that disagree: the whole state row and the state parts. Neither was changed and this store was not opened. See "A store whose saved copies disagree" in docs/office-process.md.`);
+        super(`The saved state in ${database} exists in two copies that disagree: the whole state row and the state parts. Neither was changed and this store was not opened. See "A store whose saved copies disagree" in wiki/guides/office-process.md.`);
         this.name = 'SavedStateConflict';
     }
 }

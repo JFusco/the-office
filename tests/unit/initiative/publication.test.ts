@@ -101,7 +101,7 @@ it('respects changed controls and permanently invalidates a revoked grant',()=>{
     expect(permitted(f.store,f.item,false)).toBe(false);
 });
 it('rejects policy files, traversal, unbounded categories and bugs without tests',()=>{
-    for(const paths of [['docs/office-process.md'],['docs/../README.md'],['docs/credentials.md']])
+    for(const paths of [['docs/office-process.md'],['wiki/guides/office-process.md'],['docs/../README.md'],['docs/credentials.md']])
         expect(narrowScope({...answer().proposal!,paths})).toBe(false);
     expect(narrowScope({...answer().proposal!,category:'goal'})).toBe(false);
     expect(narrowScope({...answer().proposal!,category:'bug',paths:['src/parser.ts']})).toBe(false);

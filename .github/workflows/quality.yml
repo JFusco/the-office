@@ -41,6 +41,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Keep Office documentation in the wiki
+        run: |
+          if [ -e docs ] || [ -L docs ]; then
+            echo "::error::Move root docs/ content to wiki/guides/ and link it from wiki/INDEX.md."
+            exit 1
+          fi
       - name: Classify changed paths
         id: changes
         env:
@@ -60,7 +66,7 @@ jobs:
           while IFS= read -r -d '' file; do
             case "$file" in
               skills/*|.agents/*|.github/*) code=true ;;
-              docs/*|graphify-out/*|*.md) ;;
+              graphify-out/*|*.md) ;;
               *) code=true ;;
             esac
           done < "$RUNNER_TEMP/quality-paths"

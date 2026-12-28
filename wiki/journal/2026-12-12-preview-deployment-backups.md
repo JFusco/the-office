@@ -11,4 +11,4 @@ A successful deployment can be the last copy of a project the current configurat
 
 `pnpm office backup-preview` reports which complete sets fall outside the proposed schedule. It distinguishes manual material, incomplete copies, calendar coverage and recovery exclusions. Every item needs evidence before removal. No backup is moved or deleted.
 
-[Preview instructions](../../docs/backup-retention.md) and [isolated tests](../../tests/unit/release/retention/preview.test.ts) cover the first step of the [recovery and learning plan](../plans/2026-12-12-office-recovery-and-learning-adabda9ea5.md). The [release and recovery topic](../topics/releases-and-incidents.md) tracks the deployment boundary.
+[Preview instructions](../guides/backup-retention.md) and [isolated tests](../../tests/unit/release/retention/preview.test.ts) cover the first step of the [recovery and learning plan](../plans/2026-12-12-office-recovery-and-learning-adabda9ea5.md). The [release and recovery topic](../topics/releases-and-incidents.md) tracks the deployment boundary.

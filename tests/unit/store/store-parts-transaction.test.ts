@@ -105,7 +105,7 @@ test('a store whose whole row and parts disagree is refused by every reader, and
         try { read(); } catch (error) { refusal = error; }
         expect(refusal).toBeInstanceOf(SavedStateConflict);
         expect((refusal as Error).message).toContain(path);
-        expect((refusal as Error).message).toContain('docs/office-process.md');
+        expect((refusal as Error).message).toContain('wiki/guides/office-process.md');
     }
     expect(closed).toHaveBeenCalledTimes(2); // The store that was not opened and the read-only reader each closed their own.
     expect(saved()).toEqual(before);

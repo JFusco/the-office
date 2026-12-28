@@ -17,7 +17,7 @@ never have shipped. A hands-off push could do the same again.
   `false` turns it off. accessibility-standards has the same wiring but needs its own decision.
 - **Where it runs.** Both ordinary `pushOnce` routes run the check: initial create and existing-PR descendant
   publication. The force-with-lease CI commit-message repair push is outside it. That gap is recorded in the
-  [Office process](../../docs/office-process.md).
+  [Office process](../guides/office-process.md).
 - **Unmarked pushes stay free.** A local superset walk and a local narrowing run before any extra provider
   request. An unmarked push runs no `npm pack` and makes no extra provider call.
 - **Proof, or refuse.** Each marked commit is judged against its first parent. The release wiring is read at the

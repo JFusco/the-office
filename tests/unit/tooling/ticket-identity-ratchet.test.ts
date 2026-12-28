@@ -106,7 +106,7 @@ const lowerable = (what: string, slack: string[]) => {
 test.each(kinds)('server code gains no %s literal that names one ticket, job or project', kind => {
     const { over, slack } = compare(counts(kind), pinned[kind]);
     lowerable(kind, slack);
-    expect(over, 'Carry the task on a shared mechanism instead of naming one ticket, job or project (docs/office-process.md).').toEqual([]);
+    expect(over, 'Carry the task on a shared mechanism instead of naming one ticket, job or project (wiki/guides/office-process.md).').toEqual([]);
 });
 
 test('TicketJob gains no field', () => {

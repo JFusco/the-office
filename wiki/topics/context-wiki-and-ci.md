@@ -1,6 +1,6 @@
 # Context wiki and GitHub verification
 
-The Office records project rationale in the Markdown context wiki and uses Graphify for the code map. The context-wiki installer provides shared agent navigation, a Husky pre-commit hook, integrity checks, and two GitHub reconciliation workflows. The writers use a dedicated repository Actions secret named `BOT_TOKEN` and open reviewable branches. Commit lint validates the compact writer PR body against the canonical account, branch and changed files.
+The [wiki](../INDEX.md) holds the current guides alongside decisions and history. The root README points readers to the wiki. Quality rejects a separate root `docs/` directory, including on Markdown-only pull requests. Graphify provides the code map. The context-wiki installer provides shared agent navigation, a Husky pre-commit hook, integrity checks, and two GitHub reconciliation workflows. The writers use a dedicated repository Actions secret named `BOT_TOKEN` and open reviewable branches. Commit lint validates the compact writer PR body against the canonical account, branch and changed files.
 
 The merge writer resolves and checks out the repository default branch. Batch replay and the scheduled issue-state job share a concurrency group when writing the maintenance branch. Compact maintenance PR bodies must report zero errors and consistent totals.
 

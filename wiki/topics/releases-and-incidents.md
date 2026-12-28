@@ -26,7 +26,7 @@ Incident evidence is redacted before anything keeps it. Where an edit to it begi
 
 ## Evidence
 
-- [Deployment](../../docs/deployment.md), [the incident ledger](../../docs/incidents.md) and [Office process](../../docs/office-process.md)
+- [Deployment](../guides/deployment.md), [the incident ledger](../guides/incidents.md) and [Office process](../guides/office-process.md)
 - [Exact-commit builds](https://github.com/JFusco/the-office/pull/318), [deployment fence](https://github.com/JFusco/the-office/pull/338), [deploy controller](https://github.com/JFusco/the-office/pull/361), [incident ledger](https://github.com/JFusco/the-office/pull/364), and [resume verification](https://github.com/JFusco/the-office/pull/462)
 
 ## Evidence for recovery and learning

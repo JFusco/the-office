@@ -10,4 +10,4 @@ Retirement keeps local branches unless Git proves their commits are in the targe
 
 Only confirmed, identity-matched disposals can be retried in the background. Shared parent directories must be empty. Temporary screenshots use a dedicated job scratch folder and final evidence stays with the job.
 
-See the [Office process](../../docs/office-process.md) and [delivery issue](https://github.com/JFusco/the-office/issues/1930).
+See the [Office process](../guides/office-process.md) and [delivery issue](https://github.com/JFusco/the-office/issues/1930).
