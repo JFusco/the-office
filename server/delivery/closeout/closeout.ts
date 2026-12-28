@@ -1,3 +1,4 @@
+import { assertSavedCIAuditOnly, reconcileCIDiagnosis } from '../repairs/reconcile-ci-diagnosis';
 import { AttestedCloseoutWait, attestedCloseoutCards } from './attested-closeout-cards';
 import { verifiedSuccessorForCloseout } from './successor-publication/recover';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
@@ -15,6 +16,13 @@ const PASSING = ['success', 'skipped', 'neutral'];
 /** Verifies merge-commit Actions, or the completed CI repair chain, before any closeout write. */
 export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJob): Promise<string> {
     if (job.ciPublisherRecovery) return verifiedSuccessorForCloseout(delivery, job);
+    if (job.ciRecoveryNoWriteProof && (job.ciDiagnosticAssignment || job.ciDiagnosticInput) ||
+        !job.ciFollowupKey && job.ciDiagnosticAssignment?.reason === 'executable-uncertain') {
+        if (await reconcileCIDiagnosis(delivery, job, undefined, undefined, 'closeout') !== 'verified-retry')
+            throw Error('The original CI retry is no longer verified');
+        return 'Original merge Actions failed. The same run succeeded on retry and all merge checks passed.';
+    }
+    assertSavedCIAuditOnly(delivery, job);
     if (job.ciFollowupKey) {
         const repair = delivery.jobs.find(candidate => candidate.key === job.ciFollowupKey);
         if (repair?.status !== 'completed' || !repair.mergeCommit)

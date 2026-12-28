@@ -1316,6 +1316,22 @@ nor writer evidence. The archive must still be absent. Recovery gives this fact
 to the PM separately from the original worker's effects and the workflow failure
 cause. The executable refusal remains a log gap.
 
+For an ordinary merged ticket, the same refusal can accompany a verified retry.
+The Office checks the original PM assignment, completed native call and result
+pairs, independent no-write audit, empty mutation receipts and settled effects.
+It reads the failed push attempt and its successful next attempt on the same run,
+checks the merged PR and compares complete green merge inventories twice.
+Quality requires a read-only workflow at that commit and no downstream
+Quality-triggered publisher. Only the pinned checkout without persisted
+credentials and literal shell test checks qualify. Workflows running repository
+scripts need separate evidence. A Graphify retry requires
+one map-only PR from the publication step with matching parents and landed tree.
+The saved proof keeps the failure and audit together. The Office rechecks it
+on reuse and before closeout writes. A failed original attempt without a retry
+keeps its existing read-only PM investigation.
+Only normal closeout is queued. No workflow, repair issue or publication is dispatched.
+Ambiguous evidence stays blocked. Successor publication keeps its own checks.
+
 After an interruption, the recovery owner can inspect the local evidence. The first PM
 dispatch requires current delivery authority, the same job and attempt, and an unspent
 PM marker. A pause or a competing claim during the read leaves the evidence with its
