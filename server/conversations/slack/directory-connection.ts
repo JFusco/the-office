@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
+import { directoryFailure } from './directory-failure';
 
 export interface DirectoryReads {
     workspaces(): Promise<unknown>;
@@ -14,7 +15,7 @@ export async function withSlackDirectory<T>(signal: AbortSignal, run: (reads: Di
     path = join(homedir(), '.codex/app-server-control/app-server-control.sock')): Promise<T> {
     const socket = new WebSocket('ws+unix://' + path + ':/', { maxPayload: 2 ** 20, handshakeTimeout: 10000 });
     const unavailable = new Error('Slack directory unavailable or interrupted.');
-    const pending = new Map<number, { resolve: (data: any) => void; reject: (error: Error) => void }>();
+    const pending = new Map<number, { method: string; resolve: (data: any) => void; reject: (error: Error) => void }>();
     const stop = () => {
         for (const call of pending.values()) call.reject(unavailable);
         pending.clear();
@@ -24,7 +25,7 @@ export async function withSlackDirectory<T>(signal: AbortSignal, run: (reads: Di
     const rpc = (method: string, params: object) => new Promise<any>((resolve, reject) => {
         if (socket.readyState !== WebSocket.OPEN || signal.aborted) return reject(unavailable);
         const id = ++next;
-        pending.set(id, { resolve, reject });
+        pending.set(id, { method, resolve, reject });
         socket.send(JSON.stringify({ id, method, params }), error => { if (error) stop(); });
     });
     socket.on('error', stop).on('close', stop);
@@ -38,7 +39,7 @@ export async function withSlackDirectory<T>(signal: AbortSignal, run: (reads: Di
             const call = pending.get(message.id);
             if (!call) return;
             pending.delete(message.id);
-            if (message.error) call.reject(unavailable);
+            if (message.error) call.reject(call.method === 'mcpServer/tool/call' ? directoryFailure(message.error) : unavailable);
             else call.resolve(message.result);
         } catch { stop(); }
     });
@@ -58,7 +59,7 @@ export async function withSlackDirectory<T>(signal: AbortSignal, run: (reads: Di
         threadId = start.thread.id;
         const read = async (tool: 'list_workspaces' | 'search_users' | 'read_user_profile', args: object) => {
             const reply = await rpc('mcpServer/tool/call', { threadId, server: 'codex_apps', tool: 'slack.slack_' + tool, arguments: args });
-            if (!reply || reply.isError) throw unavailable;
+            if (!reply || reply.isError) throw directoryFailure(reply);
             if (reply.structuredContent != null) return reply.structuredContent;
             if (reply.content?.length !== 1 || reply.content[0]?.type !== 'text') throw unavailable;
             try { return JSON.parse(reply.content[0].text); } catch { throw unavailable; }

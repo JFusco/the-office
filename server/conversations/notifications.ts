@@ -60,15 +60,18 @@ const mergeText = (store: Store, input: { key: string; prUrl: string; summary: s
         `PR: ${input.prUrl} · merge ${input.mergeCommit.slice(0, 7)}\n${input.summary}`,
     ].filter(Boolean).join('\n\n');
 };
-export function retryRecipientLookup(store: Store, key: string) {
-    const notice = noticeState(store).entries.find(n => n.key === key && n.status === 'blocked' && !n.channel);
+export function retryRecipientLookup(store: Store, key: string, noticeId?: string) {
+    const matches = noticeState(store).entries.filter(n => n.key === key && n.status === 'blocked' &&
+        !n.channel && (noticeId === undefined || n.id === noticeId));
+    if (matches.length > 1) throw new Error('Multiple blocked Slack notices match this ticket. Specify one noticeId. No notice was queued.');
+    const [notice] = matches;
     if (!notice || store.state.slackDeliveries?.some(d => d.requestId === notice.id))
         throw new Error('Only a blocked notice with no Slack delivery attempt can be retried');
     const work = (store.state.workLog || []).filter(w => w.requestId === notice.id).at(-1);
     if (!work || !lookupSentNothing(work))
         throw new Error('Only a recipient lookup that was interrupted, blocked, finished or failed without an effect of unknown outcome can be retried');
     notice.status = 'queued';
-    notice.detail = 'Read-only recipient lookup requeued after verifying no Slack send was attempted.';
+    notice.detail = 'No previous delivery attempt. The Office can send this notice once recipient verification passes.';
     store.emit('notice-recipient-recheck', notice.detail, 'pm', key);
 }
 export class MergeNotifications {

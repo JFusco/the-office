@@ -130,7 +130,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 break;
             case 'retry-checkpoint': return json({ accepted: true, id: enqueueRequest(store, action, checkpointId, head || '').id }, 202);
             case 'retry-notice-recipient':
-                retryRecipientLookup(store, key);
+                retryRecipientLookup(store, key, parsed.noticeId);
                 break;
             case 'configure-notifications':
                 void coordinator!.state;

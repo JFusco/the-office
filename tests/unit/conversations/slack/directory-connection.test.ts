@@ -16,6 +16,11 @@ async function fixture(run: (path: string, calls: { method: string; params: any 
         calls.push(call);
         if (!call.id) return;
         if (call.params.arguments?.user_id === 'UWAIT') return;
+        if (call.params.arguments?.natural_language_query === 'expired') {
+            socket.send(JSON.stringify({ id: call.id, error: { code: -32603,
+                message: 'MCP initialize failed, HTTP 401 token_revoked private@example.invalid' } }));
+            return;
+        }
         const result = call.method === 'thread/start' ? { thread: { id: 'owned' } } :
             call.params.arguments?.user_id === 'UFAIL' ? { isError: true, content: [{ text: 'private' }] } :
             call.params.arguments?.user_id ? { content: [{ type: 'text', text: '{"result":"profile"}' }] } : { structuredContent: { ok: true } };
@@ -52,4 +57,10 @@ test('provider errors stay private and pause interrupts the connection', async (
         controller.abort();
         return pending;
     }, path)).rejects.toThrow('interrupted');
+}));
+
+test('revoked connector stops the read with safe guidance and unsubscribes once', async () => fixture(async (path, calls) => {
+    await expect(withSlackDirectory(new AbortController().signal, reads => reads.search('expired'), path))
+        .rejects.toThrow(/^Slack directory authentication failed. Restore the Office connector before retrying. A successful retry can send the notice\.$/);
+    expect(calls.map(c => c.method)).toEqual(['initialize', 'initialized', 'thread/start', 'mcpServer/tool/call', 'thread/unsubscribe']);
 }));
