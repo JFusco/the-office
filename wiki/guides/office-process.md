@@ -1241,7 +1241,12 @@ reuses its probe). Both must match the observation unless the existing PR base a
 as described below. For any marker still introduced, the check reads the release wiring as data at
 the verified target, never the candidate: `.releaserc.cjs` must select the local analyzer, which must
 apply the filter it imports from `./release-commits.cjs` to `context.commits`, and the filter must drop
-the literal marker from the full message. Any other wiring, including a marker mentioned only in a
+the literal marker from the full message. The analyzer may return the filtered call directly. For the
+form that awaits the result, optionally records the head, result and commit count in
+`RELEASE_ANALYSIS` and returns that same result, all three source digests must match the reviewed
+configuration, analyzer and filter in `release-wiring.ts`. Even formatting changes to this form need
+review. The Office never runs the target analyzer. Recognizing it still requires the package checks
+below. Any other wiring, including a marker mentioned only in a
 README, is indeterminate. Each marked commit is compared with its first parent on its own, so a later
 revert never clears it. Each needed revision is exported through its own Git index into
 `ticket-work/<job>/release-marker/`, verified against its tree (`export-ignore` files included), and

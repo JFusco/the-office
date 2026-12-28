@@ -14,6 +14,9 @@ export function cmsPolicy(): Record<string, string> {
     return { '.releaserc.cjs': read('.releaserc.cjs'), 'scripts/semantic-release-analyzer.cjs': read('semantic-release-analyzer.cjs'),
         'scripts/release-commits.cjs': read('release-commits.cjs'), 'package.json': read('package.json'), 'pnpm-workspace.yaml': read('pnpm-workspace.yaml') };
 }
+// The configuration and filter at 49cbd5f6 are byte-identical to the earlier fixture.
+export const receiptAnalyzer = () => readFileSync(resolve(FIXTURES, 'cms-49cbd5f6-analyzer.cjs'), 'utf8');
+
 /** GH-189's marked message, d3ae220f. */
 export const D3AE220F_MESSAGE = () => readFileSync(resolve(FIXTURES, 'cms-2c78305d', 'd3ae220f.message'), 'utf8');
 /** A genuine npm 11.9.0 `pack --dry-run --json` result captured from CMS. */

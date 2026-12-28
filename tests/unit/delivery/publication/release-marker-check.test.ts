@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import { checkReleaseMarkers } from '../../../../server/delivery/publication/release-marker-check';
 import { ReleaseMarkerRefusal } from '../../../../server/delivery/publication/release-marker-stop';
 import { projectById } from '../../../../server/office/projects';
-import { cleanupMarkerRepos, cmsPolicy, D3AE220F_MESSAGE, fakeToolchain, genuinePack, genuinePaths, markerRepo, npmRunner, simulatedPack, snapshotRevision } from '../support/marker-repo';
+import { cleanupMarkerRepos, cmsPolicy, receiptAnalyzer, D3AE220F_MESSAGE, fakeToolchain, genuinePack, genuinePaths, markerRepo, npmRunner, simulatedPack, snapshotRevision } from '../support/marker-repo';
 
 afterEach(cleanupMarkerRepos);
 
@@ -267,4 +267,16 @@ test('#1478: a fetch that cannot bring the target leaves today\'s incomplete-cov
         diagnostic: `incomplete coverage: the remote boundary ${moved} is not in this repository; nothing is fetched to decide` });
     expect(npm.calls.filter(call => call.args[0] === 'fetch')).toHaveLength(1);
     expect(npm.npmCalls()).toHaveLength(0);
+});
+
+test.each([
+    ['wiki/index.md', 'allowed'],
+    ['.nvmrc', 'indeterminate'],
+    ['README.md', 'marked-package-change'],
+])('receipt analyzer still classifies %s as %s', async (path, reason) => {
+    const r = cms({ 'scripts/semantic-release-analyzer.cjs': receiptAnalyzer() });
+    const head = r.commit({ [path]: 'edited' }, 'chore: edit [skip release]');
+    const { run } = await check(r, head);
+    if (reason === 'allowed') expect(await run()).toMatchObject({ kind: 'allowed', marked: [head] });
+    else expect(await refusal(run())).toMatchObject({ reason, commit: head, paths: [path] });
 });
