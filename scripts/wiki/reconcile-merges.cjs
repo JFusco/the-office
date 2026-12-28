@@ -117,6 +117,8 @@ function reconcilePulls(options) {
         results.push({ number: pull.number, mergedAt: pull.merged_at, changed, status: changed.length ? "changed" : "unchanged" });
       } catch (error) {
         results.push({ number: pull.number, mergedAt: pull.merged_at, changed: [], status: "error", error: error.message });
+        // A shared quota failure applies to every remaining request.
+        if (/rate limit exceeded|exceeded (?:a |the )?(?:secondary )?rate limit|HTTP 429/i.test(error.message)) break;
       }
     }
     const summary = {
