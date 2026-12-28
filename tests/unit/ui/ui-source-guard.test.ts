@@ -1,4 +1,4 @@
-// Bounded guard for the Tailwind token conventions (see docs/frontend-styling.md).
+// Bounded guard for the Tailwind token conventions (see wiki/guides/frontend-styling.md).
 // It scans frontend source only: src/**/*.{ts,tsx,css} and index.html.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';

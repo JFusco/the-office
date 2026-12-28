@@ -96,7 +96,7 @@ Read back the evidence chain from assessment through answers, accepted plan, com
 
 Do not flatten rich content or force an unsupported Epic through publication. A missing lossless rich-content adapter or unsupported decomposition is a visible capability question. Live acceptance remains incomplete until the evidence chain reaches a matching delivery run, PR and verified staging result with CEC-155/156, comments and attachments preserved. Acceptance also stays incomplete while any required evidence or staging identity remains unresolved. Production release remains separate.
 
-The original feature planning implementation and its review history are recorded in [the original plan](plans/feature-planning.md).
+The original feature planning implementation and its review history are recorded in [the original plan](../plans/2026-11-05-feature-discovery-and-approved-planning-fb38b55de8.md).
 
 Rich Jira source descriptions retain their original ADF nodes. The approved plan text is appended to the document through native raw-ADF field publication. Approval preimages and read-back include the full rich structure, so changes to marks and attributes invalidate the pending write.
 

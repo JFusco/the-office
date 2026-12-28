@@ -1,8 +1,28 @@
 # Context wiki
 
-This wiki is the durable project record for decisions, executed plans, and substantive change history.
+The Office keeps its guides, decisions, plans and change history here. Run commands from the repository root unless a guide says otherwise.
 
-## Start here
+## Get started
+
+- [Requirements and setup](./guides/setup.md) · [GitHub App](./guides/setup.md#office-github-app) · [Jira and Azure](./guides/setup.md#add-a-jiraazure-project)
+- [Development and verification](./guides/development.md) · [Office QA](./guides/development.md#office-qa) · [Frontend styling](./guides/frontend-styling.md)
+- [File an issue and deliver a pull request](./guides/git-delivery.md)
+
+## Follow work through the Office
+
+- [Office process and flowcharts](./guides/office-process.md) · [Who writes and verifies](./guides/write-ownership.md)
+- [Feature discovery and planning](./guides/feature-planning.md) · [External sessions](./guides/session-awareness.md)
+- [Harper’s knowledge loop](./guides/knowledge-loop.md) · [How lessons are grouped](./guides/harper-lesson-groups.md)
+- [CMS source handoff](./guides/cms-source-handoff.md) · [Pin Courier companion issues](./guides/pin-courier-companion-issues.md) · [Wiki automation](./guides/wiki-sync-adoption.md)
+
+## Run and recover the service
+
+- [Office operations](./guides/operations.md) · [Deployment and rollback](./guides/deployment.md) · [Backup retention](./guides/backup-retention.md)
+- [Incidents and repair](./guides/incidents.md) · [IT investigations](./guides/it-investigations.md) · [Dependency recovery](./guides/dependency-recovery.md)
+- [Model launches](./guides/model-launches.md) · [Worker diagnostics](./guides/worker-lifecycle-diagnostics.md) · [Recovery baseline](./guides/recovery-baseline.md)
+- [SQLite save profile](./guides/state-save-profile.md) · [Retiring incomplete history](./guides/history-retirement.md)
+
+## Decisions and history
 
 - [The Office topic index](./office.md) — project decisions and delivery history.
 - [Wiki mechanics](./MECHANICS.md) — authoring, plan capture, validation, and automation.

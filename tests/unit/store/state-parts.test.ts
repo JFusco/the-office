@@ -249,7 +249,7 @@ test('a whole row that differs from the parts stops the load, and nothing is cha
     db.prepare('INSERT INTO state(id,body) VALUES(1,?)').run(expected({ ...state, revision: 9 }));
     const before = [row(db), partRows(db)], { stored } = parts(db);
     expect(() => stored.load()).toThrow(savedState.SavedStateConflict);
-    expect(() => stored.load()).toThrow(/:memory:.*docs\/office-process\.md/);
+    expect(() => stored.load()).toThrow(/:memory:.*wiki\/guides\/office-process\.md/);
     expect([db.isTransaction, row(db), partRows(db)]).toEqual([false, ...before]);
 });
 

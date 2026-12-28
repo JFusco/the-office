@@ -2,6 +2,8 @@
 
 Harper (the `knowledge` role) owns what the Office has learned. She reflects on finished and blocked work, curates the set of lessons, and puts the right ones in front of a teammate when they save time. Models decide what a lesson says; the deterministic harness in `server/knowledge/` stores, selects, supplies and retires it. Only checks tied to retained evidence can confirm a specific action. Usage counts never grade a lesson.
 
+For the original design and the parts later retired, see [Harper’s implementation plan](../plans/2026-11-09-harper-continuous-learning-3de619a9eb.md).
+
 ## Flow
 
 ```text

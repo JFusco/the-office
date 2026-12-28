@@ -1,6 +1,6 @@
 # The Office context wiki
 
-Find the decision history by topic. The [plan ledger](./plans/INDEX.md)
+For current instructions, start with the [Office guides](./INDEX.md). Find the decision history by topic below. The [plan ledger](./plans/INDEX.md)
 links recovered plans to merge evidence. The [wiki mechanics](./MECHANICS.md)
 describe how to record changes and run the checks.
 

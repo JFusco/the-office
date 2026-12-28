@@ -18,7 +18,7 @@ const PENDING_HOSTED_CI = "- [ ] " + CI_CHECK + " Pending hosted PR Quality.";
 const REQUIRED_CHECKS = [
   "Scope matches the linked issue.",
   "Tests and documentation are updated.",
-  "`docs/office-process.md` is updated when stage order, ownership, recovery or publication boundaries change.",
+  "`wiki/guides/office-process.md` is updated when stage order, ownership, recovery or publication boundaries change.",
   "No secrets, generated local artifacts, or unrelated changes are included.",
   CI_CHECK
 ];

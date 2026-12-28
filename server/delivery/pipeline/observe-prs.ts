@@ -28,7 +28,7 @@ import type { DependencyStores } from './dependencies';
 export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
     const background = !runtimeOnly(this.store.state.coordination!);
     // A step outside `background` reads only the jobs this project may run (`observableJobs`), so it also serves a
-    // project in runtime-only triage. docs/office-process.md ("Runtime-only triage") lists the ones that stay out.
+    // project in runtime-only triage. wiki/guides/office-process.md ("Runtime-only triage") lists the ones that stay out.
     if (background) {
         await retireBotClosedPRs(this);
         await retireInactiveDeliveries(this);

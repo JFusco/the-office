@@ -13,4 +13,4 @@ The review worker owns its verdict and cited input IDs. The scheduler and harnes
 
 The synthetic fixtures exercise a historical digest with missing bytes and an original partial response whose ownership remains unresolved. The two maintenance producers retain their own acceptance criteria. [Accessibility comparison finding](https://github.com/JFusco/the-office/issues/979#issuecomment-7320650053) · [Brain original response finding](https://github.com/JFusco/the-office/issues/981#issuecomment-7320751327)
 
-[Office process](../../docs/office-process.md#github-technical-review-receipts)
+[Office process](../guides/office-process.md#github-technical-review-receipts)

@@ -107,9 +107,15 @@ src/
   people/          employee directory, org chart and reporting lines (registry: contracts/people.ts)
 ```
 
+## Documentation
+
+Keep all project documentation in [the wiki](wiki/INDEX.md). Add current guides
+under `wiki/guides/` and link them from the index. Keep the root README short
+and use it to direct readers to the wiki.
+
 ## Harness and agent boundaries
 
-- Keep the shared [Office process](docs/office-process.md) in sync when changing
+- Keep the shared [Office process](wiki/guides/office-process.md) in sync when changing
   stage order, ownership, recovery or publication boundaries. Reuse the existing
   runtime, claims and Effects; role-specific payloads do not create another
   orchestrator. Ship changed contracts, compatible historical readers and their
@@ -169,7 +175,7 @@ src/
   updates the existing one, and the prepare-pr worker marks that PR ready when its task
   allows. Neither merges.
 - Interactive sessions Joe drives in this repository hold a standing grant (2026-10-31)
-  to commit, push, open and merge PRs through the [Git delivery flow](docs/git-delivery.md#git-delivery-flow). Keep
+  to commit, push, open and merge PRs through the [Git delivery flow](wiki/guides/git-delivery.md#git-delivery-flow). Keep
   `pnpm test` and `pnpm build` green, put a review on record, merge once checks pass,
   then delete the branch and any worktree (Joe extended this to automatic merge and
   cleanup, 2026-11-18). Deploy to the launchd service only when `/api/health` reports
@@ -178,9 +184,9 @@ src/
 
 ## Issue creation and Git delivery
 
-Before filing, use the [issue area rules](docs/git-delivery.md#github-issue-area-labels).
+Before filing, use the [issue area rules](wiki/guides/git-delivery.md#github-issue-area-labels).
 List the repository labels and verify the saved issue, including its exact area labels.
-For interactive changes, follow the [delivery procedure](docs/git-delivery.md#git-delivery-flow)
+For interactive changes, follow the [delivery procedure](wiki/guides/git-delivery.md#git-delivery-flow)
 from branch setup through checks, review, merge and cleanup. Keep the hooks enabled.
 Never push directly to `main` or merge failed checks.
 
@@ -188,7 +194,7 @@ Never push directly to `main` or merge failed checks.
 
 Use the repository-local [Graphify skill](.agents/skills/graphify/SKILL.md) for the
 shared code map of `server/`, `src/` and `scripts/`. Exact behavior comes from source;
-rationale comes from `docs/`, this file, and the [Office wiki topic index](wiki/office.md).
+the [Office wiki](wiki/INDEX.md) contains the guides and decision history.
 Use Graphify 0.9.105. Run `pnpm install` to activate Husky. In a persistent
 development checkout, run `graphify hook install` for local previews and the
 `graph.json` merge driver. Keep ordinary validation hooks active in every checkout.

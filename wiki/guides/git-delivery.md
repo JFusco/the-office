@@ -1,6 +1,6 @@
 # The Office Git delivery guide
 
-Use this guide for issue creation and interactive Git delivery. The [working agreement](../AGENTS.md#verification) defines who can publish, merge or deploy.
+Use this guide for issue creation and interactive Git delivery. The [working agreement](../../AGENTS.md#verification) defines who can publish, merge or deploy.
 
 ## GitHub issue area labels
 
@@ -11,7 +11,7 @@ from the actual requested work and affected behavior, not incidental mentions.
 Use multiple areas only when each is a substantive part of the issue scope.
 
 Before filing, list the repository's labels and resolve the selected names exactly.
-Use this taxonomy for `JFusco/the-office`; the areas follow the [server and UI domains](../AGENTS.md#file-standards).
+Use this taxonomy for `JFusco/the-office`; the areas follow the [server and UI domains](../../AGENTS.md#file-standards).
 
 | Area label | Use for |
 | --- | --- |
@@ -36,7 +36,7 @@ Use this taxonomy for `JFusco/the-office`; the areas follow the [server and UI d
 | `area:features` | Feature planning, handoff and release |
 | `area:ui` | The browser app under `src/`: scene, panels, settings and work views |
 | `area:tooling` | Build, CI, dependencies, scripts, hooks and test infrastructure |
-| `area:docs` | README, `docs/`, `AGENTS.md` and repository skills |
+| `area:docs` | README, `wiki/`, `AGENTS.md` and repository skills |
 
 Add other areas only for independently affected subsystems; a change that calls
 shared code is not also in that code's area. If no existing area fits, ask for a
@@ -63,7 +63,7 @@ For repository changes that include delivery, complete this sequence:
    test suites the change touches. Run the full `pnpm run verify:ci` (`pnpm build`
    and `pnpm test`) locally when the machine can finish it in reasonable time;
    otherwise hosted CI is the full gate, and the pull request says so. Never run
-   two gates at once on this machine. Update `docs/office-process.md` in the same
+   two gates at once on this machine. Update `wiki/guides/office-process.md` in the same
    delivery when stage order, ownership, recovery or publication boundaries
    change.
 5. Commit with a valid conventional message (`type(scope): subject`, lower-case
@@ -94,8 +94,8 @@ and commit-range checks (`.github/workflows/commitlint.yml`) and runs
 `pnpm run verify:ci` (`.github/workflows/quality.yml`). `--no-verify` is not a routine
 delivery workaround.
 
-Quality classifies the full PR merge result. A change only to `docs/`,
-`graphify-out/` or Markdown outside
+Quality checks the full PR merge result and rejects a root `docs/` directory.
+A change only to `graphify-out/` or Markdown outside
 `skills/`, `.agents/` and `.github/` skips the build and macOS suite with no
 evidence needed. When a previously successful full
 Quality run on the same branch covered an identical tree, or the only changes

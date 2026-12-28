@@ -1,8 +1,8 @@
 # Where Office can start a model
 
-Most model requests go through [WorkerRuntime](../server/workers/worker-runtime.ts).
+Most model requests go through [WorkerRuntime](../../server/workers/worker-runtime.ts).
 Alex normally uses Claude Code. Sam and the other roles use Codex.
-A [bound writer](../server/workers/bound-writer.ts) can handle an eligible developer
+A [bound writer](../../server/workers/bound-writer.ts) can handle an eligible developer
 assignment on Codex during a Claude usage hold. Review helpers, QA and project
 commands can also start processes outside the worker runtime.
 
@@ -16,14 +16,14 @@ pnpm exec vitest run tests/unit/tooling/model-launches
 ```
 
 The audit compares source files in the working tree, including new files visible to
-Git, with the [reviewed inventory](../scripts/model-launches/inventory.tsv).
+Git, with the [reviewed inventory](../../scripts/model-launches/inventory.tsv).
 Omit `--summary` to inspect each classification. It reports the checkout revision.
 Use a clean checkout to verify a particular commit. This static check never calls
 a model or grants permission to run a command.
 
 When a site changes, inspect the caller, executable, arguments and permissions.
-In particular, check the [GitHub runner](../server/github/metered-runner.ts),
-which can pass non-GitHub commands directly to [spawnCommand](../server/workers/spawn-command.ts).
+In particular, check the [GitHub runner](../../server/github/metered-runner.ts),
+which can pass non-GitHub commands directly to [spawnCommand](../../server/workers/spawn-command.ts).
 Update only the affected rows and their test expectations.
 
 ## How to review a difference
