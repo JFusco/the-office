@@ -1,7 +1,7 @@
 # Graph Report - the-office  (2026-12-28)
 
 ## Corpus Check
-- 2007 files · ~910,450 words
+- 2007 files · ~910,471 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 1 file(s) not represented in the graph (top: .tsv 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `39041cbf`
+- Built from commit: `7cd8883e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
