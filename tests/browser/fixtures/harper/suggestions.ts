@@ -1,4 +1,4 @@
-export const projects = ['Accessibility Standards', 'Brain', 'CMS Field Vocabulary', 'Module Catalog', 'Project Memory', 'UI Design Brain'] as const;
+export const projects = ['Accessibility Standards', 'Brain', 'CMS Field Vocabulary', 'Module Catalog', 'UI Design Brain'] as const;
 type Project = typeof projects[number];
 
 type Source = { project: Project; review: string; revision: string; claim: string };
@@ -25,7 +25,7 @@ export const examples: Example[] = [
             independent: true, expected: 'Focus moved to the next row’s Edit button.', observed: 'Focus moved to the next row’s Edit button.' },
     },
     {
-        project: 'Project Memory', review: 'Retry handling', revision: 'b24', date: '2026-12-16',
+        project: 'CMS Field Vocabulary', review: 'Retry handling', revision: 'b24', date: '2026-12-16',
         source: 'engineering', coverage: 'gap', claim: 'retry-key',
         when: 'A form submission can time out after the service creates a lead.',
         practice: 'If the API supports idempotency keys, reuse the key when retrying the same form submission. Give a new submission its own key.',
@@ -49,7 +49,7 @@ export const examples: Example[] = [
         check: 'Enable reduced motion, switch tabs with the keyboard and check the selected state.',
     },
     {
-        project: 'CMS Field Vocabulary', review: 'Locale fallback', revision: 'e57', date: '2026-12-13',
+        project: 'UI Design Brain', review: 'Locale fallback', revision: 'e57', date: '2026-12-13',
         source: 'engineering', coverage: 'gap', claim: 'empty-field',
         when: 'An editor can leave a translation blank on purpose.',
         practice: 'Distinguish a missing translation from an intentionally blank field.',

@@ -13,7 +13,6 @@ describe('authenticated dashboard classification', () => {
         ['brain', 355, 'R_kgDOVLRqAQ', 'I_kwDOVLRqAc8AAAABdhQSeA'],
         ['module-catalog', 23, 'R_kgDOWE9WcA', 'I_kwDOWE9WcM8AAAABk94vzg'],
         ['ui-design-brain', 107, 'R_kgDOS4GH5Q', 'I_kwDOS4GH5c8AAAABdhNStQ'],
-        ['project-memory', 439, 'R_kgDOWRsS8g', 'I_kwDOWRsS8s8AAAABsU3bDw'],
     ] as const)('recognizes %s after edits and holds identity mismatches', (name, number, repoNode, node_id) => {
         const repo = 'JFusco/' + name;
         const issue = { ...original, number, node_id, body: '', title: 'Renamed',
@@ -25,7 +24,7 @@ describe('authenticated dashboard classification', () => {
         expect(dashboardDisposition(repo, { ...issue, user: { ...user, id: 1 } }, repoNode)).toBe('unverified');
     });
     it('leaves an ordinary issue with the same number and dashboard title eligible in a different repository', () => {
-        const repo = 'JFusco/project-memory';
+        const repo = 'JFusco/module-catalog';
         const issue = { ...original, number: 355, node_id: 'other', body: 'Ordinary issue', user: { type: 'User' },
             repository_url: 'https://api.github.com/repos/' + repo, html_url: 'https://github.com/' + repo + '/issues/355' };
         expect(dashboardDisposition(repo, issue)).toBeUndefined();

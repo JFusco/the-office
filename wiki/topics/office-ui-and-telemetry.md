@@ -62,8 +62,7 @@ Current shows grouped project and office-wide guidance from the selected
 snapshot. Observations await confirmation. Review holds human decisions
 on proposed changes and wider use. History retains earlier records.
 Harper’s desk keeps its compact Lessons pages and the same commands.
-Private reports remain in the Mac app. A confirmation alone grants no
-sharing permission.
+A confirmation alone grants no sharing permission.
 
 [Delivery notes](../journal/2026-12-22-project-guidance.md)
 

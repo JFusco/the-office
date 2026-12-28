@@ -9,8 +9,8 @@ issues: ['https://github.com/jfusco/the-office/issues/2240']
 
 The opening view now identifies the selected project and groups current
 guidance by scope. Readers can inspect tentative observations, proposed
-changes and older decisions separately. This keeps team guidance distinct
-from private reports while preserving Harper’s existing review actions.
+changes and older decisions separately. Harper’s existing review actions
+are unchanged.
 
 The disposable scenario in `tests/browser/project-guidance.spec.ts` checks
 both scopes, a human decision, retired guidance and switching projects.

@@ -10,7 +10,7 @@ validation or recovery. Existing owners still decide acceptance. A later observe
 workflow can corroborate a method across independent repositories. Learning adds
 no delivery, recovery or publication authority. Published Brain notes stay
 read-only. A separate project grant can authorize [private submissions](knowledge-loop.md#automatic-private-submission).
-Private Project Memory sessions stay outside the loop.
+Private sessions stay outside the loop.
 
 There is no separate QA dispatcher or learning system. The diagrams describe
 the supported process, not proof that a particular ticket passed it. Configured
@@ -4846,8 +4846,8 @@ Authenticated GitHub issue inventory carries the dashboard disposition into assi
 linked PR discovery, optional planning and delivery intake. Pin Courier’s account and
 the verified repository/issue node bindings identify its informational dashboards
 even after edits. The verified dashboards are Accessibility Standards #8,
-CMS Field Vocabulary #150, Brain #355, Module Catalog #23, UI Design Brain #107
-and Project Memory #439.
+CMS Field Vocabulary #150, Brain #355, Module Catalog #23,
+and UI Design Brain #107.
 A new bot issue with the Renovate dashboard introduction and
 machine controls waits for an operator to verify its identity. Ordinary dependency
 PRs and source reviews keep their existing ownership and qualification.
