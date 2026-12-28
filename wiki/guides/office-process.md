@@ -3123,8 +3123,13 @@ an answer that cannot have changed.
   only a previous confirmed DM for that same user and workspace plus a current matching provider email
   and organization can fill the gap. A first contact with direct workspace evidence needs no history.
   Before handoff, check current authority, person settings and duplicate destinations for that merge.
-  The existing sender verifies the destination again. A read-only retry needs evidence of a lookup and
-  no saved delivery attempt. Read back uncertain deliveries without sending again.
+  The existing sender verifies the destination again. A connector authentication failure during a
+  directory call blocks the notice. Restore the Office connection and verify directory access first.
+  For `retry-notice-recipient`, supply the ticket key and, when more than one person notice is
+  blocked, the exact `noticeId`. A supplied ID must match that ticket even if only one notice
+  remains. The selected notice must have a qualifying lookup and no saved delivery attempt.
+  Retrying repeats the identity checks and can send the notice.
+  Read back uncertain deliveries without sending again.
 - **The one durable no-notice reason.** A verified merge older than the valid start of every enabled
   destination can never be sent. Its job keeps a `noMergeNotice` marker (`server/conversations/no-merge-notice.ts`)
   bound to the repository, issue, PR, merge SHA, merge time and a fingerprint of the direct settings

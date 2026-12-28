@@ -258,3 +258,21 @@ test.each([person, noWorkspace])('workspace proof must remain consistent until h
  expect(history[0].workspaceId).toBe('T999');
  expect(store.state.slackDeliveries).toHaveLength(0);
 });
+
+test('a ticket key cannot pick a recipient from multiple blocked notices', () => {
+ const {store}=setup();
+ configureNotices(store,{enabled:true,recipients:'both',workspace:'Fixture',mappings:''});
+ queueMergeNotice(store,{...request,reporter:{id:'reporter'}});
+ const entries=store.state.coordination!.notices!.entries;
+ expect(entries).toHaveLength(2);
+ for(const n of entries){
+  n.status='blocked';
+  (store.state.workLog??=[]).push({requestId:n.id,stage:'slack-recipient',status:'completed'} as any);
+ }
+ expect(()=>retryRecipientLookup(store,request.key)).toThrow('Multiple blocked');
+ expect(entries.map(n=>n.status)).toEqual(['blocked','blocked']);
+ retryRecipientLookup(store,request.key,entries[0].id);
+ expect(entries[1].status).toBe('blocked');
+ expect(entries[0].status).toBe('queued');
+ expect(entries[0].detail).toContain('can send');
+});
