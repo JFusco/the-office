@@ -15,6 +15,7 @@ test('replay leaves withdrawn entries absent and still journals other changes an
     try {
         expect(replay('JFusco/the-office', 621)).toEqual([]);
         expect(replay('jfusco/the-office', 2198)).toEqual([]);
+        expect(replay('jfusco/the-office', 2298)).toEqual([]);
         expect(readdirSync(root)).toEqual([]);
         expect(replay('other/the-office', 621)).toHaveLength(1);
         expect(replay('JFusco/the-office', 2206)).toHaveLength(1);

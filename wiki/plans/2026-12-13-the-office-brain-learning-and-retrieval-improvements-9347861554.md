@@ -5,7 +5,7 @@ evidence: ["server/knowledge/sharing/delivery-observation.ts", "src/knowledge/Le
 source_tool: "codex"
 source: "codex:/Users/joe.fusco/.codex/sessions/2026/12/13/rollout-2026-12-13T09-30-15-01a26fcf-bdfb-7d03-9be3-a7590aee9e82.jsonl"
 topics: ["planning-and-learning"]
-digest: "9347861554b6590617722231b5d7aa4fc0f9cc22991b3e83f3f4c54c210e63c6"
+digest: "e5c5848c82ac5382443898c7bd2e3c8cb0d6d0e89a2abcb5a9d1e9375c18210e"
 ---
 
 # The Office Brain — Learning and Retrieval Improvements
@@ -16,13 +16,12 @@ Improve how the Office remembers, retrieves, applies and validates knowledge acr
 
 The Office should learn from successful work and mistakes, give employees relevant guidance before they begin, recognize when existing advice is wrong, and explain what it has learned.
 
-Maintain three distinct responsibilities.
+Maintain two distinct responsibilities.
 
 | System | Responsibility | Access |
 |---|---|---|
 | **Office Brain** | Operational experience, project conventions, proven methods and lessons | Office-managed |
 | **External Brain** | Published technical expertise and industry guidance | Read-only |
-| **Project Memory** | Private task history, decisions and interactive agent handoffs | Explicitly authorized interactive sessions |
 
 Preserve existing approved lessons, evidence, revision history and privacy boundaries.
 
@@ -181,7 +180,7 @@ Extend the existing knowledge system without introducing another orchestrator or
 - Keep historical records readable. Missing historical verification remains unknown.
 - Preserve immutable assignment evidence, existing review boundaries and deterministic delivery controls.
 - Maintain the precedence of current project instructions and source evidence, followed by applicable Office lessons and then external Brain guidance.
-- Keep Project Memory private. The Office can learn from accepted work resulting from an interactive session without accessing the session itself.
+- The Office can learn from accepted work resulting from an interactive session without accessing the session itself.
 - Keep external Brain publication outside this workflow.
 - Introduce no additional model calls for ranking, automatic confirmation or reporting.
 
@@ -222,6 +221,6 @@ The improvement is complete when:
 - Cross-project promotion requires two genuinely independent confirmations.
 - Incorrect guidance can be suspended or withdrawn.
 - Joe can inspect how the Office learned something and what supports it.
-- Existing approved knowledge and private Project Memory remain protected.
+- Existing approved knowledge and private sessions remain protected.
 
 **Approval boundary:** This is the proposed plan for review. No implementation, issue creation, repository changes or deployment has started.

@@ -33,7 +33,7 @@ The pilot is off by default. With the Office server flag `OFFICE_HARPER_PREVIEW=
 
 Only a single completed engineering delivery can qualify. Harper checks accepted validation and closeout evidence against the locally available merge and its candidate parent. Missing history, mixed changes and private or curation evidence stop the suggestion. Eligible reviews omit other projects’ guidance and use the ordinary retrospective call. A validation check supports a **Proposed practice** only. Possible overlap or incomplete Brain coverage holds the wording back.
 
-**Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. Rating or opening a preview sends nothing to Brain. The preview reads no Project Memory records and supplies no suggestions to agents.
+**Useful** and **Skip** are reversible feedback in the project’s private database. The list keeps up to 100 outcomes per project. Rating or opening a preview sends nothing to Brain. The preview supplies no suggestions to agents.
 
 ### Harper authorization directory
 
@@ -234,7 +234,7 @@ Lessons shows the status, scope, checks, exclusions and sharing conditions of ea
 
 **Asking Harper** (`conversations/knowledge-conversations.ts`)
 
-Harper ranks matching lessons, earlier decisions, retrospectives and blocker resolutions against the question. She groups equivalent advice before applying limits and distinguishes hypotheses, approved guidance and checked methods. Only accepted project work enters the automated loop. Private Project Memory sessions remain outside it. Harper reads published Brain references without changing them.
+Harper ranks matching lessons, earlier decisions, retrospectives and blocker resolutions against the question. She groups equivalent advice before applying limits and distinguishes hypotheses, approved guidance and checked methods. Only accepted project work enters the automated loop. Private sessions remain outside it. Harper reads published Brain references without changing them.
 
 Only Joe can ask Harper a question, in Harper's chat. Letting Morgan forward a teammate's question to Harper is not built: no conversation so far has needed more than the supplied lessons, the unblock brief and the lookup. Revisit it if Morgan's replies show questions about past blockers or lessons that a lookup could not answer.
 
@@ -298,7 +298,7 @@ Open **Settings → Project settings → Employee initiative → Preview verifie
 
 Open a desk’s **Professional profile** to inspect sources, add a note, correct or retire a memory. A correction preserves prior wording and gives the new wording observation status. A discussion can use personal observations as untrusted context. Only relevant verified experience is eligible for ordinary work when initiative is enabled. Defined responsibilities remain visible without earned credit. A specialty starts developing with one verified assignment, becomes demonstrated with three and established with five across at least two contexts. Only aggregate strengths supported across multiple repositories can travel. The Office view excludes project discussions, private notes and assignments.
 
-The Office Brain connects saved employee records with their source assignments, meetings, recommendations and outcomes. Selecting a person or following a saved link prioritizes that record on a bounded graph page. Review Table transcripts distinguish observations, recommendations and author decisions. The daily briefing shows project activity and separates known estimated cost from runs without cost data. Harper's existing lesson checks and approval requirements still govern shared guidance. No discussion writes to external Brain or imports private Project Memory.
+The Office Brain connects saved employee records with their source assignments, meetings, recommendations and outcomes. Selecting a person or following a saved link prioritizes that record on a bounded graph page. Review Table transcripts distinguish observations, recommendations and author decisions. The daily briefing shows project activity and separates known estimated cost from runs without cost data. Harper's existing lesson checks and approval requirements still govern shared guidance. No discussion writes to external Brain or imports private sessions.
 
 ### How a project change reaches Harper
 

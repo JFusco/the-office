@@ -25,7 +25,7 @@ export function LessonsView({ project, snapshot, refresh }: { project: string; s
         <PanelHeader id="lessons-heading" icon={<CheckCircle2 size={26}/>}>Project guidance</PanelHeader>
         {current ? <>
             <p className={cx(eyebrow, 'mb-2 wrap-anywhere')}>{curator} · {current.project?.name || project}</p>
-            <p className={mutedCopy}>What the team has learned from work in The Office. Private reports stay in Project Memory on your Mac.</p>
+            <p className={mutedCopy}>What the team has learned from work in The Office.</p>
             <div role="group" aria-label="Guidance sections" className="my-4 flex flex-wrap gap-control-gap">
                 {sections.map(([label, count]) => <Button key={label} aria-pressed={section === label}
                     variant={section === label ? 'primary' : 'secondary'} onClick={() => select(label)}>

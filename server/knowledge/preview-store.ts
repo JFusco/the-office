@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Store } from '../store/store';
 import { learningDigest } from './digest';
 
-const projects = ['accessibility-standards', 'brain', 'cms-field-vocabulary', 'module-catalog', 'project-memory', 'ui-design-brain'];
+const projects = ['accessibility-standards', 'brain', 'cms-field-vocabulary', 'module-catalog', 'ui-design-brain'];
 const command = z.discriminatedUnion('action', [
     z.object({ action: z.literal('configure-brain-suggestions'), enabled: z.boolean() }).strict(),
     z.object({ action: z.literal('rate-brain-suggestion'), key: z.string().length(64), rating: z.enum(['Useful', 'Skip']).nullable() }).strict(),

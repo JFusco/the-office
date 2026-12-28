@@ -149,7 +149,7 @@ test('a new recommendation can use candidate validation without claiming a resul
     const reopened = previewStore(store);
     expect(reopened.apply({ action: 'configure-brain-suggestions', enabled: false })).toBe(true);
     expect(suggestionPage([reopened])).toMatchObject({ useful: 1, projects: [{ enabled: false }] });
-    store.project.repository = 'elsewhere/project-memory';
+    store.project.repository = 'elsewhere/' + store.project.id;
     expect(reopened.apply(rate)).toBe(false);
     expect(() => previewStore(store)).toThrow();
 });

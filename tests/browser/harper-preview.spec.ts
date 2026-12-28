@@ -19,7 +19,7 @@ test('private Brain suggestions stay local across filters and allow changing or 
     await entriesSettled(page);
     const writes: string[] = [];
     page.on('request', request => { if (request.method() !== 'GET') writes.push(request.postDataJSON().action); });
-    await filter.selectOption('Project Memory');
+    await filter.selectOption('CMS Field Vocabulary');
     await expect(list.getByRole('article')).toHaveCount(1);
     await list.getByText('Evidence and coverage').click();
     await expect(list.getByText(/No independent result/)).toBeVisible();
@@ -35,7 +35,7 @@ test('private Brain suggestions stay local across filters and allow changing or 
     await useful.click();
     await expect(useful).toHaveAttribute('aria-pressed', 'true');
     await open();
-    await filter.selectOption('Project Memory');
+    await filter.selectOption('CMS Field Vocabulary');
     await expect(toggle).toBeChecked();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
@@ -46,7 +46,7 @@ test('private Brain suggestions stay local across filters and allow changing or 
     await expect(list.getByText(/No suggestions to review/)).toBeVisible();
     await expect(list.getByText(/Already covered by Brain/)).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await filter.selectOption('Project Memory');
+    await filter.selectOption('CMS Field Vocabulary');
     await expect(useful).toHaveAttribute('aria-pressed', 'true');
     await list.getByText('Evidence and coverage').click();
     await expect(list.getByText('Brain coverage')).toBeVisible();
