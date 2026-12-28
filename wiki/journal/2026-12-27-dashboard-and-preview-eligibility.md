@@ -2,7 +2,8 @@
 topics: [planning-and-learning]
 plans: []
 issue: 'https://github.com/jfusco/the-office/issues/2474'
-pr: pending
+pr: 'https://github.com/jfusco/the-office/pull/2475'
+issues: ['https://github.com/jfusco/the-office/issues/2474']
 ---
 
 # Dashboard and preview eligibility
