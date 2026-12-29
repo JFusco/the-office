@@ -1,3 +1,4 @@
+import { deliveryVisit } from '../../src/contracts/ticket-progress';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { restoreInPlace } from './restore-state';
 import { mkdirSync } from 'node:fs';
@@ -233,6 +234,11 @@ export class Store {
             if (active)
                 return null;
             const claim: WorkClaim = { id: randomUUID(), work, owner, stage, lane, status: 'running', claimedAt: this.clock.now().toISOString(), endedAt: '' };
+            const job = work.kind === 'delivery' && this.state.coordination?.jobs?.find(j => j.id === work.id && j.stage === stage);
+            if (job) {
+                claim.deliveryVisit = deliveryVisit(work.projectId, job);
+                if (job.stop) claim.deliveryStop = job.stop.at;
+            }
             this.statement('INSERT INTO work_claims VALUES(?,?,?,?)').run(claim.id, workKey(work), claim.status, JSON.stringify(claim));
             recordAdmission(this.db, 'claim', claim.id, claim.claimedAt);
             return claim;

@@ -50,7 +50,7 @@ function offices(limit = 1) {
     return office;
 }
 const reply = { handoffProject: '', pickupChange: null, reply: 'Synthetic response', notifyRoles: [], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [] };
-test('the project summaries and the snapshot count and show the outbox as it reads now: a stop a harness repair covers is left out of both', () => {
+test('a repair wait stays visible without counting either the unowned failure or the wait as a decision', () => {
     const office = offices(), cms = office.get('cms-field-vocabulary');
     cms.store.state.coordination!.jobs = [{ id: 'job', key: 'GH-173', status: 'blocked', stage: 'lead-pr', requestedAt: '2026-11-19T19:00:00Z', detail: 'Error: Worktree is missing', head: 'abc1234', stop: { kind: 'unclassified', at: '2026-11-19T19:46:40.000Z' }, steps: [], pr: 176, prUrl: 'https://example.test/pr/176', retry: { attempts: 3, nextAt: '', history: [], exhausted: true } }] as any;
     const needsYou = () => office.summaries().find(summary => summary.id === 'cms-field-vocabulary')!.needsYou;
@@ -59,7 +59,10 @@ test('the project summaries and the snapshot count and show the outbox as it rea
     expect(shown()).toContain('ticket-job:job');
     const at = cms.store.clock.now().toISOString();
     markAwaitingRepair(cms.store.state, 'cms-field-vocabulary', { kind: 'delivery', id: 'job' }, 'lead-pr', { since: at, progressAt: at });
-    expect(needsYou()).toBe(before - 1);
+    expect(needsYou()).toBe(before);
+    expect(office.snapshot('cms-field-vocabulary').outbox.find(a => a.id === 'ticket-job:job')).toMatchObject({
+        status: 'watching', delivery: { state: 'waiting', phase: 'Waiting · harness repair' },
+    });
     expect(shown()).not.toContain('ticket-job:job');
     unmark(cms.store.state);
     expect(needsYou()).toBe(before);

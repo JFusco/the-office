@@ -115,3 +115,86 @@ test('Close dismisses the outbox drawer when the open item is removed', async ({
     await drawer.getByRole('button',{name:'Close details',exact:true}).click();
     await expect(drawer).toHaveCount(0);
 });
+
+test('a QA reply stays with the original stop across interruption, a second stop and replacement of the candidate', async ({ page, request }) => {
+    const project = 'brain', ticket = 'GH-255', id = 'qa', at = '2026-12-03T03:00:00.000Z';
+    const job = { id, key: ticket, stage: 'validate', status: 'blocked', requestedAt: at, steps: [], head: 'a'.repeat(40),
+        stop: { at, kind: 'unclassified' }, detail: 'Verification stopped at the browser test.', pr: 0, prUrl: '' };
+    const delivery = { visit: 'first', phase: 'Stopped · verification', state: 'blocked', owner: '', next: '', operation: '' };
+    const item = { id: 'ticket-job:' + id, role: 'pm', status: 'open', ticket, title: 'Verify the changes', detail: job.detail,
+        createdAt: at, updatedAt: at, url: '', delivery };
+    const messages: Record<string, unknown>[] = [];
+    async function publish() {
+        const response = await request.post('/__fixture/snapshot?project=brain', { data: { outbox: [item], messages,
+            teamQueue: [{ project, projectName: 'Brain', job, progress: delivery }], pmQueue: [], progression: [] } });
+        expect(response.ok()).toBe(true);
+    }
+    await publish();
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.route('**/api/messages?project=brain', async route => {
+        const message = route.request().postDataJSON();
+        messages.push({ ...message, requestId: message.id, from: 'human', to: 'pm', status: 'queued', createdAt: at,
+            sessionId: '', error: '', recipients: [], receipts: [] });
+        await publish();
+        await route.fulfill({ status: 202, json: { accepted: true, id: message.id } });
+    });
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption(project);
+    const dock = page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true });
+    await dock.click();
+    await page.getByRole('button', { name: 'Stopped 1', exact: true }).click();
+    const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
+    await expect(card).toContainText(delivery.phase);
+    await card.focus();
+    await page.keyboard.press('Enter');
+    const detail = page.locator('[data-outbox-detail]');
+    const reply = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
+    await reply.fill('What happened during verification?');
+    await detail.getByRole('button', { name: 'Send reply', exact: true }).dblclick();
+    await expect(detail).toContainText('Queued ·');
+    expect(messages).toMatchObject([{ deliveryVisit: 'first', actionId: item.id, recheck: false }]);
+    messages[0].status = 'interrupted';
+    await publish();
+    await expect(detail).toContainText('Interrupted ·');
+    await reply.fill('Unsent draft about the first stop');
+    job.stop.at = '2026-12-03T04:00:00.000Z';
+    delivery.visit = 'next-stop';
+    delivery.operation = 'Board move verified. The delivery stage still needs verification.';
+    messages[0].status = 'answered';
+    await publish();
+    await expect(reply).toHaveValue('');
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await expect(detail).toContainText('Board move verified');
+    await expect(detail).toContainText('Stopped · verification');
+    await expect(detail).not.toContainText(/Handled|Finished/);
+    await reply.fill('Unsent draft about the second stop');
+    job.head = 'b'.repeat(40);
+    Object.assign(delivery, { visit: 'new-head', operation: '' });
+    await publish();
+    await expect(reply).toHaveValue('');
+    item.status = 'watching';
+    Object.assign(delivery, { phase: 'Waiting · automatic retry of verification', state: 'waiting', owner: 'Office', next: 'Retry at the scheduled time.' });
+    await publish();
+    await expect(detail).toContainText(delivery.phase);
+    await expect(reply).toHaveCount(0);
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await page.getByRole('button', { name: 'Back to Stopped', exact: true }).click();
+    await expect(card).toBeFocused();
+    await expect(card).toContainText(delivery.phase);
+    await expect(card).not.toContainText('Reply received');
+    expect(messages).toHaveLength(1);
+    await page.reload();
+    await page.getByLabel('Office project').selectOption(project);
+    await expect(dock).toBeVisible();
+    await page.getByRole('button', { name: /^PM queue \d+:/ }).click();
+    const queue = page.getByRole('complementary', { name: 'PM queue', exact: true });
+    await queue.getByRole('button', { name: 'Brain 1', exact: true }).click();
+    await queue.getByRole('button', { name: /^Waiting for the next step/ }).click();
+    await expect(queue.getByRole('region', { name: 'Waiting for the next step' })).toContainText(delivery.phase);
+    await dock.click();
+    await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
+    await expect(card).toContainText(delivery.phase);
+    await card.click();
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await expect(reply).toHaveCount(0);
+});

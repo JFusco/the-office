@@ -1083,6 +1083,7 @@ export interface AzurePR {
     }[];
 }
 export interface HumanAction {
+    delivery?: import('./contracts/ticket-progress').DeliveryProgress;
     maintenanceReadback?: 'original-vendor';
     /** Revision of the evidence used to project this item, paired with the resulting display timestamp. */
     projectedRevision?: { updatedAt: string; value: string };
@@ -1100,6 +1101,8 @@ export interface HumanAction {
     ownerSteps?: OwnerSteps;
 }
 export interface TeamMessage {
+    /** The delivery stop this question concerned. Absent on historical messages. */
+    deliveryVisit?: string;
     /** Only a newly admitted human check has a binding. Legacy messages retain the original boolean. */
     recheckTarget?: { kind: import('./conversations/recheck').RecheckKind; proof: string; requestedRevision?: string; revision?: string; slackSubject?: string };
     submittedBodyDigest?: string;
@@ -1291,6 +1294,7 @@ export interface OfficeSnapshot {
         repository?: string;
         projectName: string;
         job: TicketJob;
+        progress?: import('./contracts/ticket-progress').DeliveryProgress;
         writerRecovery?: import('./contracts/writer-restart').WriterRecoveryView;
     }[];
     pmQueue?: {

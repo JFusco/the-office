@@ -52,7 +52,7 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     // Only the current project's pickup is in the snapshot; another project's lane is not named.
     const pickupOf = (project: string) => project === snapshot.project?.id ? parkPickup(snapshot) : undefined;
     for (const [identity, { project, projectName, repository, job }] of jobs) {
-        if (job.status === 'completed')
+        if (job.status === 'completed' && (!jobs.get(identity)?.progress || jobs.get(identity)?.progress?.state === 'passed'))
             continue;
         const retry = job.retry?.nextAt, wait = job.status === 'watching' && !job.mergeCommit ? readinessWait(job) : undefined;
         const next = deliveryAction(job, undefined, pickupOf(project));
@@ -127,6 +127,19 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
             row.detail = readable.cause;
             row.next = readable.action;
         }
+    }
+    for (const row of rows) {
+        const delivery = jobs.get(row.project + ':' + row.key);
+        const progress = delivery?.progress;
+        if (!delivery || !progress || row.id !== 'delivery:' + delivery.job.id) continue;
+        row.group = progress.state === 'working' ? 'active' : progress.state === 'queued' ? 'queued' :
+            progress.state === 'waiting' ? 'waiting' : 'stopped';
+        row.phase = progress.phase;
+        if (delivery.writerRecovery && delivery.writerRecovery.phase === progress.phase)
+            row.writerRecovery = delivery.writerRecovery;
+        row.next = progress.next;
+        const detail = delivery.job.status === 'working' && progress.state !== 'working' ? '' : row.detail;
+        row.detail = [detail, progress.operation].filter(Boolean).join(' ');
     }
     // Keep the originating blocker alongside the current dependency or read-back action.
     for (const row of rows) {

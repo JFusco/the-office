@@ -1,3 +1,4 @@
+import { deliveryVisit } from '../../src/contracts/ticket-progress';
 import { DISCUSSION_OWNERSHIP } from '../conversations/prompts/discussion-ownership';
 import { decisionHistory, HISTORY_RULE } from '../conversations/prompts/decision-history';
 import { chatDelivery } from './chat-delivery';
@@ -19,6 +20,9 @@ export function canFileGithubIssue(role: Role, message: TeamMessage, brief: stri
 function followupAction(store: Store, message: TeamMessage, readWriterOutbox?: () => HumanAction[]) {
     if (!message.actionId?.startsWith('ticket-job:'))
         return store.state.outbox.find(action => action.id === message.actionId);
+    const job = store.state.coordination?.jobs?.find(j => message.actionId === 'ticket-job:' + j.id && j.key === message.ticket);
+    if (message.deliveryVisit && (!job || message.deliveryVisit !== deliveryVisit(store.project.id, job)))
+        return { id: message.actionId, ticket: message.ticket, detail: 'This question concerns an earlier delivery stop.' };
     const at = store.clock.now();
     const outbox = readWriterOutbox ? readWriterOutbox() : currentOutbox(store, store.state, job =>
         message.actionId === `ticket-job:${job.id}` && job.key === message.ticket

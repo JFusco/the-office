@@ -22,3 +22,16 @@ export interface JiraQueueProgress {
     at: string;
     progress: TicketProgress;
 }
+
+/** Read-only projection. A chat reply can describe this visit but cannot advance it. */
+export interface DeliveryProgress extends TicketProgress {
+    decision?: true;
+    operation?: string;
+    request?: string;
+}
+
+/** A stop can recur on an unchanged head. Poll, board and heartbeat timestamps are deliberately absent. */
+export function deliveryVisit(project: string, job: TicketJob, stop = job.stop?.at) {
+    return JSON.stringify([project, job.id, job.key, job.requestedAt, job.stage, job.head || job.candidateBase, job.mergeCommit,
+        stop, job.parked?.at, job.stoppedCard?.id, job.steps?.length, job.steps?.at(-1)?.workerId]);
+}

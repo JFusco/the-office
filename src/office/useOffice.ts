@@ -178,6 +178,7 @@ export function useOffice() {
         body: string;
         recheck: boolean;
         recheckRevision?: string;
+        deliveryVisit?: string;
     }) => {
         if (switching || current.current !== project || snapshot?.project?.id !== project)
             throw new Error('Wait for the selected project to load');

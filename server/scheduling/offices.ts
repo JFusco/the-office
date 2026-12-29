@@ -10,7 +10,7 @@ import { deliveryTeamQueue } from './delivery-team-queue';
 import { QuotaRouting } from '../workers/quota/routing';
 import { QuotaObservations } from '../workers/quota/observations';
 import { jiraQueueProgress } from '../jira-azure/queue-progress';
-import { currentOutbox } from '../conversations/current-outbox';
+import { actionableCount } from '../../src/conversations/outbox-summary';
 import { reconcileConversation } from '../conversations/reconcile-conversation';
 import { maintainAssessmentWork } from '../features/handoff/maintenance';
 import { reconcileStoppingClaims } from './stopping-claims';
@@ -213,18 +213,26 @@ export class Offices {
     }
     get(id = PROJECTS[0].id) { projectById(id); return this.entries.get(id)!; }
     /** `progressions` holds the delivery projection of each entry the caller has already computed. */
-    summaries(progressions?: Map<unknown, ReturnType<Offices['projection']>>) {
+    summaries(progressions?: Map<unknown, ReturnType<Offices['projection']>>, teamQueue?: ReturnType<typeof deliveryTeamQueue>, questions = this.questions()) {
         return [...this.entries.values()].map(entry => {
             const progression = progressions?.get(entry) ?? this.projection(entry);
+            const team = teamQueue ?? deliveryTeamQueue(entry.store, progression, this.sessions);
+            const jobs = new Map(team.filter(row => row.project === entry.store.project.id).map(row => [row.job.id, row.progress]));
+            const countsAs = (item: (typeof progression)[number], state: 'working' | 'queued') => {
+                const job = item.work.kind === 'delivery' && jobs.get(item.work.id);
+                return job ? job.state === state : item.eligibility.state === (state === 'working' ? 'running' : 'runnable');
+            };
             return { id: entry.store.project.id, name: entry.store.project.name, provider: entry.store.project.provider, paused: entry.store.state.paused,
-                working: progression.filter(item => item.eligibility.state === 'running').length,
-                queued: progression.filter(item => item.eligibility.state === 'runnable').length,
-                needsYou: employeeDecisionCount(entry.store) + currentOutbox(entry.store).filter(o => o.status === 'open').length };
+                working: progression.filter(item => countsAs(item, 'working')).length,
+                queued: progression.filter(item => countsAs(item, 'queued')).length,
+                needsYou: employeeDecisionCount(entry.store) + questions.filter(round => round.projectId === entry.store.project.id).length +
+                    actionableCount({ ...entry.store.state, outbox: writerOutbox(entry.store, entry.store.state, team) }) };
         });
     }
     snapshot(id = PROJECTS[0].id) {
         const store = this.get(id).store, recipient = checkedProjectKey(store.project);
-        const scoped=knowledgeOfficeState(id,store.state,recipient,store),progressions=new Map([...this.entries.values()].map(entry => [entry, this.projection(entry)])),teamQueue=[...progressions].flatMap(([entry, progression]) => deliveryTeamQueue(entry.store, progression, this.sessions));return { ...scoped, pilotResumes: resumablePilots(store), ...(previewEnabled() && { brainSuggestions: true }), employeeDecisions:employeeDecisionCount(store), activeMeeting:activeMeeting(store), maintenance: publicMaintenance(this.get(id).store.project, scoped, cmsHandoffView(this.get(id).store)), featureQuestions: this.questions(), featurePlanning: { assessment: featurePolicy(id, FEATURE_PLANNING).assessment.enabled, progression: featurePolicy(id, FEATURE_PLANNING).progression, policyDigest: featurePolicy(id, FEATURE_PLANNING).digest }, slackDeliveries: projectSlackDeliveries(this.get(id).store.state), preferences: this.preferences.read(), it: diagnosticSnapshot(this.get(id).store), serviceInstanceId: this.serviceInstanceId, snapshotSequence: ++this.snapshotSequence, outbox: writerOutbox(this.get(id).store, scoped, teamQueue), dailyCTO: this.control.summaries(), officeKnowledge: officeKnowledgeSnapshot(id,this.control.knowledge?.(),store.state.knowledge,recipient), progression: [...progressions.values()].flat().map(({ work, stage, rank, enqueuedAt, eligibility }) => ({ work, stage, rank, enqueuedAt, eligibility })), sessionVisibility: this.sessions.forProject(this.get(id).store), serverTime: new Date().toISOString(), projects: this.summaries(progressions), ctoGoals: [...this.entries.values()].flatMap(({ store }) => store.state.goals || []), ctoMessages: [...this.entries.values()].flatMap(({ store }) => { const ids = new Set(store.state.messages.filter(m => m.to === 'cto' || m.from === 'cto' || m.recipients.includes('cto')).map(m => m.requestId)); return store.state.messages.filter(m => ids.has(m.requestId)).map(m => ({ ...m, contextProject: store.project.name })); }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), jiraQueueProgress: [...this.entries.values()].flatMap(({store}) => jiraQueueProgress(store.project, store.state, store.clock.now())), teamQueue, pmQueue: [...new Map([...this.entries.values()].flatMap(({ store }) => (store.state.coordination?.listener.reviews || []).map(review => ({ project: store.project.id, projectName: store.project.name, review }))).map(row => [`${row.project}:${row.review.key}`, row])).values()].sort((a, b) => a.review.queuedAt.localeCompare(b.review.queuedAt)) }; }
+        const questions = this.questions();
+        const scoped=knowledgeOfficeState(id,store.state,recipient,store),progressions=new Map([...this.entries.values()].map(entry => [entry, this.projection(entry)])),teamQueue=[...progressions].flatMap(([entry, progression]) => deliveryTeamQueue(entry.store, progression, this.sessions));return { ...scoped, pilotResumes: resumablePilots(store), ...(previewEnabled() && { brainSuggestions: true }), employeeDecisions:employeeDecisionCount(store), activeMeeting:activeMeeting(store), maintenance: publicMaintenance(this.get(id).store.project, scoped, cmsHandoffView(this.get(id).store)), featureQuestions: questions, featurePlanning: { assessment: featurePolicy(id, FEATURE_PLANNING).assessment.enabled, progression: featurePolicy(id, FEATURE_PLANNING).progression, policyDigest: featurePolicy(id, FEATURE_PLANNING).digest }, slackDeliveries: projectSlackDeliveries(this.get(id).store.state), preferences: this.preferences.read(), it: diagnosticSnapshot(this.get(id).store), serviceInstanceId: this.serviceInstanceId, snapshotSequence: ++this.snapshotSequence, outbox: writerOutbox(this.get(id).store, scoped, teamQueue), dailyCTO: this.control.summaries(), officeKnowledge: officeKnowledgeSnapshot(id,this.control.knowledge?.(),store.state.knowledge,recipient), progression: [...progressions.values()].flat().map(({ work, stage, rank, enqueuedAt, eligibility }) => ({ work, stage, rank, enqueuedAt, eligibility })), sessionVisibility: this.sessions.forProject(this.get(id).store), serverTime: new Date().toISOString(), projects: this.summaries(progressions, teamQueue, questions), ctoGoals: [...this.entries.values()].flatMap(({ store }) => store.state.goals || []), ctoMessages: [...this.entries.values()].flatMap(({ store }) => { const ids = new Set(store.state.messages.filter(m => m.to === 'cto' || m.from === 'cto' || m.recipients.includes('cto')).map(m => m.requestId)); return store.state.messages.filter(m => ids.has(m.requestId)).map(m => ({ ...m, contextProject: store.project.name })); }).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), jiraQueueProgress: [...this.entries.values()].flatMap(({store}) => jiraQueueProgress(store.project, store.state, store.clock.now())), teamQueue, pmQueue: [...new Map([...this.entries.values()].flatMap(({ store }) => (store.state.coordination?.listener.reviews || []).map(review => ({ project: store.project.id, projectName: store.project.name, review }))).map(row => [`${row.project}:${row.review.key}`, row])).values()].sort((a, b) => a.review.queuedAt.localeCompare(b.review.queuedAt)) }; }
     private triageInitialized = false;
     async tick(now = new Date()) {
         if (this.step('tick: fence', () => this.fenced())) return;

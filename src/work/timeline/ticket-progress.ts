@@ -42,6 +42,8 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
         return jiraProgress(ticket);
     const jobs = snapshot.teamQueue?.filter(r => r.project === project).map(r => r.job) || [];
     const job = currentJob(jobs, key) ?? (local ? currentJob(snapshot.coordination?.jobs || [], key) : undefined);
+    const projection = job && snapshot.teamQueue?.find(item => item.project === project && item.job.id === job.id)?.progress;
+    if (projection) return row?.detail ? { ...projection, cause: row.detail } : projection;
     const visit = job ? [job.id, job.stage, job.status, job.steps?.length || 0, job.repairCycle?.phase].join('/') : row?.id || key;
     if (job?.status === 'completed') return {phase: 'Delivery complete', owner: '', next: '', state: 'passed', visit};
     if (job?.mergeApprovalRequired)

@@ -13,7 +13,7 @@ import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } 
 import { MessageCircle, Send, ArrowRight, ExternalLink } from '../ui/icons';
 import { Button, Select, TextLink, cx, errorText, field, focusRing, mutedCopy, sectionClass, summary } from '../ui';
 import { ROLE_NAMES, slackMessageUrl, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
-export type SendMessage=(input:{id:string;role:Role;ticket:string;actionId:string;body:string;recheck:boolean;recheckRevision?:string})=>Promise<unknown>;
+export type SendMessage=(input:{id:string;role:Role;ticket:string;actionId:string;body:string;recheck:boolean;recheckRevision?:string;deliveryVisit?:string})=>Promise<unknown>;
 
 type ConversationDraft = {
   body: string;
@@ -49,7 +49,14 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
   const [localDrafts] = useState(createConversationDrafts);
   const drafts = useContext(DrawerNavigation)?.drafts ?? localDrafts;
   const [ticket, setTicket] = useState(initialTicket);
-  const key = JSON.stringify([snapshot.project?.id, role, actionId, ticket]);
+  const visit = snapshot.outbox.find(item => item.id === actionId && item.ticket === ticket)?.delivery?.visit;
+  const key = JSON.stringify([snapshot.project?.id, role, actionId, ticket, visit]);
+  const deliveryReply = (message: TeamMessage) => {
+    if (!message.actionId.startsWith('ticket-job:')) return;
+    const progress = snapshot.outbox.find(item => item.id === message.actionId && item.ticket === message.ticket)?.delivery;
+    if (!progress || !message.deliveryVisit) return 'Reply received · delivery status separate';
+    return message.deliveryVisit === progress.visit ? 'Reply received · ' + progress.phase : 'Reply received · earlier delivery stop';
+  };
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key), () => undefined);
   const history=useRef<HTMLDivElement>(null),follow=useRef(true);
   const pool=role==='cto'?(snapshot.ctoMessages?.length?snapshot.ctoMessages:snapshot.messages):snapshot.messages;
@@ -103,7 +110,7 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
       return;
     }
     if (recheck && !check) return;
-    const payload = { role, ticket, actionId, body: text.trim(), recheck, ...(recheck && check && { recheckRevision: check.revision }) };
+    const payload = { role, ticket, actionId, body: text.trim(), recheck, ...(visit && { deliveryVisit: visit }), ...(recheck && check && { recheckRevision: check.revision }) };
     const content = JSON.stringify(payload);
     const pending = previous?.content === content ? previous : { content, body: payload.body, id: crypto.randomUUID() };
     drafts.set(key, { body: text, pending, sending: true });
@@ -145,7 +152,7 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
     <div ref={history} tabIndex={0} onScroll={()=>{const el=history.current;if(el)follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}} className={cx('flex flex-col gap-3 overflow-auto rounded-4 wrap-anywhere',focusRing,'max-h-history max-dock:max-h-history-compact',fill?'my-2.5 shrink-0':'my-4')} role="log" aria-label="Team conversation" aria-live="polite" aria-relevant="additions text">
       {!messages.length?<div className="rounded-9 border border-dashed border-chat-empty-line p-5 text-chat-empty"><MessageCircle size={23}/><p className="text-13 leading-relaxed">{role==='it'?`Ask ${displayName('it')} about connections, service failures, or recovery.`:role==='knowledge'?`Ask ${displayName('knowledge')} what the team has learned, why something keeps recurring, or how last week went.`:role==='cto'?'Bring an idea, refine a project goal, or discuss what should come next.':`Talk to ${displayName('pm')} about requirements, priorities, or anything the team needs to know.`}</p><small className="block text-11 leading-relaxed">{role==='it'?`${displayName('it')} checks operational evidence and tells you exactly what to do when human action is needed.`:role==='knowledge'?`${displayName('knowledge')} learns from accepted work, follows blockers through their owners and reports research availability. Change lessons with the buttons below.`:role==='cto'?`${displayName('cto')} holds goals and priorities, and gives direction to the Delivery Team through ${displayName('pm')}.`:snapshot.project?.provider==='github'?`Ask ${displayName('pm')} to draft or create a GitHub issue, inspect Actions, or coordinate CMS maintenance.`:`Ask ${displayName('pm')} to send a Slack message to a person or channel, including anyone to @mention.`}</small></div>:null}
       {messages.map(m=><article key={m.id} data-chat-message={m.from==='human'?'human':'team'} className={cx('rounded-11 border px-4 py-3',m.from==='human'?'ml-4 border-chat-human-line bg-chat-human':'mr-4 border-chat-team-line bg-chat-team')}><header className="flex justify-between gap-2.5 text-12"><strong>{m.from==='human'?'You':displayName(m.from)}</strong><time className="text-10 text-chat-time">{officeTime(m.createdAt)}</time></header><MessageText body={m.body} team={m.from!=='human'}/>
-        {m.from==='human'?<small className={cx('block text-10 leading-relaxed',!recoveredHandoffs.has(m.id)&&!resolvedSlack(m)&&(m.status==='failed'||m.status==='interrupted')?'text-delivery-failed':'text-delivery-state')}>{supersededSlack(m)?'Superseded · verified follow-up':resolvedSlack(m)?'Delivery confirmed':m.status==='queued'?(snapshot.paused?'Queued · office paused':m.to==='cto'?`Queued · ${displayName('cto')} will read this after the current CTO reply`:'Queued · waiting for a free desk'):m.status==='working'?'Being read by the team':recoveredHandoffs.has(m.id)?'Resolved · Ellis replied':historicalHandoffs.has(m.id)?'Ellis’s handoff is unconfirmed':resolvedByRetry(m)?'Resolved · completed retry verified':requests.get(m.id)?handoffStatusLabel[requests.get(m.id)!.status]:m.status==='answered'?m.recheckNote||(m.actionId&&snapshot.outbox.some(a=>a.id===m.actionId&&a.status==='open')?'Reply received · follow-up still open':'Handled'):m.status==='interrupted'?'Interrupted · check the saved session':'Could not finish'}</small>:null}
+        {m.from==='human'?<small className={cx('block text-10 leading-relaxed',!recoveredHandoffs.has(m.id)&&!resolvedSlack(m)&&(m.status==='failed'||m.status==='interrupted')?'text-delivery-failed':'text-delivery-state')}>{supersededSlack(m)?'Superseded · verified follow-up':resolvedSlack(m)?'Delivery confirmed':m.status==='queued'?(snapshot.paused?'Queued · office paused':m.to==='cto'?`Queued · ${displayName('cto')} will read this after the current CTO reply`:'Queued · waiting for a free desk'):m.status==='working'?'Being read by the team':recoveredHandoffs.has(m.id)?'Resolved · Ellis replied':historicalHandoffs.has(m.id)?'Ellis’s handoff is unconfirmed':resolvedByRetry(m)?'Resolved · completed retry verified':requests.get(m.id)?handoffStatusLabel[requests.get(m.id)!.status]:m.status==='answered'?m.recheckNote||deliveryReply(m)||(m.actionId&&snapshot.outbox.some(a=>a.id===m.actionId&&a.status==='open')?'Reply received · follow-up still open':'Handled'):m.status==='interrupted'?'Interrupted · check the saved session':'Could not finish'}</small>:null}
         {m.from==='human'&&m.status==='answered'&&m.recheckNote&&requests.get(m.id)?<small className="block text-10 leading-relaxed text-delivery-state">{m.recheckNote}</small>:null}
         {m.recipients.some(role=>role!=='it'||!handoffStates.get(m.id))?<div className="my-2 flex items-center gap-1.5 text-11 leading-normal text-chat-receipt"><ArrowRight size={12}/> Passed to {m.recipients.filter(role=>role!=='it'||!handoffStates.get(m.id)).map(displayName).join(', ')}</div>:null}
         {handoffStates.get(m.id)?<div className="my-2 flex items-center gap-1.5 text-11 leading-normal text-chat-receipt"><ArrowRight size={12}/> {displayName('it')} · {handoffStatusLabel[handoffStates.get(m.id)!.status]}{handoffStates.get(m.id)?.error?<span className={errorText}>{withoutIdentifiers(handoffStates.get(m.id)!.error!)}</span>:null}</div>:null}

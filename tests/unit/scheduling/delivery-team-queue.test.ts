@@ -87,7 +87,7 @@ test('the served wait comes from the exact scheduled decision without creating a
         expect(snapshot.projects.find(project => project.id === f.store.project.id)?.needsYou).toBe(0);
         expect(() => office.get(f.store.project.id).conversations.enqueue({
             id: crypto.randomUUID(), ticket: job.key, actionId: item!.id, role: 'pm', body: 'Please retry',
-        })).toThrow('Outbox item does not match');
+        })).toThrow('The Office is tracking this item. Refresh the outbox before replying.');
         expect(f.store.state).toEqual(before);
         expect(f.state.calls).toEqual([]);
 
@@ -149,9 +149,9 @@ test('both surfaces report the original expired stop until a claim, repair hold 
     expect(item).toMatchObject({ status: 'open', nextAction: expect.stringContaining('The operator decides any separate recovery.') });
 
     const claim = f.store.claimWork({ projectId: project, kind: 'delivery', id: job.id }, 'fixture stop', 'update-base', 'delivery')!;
-    expect(row()).toMatchObject({ group: 'active' });
-    expect(row().writerRecovery).toBeUndefined();
-    expect(actionFor(await messages(office, f.store), job)?.nextAction).toBeUndefined();
+    // A claim for a different stage has no authority to mark this writer as working.
+    expect(row()).toMatchObject({ group: 'stopped', phase: expired.phase });
+    expect(actionFor(await messages(office, f.store), job)?.nextAction).toBe(item.nextAction);
     f.store.finishClaim(claim.id, 'interrupted');
     markAwaitingRepair(f.store.state, project, { kind: 'delivery', id: job.id }, job.stage, { since: now.toISOString(), progressAt: now.toISOString() });
     expect(row().writerRecovery).toBeUndefined();
@@ -248,7 +248,9 @@ test('a cross-project prerequisite wins until scheduler read-back verifies it co
     const row = () => pmQueueItems(office.snapshot(project)).find(row => row.key === job.key);
     expect(row()).toMatchObject({ group: 'waiting', waitingOnPrerequisite: true });
     expect(row()?.writerRecovery).toBeUndefined();
-    expect(actionFor(await messages(office, store), job)?.nextAction).toBeUndefined();
+    expect(actionFor(await messages(office, store), job)).toMatchObject({
+        status: 'watching', delivery: { state: 'waiting', next: row()?.next },
+    });
     observed.complete = true;
     expect(writerRecoveryView(store, job, now)).toBeUndefined();
     expect(row()).toMatchObject({ group: 'stopped', waitingOnPrerequisite: false, phase: 'Stopped · ordinary restart window expired' });

@@ -1,3 +1,4 @@
+import { deliveryProgress } from './delivery-progress';
 import type { OfficeSnapshot } from '../../src/shared';
 import { writerRecoveryView } from '../delivery/attempts/writer-recovery-view';
 import type { Store } from '../store/store';
@@ -11,6 +12,7 @@ export function deliveryTeamQueue(
     sessions?: Pick<SessionBridge, 'forProject'>,
 ): NonNullable<OfficeSnapshot['teamQueue']> {
     const at = store.clock.now(), { id: project, name: projectName } = store.project;
+    const progress = deliveryProgress(store, at);
     const scheduled = new Map<string, (typeof progression)[number]>();
     for (const item of progression)
         if (item.work.kind === 'delivery' && item.work.projectId === project)
@@ -18,11 +20,11 @@ export function deliveryTeamQueue(
 
     return (store.state.coordination?.jobs || []).map(job => {
         const item = scheduled.get(job.id);
-        const eligibility = item?.stage === job.stage || item?.eligibility.state === 'running' ? item.eligibility : undefined;
+        const eligibility = item?.stage === job.stage ? item.eligibility : undefined;
         const writerRecovery = writerRecoveryView(store, job, at, {
             eligibility,
             sessionOwnership: sessions && (() => sessions.forProject(store, job.key, job.id).ownership.status),
         });
-        return { project, projectName, repository: store.project.repository, job, ...(writerRecovery && { writerRecovery }) };
+        return { project, projectName, repository: store.project.repository, job, progress: progress(job, eligibility, writerRecovery), ...(writerRecovery && { writerRecovery }) };
     });
 }
