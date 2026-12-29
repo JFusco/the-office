@@ -1,4 +1,5 @@
 import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { isSha } from '../publication/original-git';
 
 const passing = ['success', 'neutral', 'skipped'];
 const failing = ['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale'];
@@ -25,7 +26,8 @@ export async function targetPush(delivery: Pick<GitHubDelivery, 'api' | 'store'>
             if (seen.has(identity)) complete = false;
             seen.add(identity);
         }
-        if (!run?.head_sha || !run.event || run.repository && run.repository.full_name !== repository) {
+        if (!isSha(run?.head_sha) || typeof run.event !== 'string' || !/^[a-z][a-z0-9_]*$/.test(run.event) ||
+            run.repository && run.repository.full_name !== repository) {
             complete = false;
             continue;
         }

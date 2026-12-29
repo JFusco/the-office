@@ -7,7 +7,7 @@ import { landingIntegration } from '../../../../../server/delivery/intake/depend
 import { ownerLanding } from '../../../../../server/delivery/intake/dependency-bots/owner-landing';
 import { observeReservations } from '../../../../../server/delivery/intake/dependency-bots/observe-reservations';
 import { command } from '../../../../../server/workers/process';
-import type { DependabotAdoption, EffectIntent } from '../../../../../src/shared';
+import type { DependabotAdoption, EffectIntent, TicketJob } from '../../../../../src/shared';
 
 afterEach(cleanupFakes);
 const merge = 'e'.repeat(40), tip = 'd'.repeat(40), tree = 'f'.repeat(40), at = '2026-10-10T00:00:00Z';
@@ -18,7 +18,9 @@ function fixture({ job = true, head = HEAD, count = 2 } = {}) {
     const a: DependabotAdoption = { bot: 'pin-courier', id: 'adopt', pr: 31, issue: 5, url, title: '',
         at, status: 'adopted', majorBranch: branch, detail: '' };
     store.state.coordination!.adoptions = [a];
-    if (job) f.candidate({ pr: 31, key: 'GH-5', prUrl: url, branch, existingPR: true, status: 'cancelled', worktree: '' });
+    const handoff = (overrides: Partial<TicketJob> = {}) =>
+        f.candidate({ pr: 31, key: 'GH-5', prUrl: url, branch, existingPR: true, status: 'cancelled', worktree: '', ...overrides });
+    if (job) handoff();
     const pull = { number: 31, html_url: url, node_id: 'PR1', state: 'closed', merged: true, merged_at: at, closed_at: at,
         merge_commit_sha: merge, merged_by: { login: 'JFusco', type: 'User' }, user: { login: 'pin-courier[bot]', id: 351979519 },
         base: { repo, ref: 'main' }, head: { repo, ref: branch, sha: head } };
@@ -46,7 +48,7 @@ function fixture({ job = true, head = HEAD, count = 2 } = {}) {
     });
     const read = () => ownerLanding({ store, api, execute }, a, pull, tracker);
     const observe = () => observeReservations(store, execute, []);
-    return { store, read, observe, a, pull, tracker, event, links, runs, page, compare, landed, local, execute };
+    return { store, read, observe, a, pull, tracker, event, links, runs, page, compare, landed, local, execute, handoff, data, endpoints, api };
 }
 
 test.each([
@@ -126,6 +128,66 @@ test('a rejected tracker read waits with the saved merge identity and a fresh re
     expect(a.reservationObservation?.landing?.status).toBe('passed');
 });
 
+test('partial target, PR and closure reads wait with the saved merge and recover on the next poll', async () => {
+    const { a, observe, endpoints, landed, pull, data, event } = fixture();
+    await observe();
+    expect(a.reservationObservation?.landing?.status).toBe('passed');
+    const check = async (status: string, reason: string) => {
+        await observe();
+        expect(a.reservationObservation).toMatchObject({ pull: 'merged', head: HEAD, merge, landing: { status }, reason });
+    };
+    for (const [record, field] of [
+        [endpoints['commits/main'], 'sha'], [landed, 'sha'], [landed, 'tree'], [endpoints, 'pulls/31'],
+        [pull.head, 'sha'], [pull, 'merge_commit_sha'], [data.repository, 'issue'], [data.repository.issue.timelineItems, 'nodes'],
+    ] as const) {
+        const saved = Reflect.get(record, field);
+        Reflect.deleteProperty(record, field);
+        await check('unavailable', 'wait');
+        Reflect.set(record, field, saved);
+        await check('passed', 'wait');
+    }
+    landed.sha = BASE;
+    await check('target', 'evidence');
+    landed.sha = merge;
+    pull.head.sha = BASE;
+    await check('identity', 'evidence');
+    pull.head.sha = HEAD;
+    const closer = event.closer;
+    event.closer = null;
+    const nativePull = data.repository.pullRequest;
+    Reflect.deleteProperty(data.repository, 'pullRequest');
+    await check('unavailable', 'wait');
+    data.repository.pullRequest = nativePull;
+    await check('passed', 'wait');
+    event.closer = closer;
+    Reflect.deleteProperty(closer, 'mergeCommit');
+    await check('unavailable', 'wait');
+    closer.mergeCommit = { oid: merge };
+    await check('passed', 'wait');
+});
+
+test('a tree mismatch records failed push evidence through a green retry and an Actions outage', async () => {
+    const { a, observe, local, runs, endpoints, api } = fixture();
+    local.tree = BASE;
+    runs[0].conclusion = 'failure';
+    const failure = { merge, runs: [{ id: runs[0].id, attempt: 1, conclusion: 'failure' }] };
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ landing: { status: 'conflict', push: { status: 'failed' } }, failedPush: failure });
+    Object.assign(runs[0], { run_attempt: 2, conclusion: 'success' });
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ landing: { status: 'conflict', push: { status: 'passed' } }, failedPush: failure });
+    api.mockImplementation(async path => {
+        if (path.startsWith('actions/')) throw Error('Actions unavailable');
+        return endpoints[path];
+    });
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ landing: { status: 'conflict', proof: { integration: { conflict: true } } }, failedPush: failure });
+    expect(a.reservationObservation?.landing).not.toHaveProperty('push');
+    local.tree = tree;
+    await observe();
+    expect(a.reservationObservation?.landing).toEqual({ status: 'unavailable' });
+});
+
 test.each([false, true])('a tree mismatch survives missing Git objects with tracker outage %s', async outage => {
     const { a, execute, observe, local, compare, runs, tracker } = fixture();
     local.tree = BASE;
@@ -196,6 +258,73 @@ test.each([false, true])('only explicit failure is retained through a passing re
     expect(a.reservationObservation).toMatchObject({ landing: { status: 'passed' }, failedPush: failure });
 });
 
+test.each(['target', 'merge'])('a saved failure for another %s cannot displace the current failure', async changed => {
+    const { a, store, observe, runs, pull, event, endpoints } = fixture();
+    runs[0].conclusion = 'failure';
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ target: 'main', failedPush: { merge, runs: [{ id: 1 }] } });
+    if (changed === 'target') {
+        store.project.target = pull.base.ref = event.closer.baseRefName = 'release';
+        endpoints['commits/release'] = endpoints['commits/main'];
+        for (const run of runs) run.head_branch = 'release';
+    } else {
+        a.reservationObservation!.failedPush!.merge = BASE;
+    }
+    runs[0].id = 3;
+    const failure = { merge, runs: [{ id: 3, attempt: 1, conclusion: 'failure' }] };
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ target: store.project.target, landing: { status: 'failed' }, failedPush: failure });
+    Object.assign(runs[0], { run_attempt: 2, conclusion: 'success' });
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ landing: { status: 'passed' }, failedPush: failure });
+});
+
+test.each([true, false])('a dependent completing during the push read preserves the failure with matched handoff %s', async job => {
+    const { a, observe, runs, handoff, endpoints, api } = fixture({ job });
+    const dependent = handoff({ pr: 32, key: 'GH-6', status: 'queued', dependsOnPR: a.pr });
+    const dependency = job ? { job: { dependentWork: true } } : { dependentPull: true };
+    await observe();
+    expect(a.reservationObservation).toMatchObject(dependency);
+    runs[0].conclusion = 'failure';
+    const failure = { merge, runs: [{ id: runs[0].id, attempt: 1, conclusion: 'failure' }] };
+    await api.withImplementation(async path => {
+        if (path.startsWith('actions/')) dependent.status = 'completed';
+        return endpoints[path];
+    }, observe);
+    expect(a.reservationObservation).toMatchObject({ landing: { status: 'failed' }, failedPush: failure });
+    expect(a.reservationObservation).not.toHaveProperty(job ? 'job.dependentWork' : 'dependentPull');
+    dependent.status = 'queued';
+    Object.assign(runs[0], { run_attempt: 2, conclusion: 'success' });
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ ...dependency, landing: { status: 'passed' }, failedPush: failure });
+});
+
+test.each(['adoption', 'target', 'handoff'])('the observer discards an in-flight push result after the %s changes', async changed => {
+    const { a, store, observe, handoff, endpoints, api } = fixture();
+    api.mockImplementation(async path => {
+        if (path.startsWith('actions/')) {
+            if (changed === 'adoption') a.id = 'replacement';
+            if (changed === 'target') store.project.target = 'release';
+            if (changed === 'handoff') handoff();
+        }
+        return endpoints[path];
+    });
+    await observe();
+    expect(api).toHaveBeenCalledWith(expect.stringMatching(/^actions\//));
+    expect(a.reservationObservation).toBeUndefined();
+});
+
+test('an earlier cancelled handoff with a recorded merge attempt is an Office merge', async () => {
+    const { a, observe, read, handoff, store } = fixture({ job: false });
+    const earlier = handoff({ mergeIntentId: 'prepared' }), latest = handoff();
+    expect((await read()).status).toBe('passed');
+    earlier.mergeAttempt = { head: earlier.head, at };
+    expect(store.getEffect(earlier.mergeIntentId!)).toBeUndefined();
+    expect(await read()).toEqual({ status: 'office' });
+    await observe();
+    expect(a.reservationObservation).toMatchObject({ job: { id: latest.id }, landing: { status: 'office' } });
+});
+
 test('only a complete page of applicable push runs counts', async () => {
     const { runs, read, page } = fixture({ count: 1 });
     page.total_count = 101;
@@ -212,7 +341,7 @@ test('only a complete page of applicable push runs counts', async () => {
     expect((await read()).status).toBe('missing');
 });
 
-test('an unclassified branch or a repeated run attempt cannot complete push coverage', async () => {
+test('an unclassified run or a repeated run attempt cannot complete push coverage', async () => {
     const { runs, observe, a } = fixture();
     const observeStatus = async (status: string) => {
         await observe();
@@ -224,6 +353,14 @@ test('an unclassified branch or a repeated run attempt cannot complete push cove
     runs[1] = { ...runs[0] };
     await observeStatus('incomplete');
     runs[1].run_attempt++;
+    await observeStatus('passed');
+    const failed = { ...second, conclusion: 'failure' };
+    for (const change of [{ head_sha: 'abc' }, { event: '   ' }, { event: 1 }]) {
+        runs[1] = { ...failed };
+        Object.assign(runs[1], change);
+        await observeStatus('incomplete');
+    }
+    runs[1] = { ...failed, head_sha: tip };
     await observeStatus('passed');
     runs[1] = { ...second, head_branch: 'other', conclusion: 'failure' };
     await observeStatus('passed');

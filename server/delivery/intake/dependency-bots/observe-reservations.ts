@@ -53,7 +53,9 @@ async function readReservationRecord(store: Store, execute: Execute, path: strin
     }
 }
 
-function sameReservation(prior: ReservationObservation | undefined, { job, dependentPull, ...identity }: MajorReservation['evidence']): prior is ReservationObservation {
+function sameReservation<T extends Pick<ReservationObservation, keyof MajorReservation['evidence']>>(
+    prior: T | undefined, { job, dependentPull, ...identity }: MajorReservation['evidence'],
+): prior is T {
     return !!prior && Object.entries(identity).every(([key, value]) => prior[key as keyof typeof identity] === value);
 }
 
@@ -96,8 +98,9 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
     facts.tracker = tracker.state;
     if (facts.pull === 'merged' && facts.tracker === 'closed' && tracker.node_id) {
         pull ??= await readReservationRecord(store, execute, 'pulls/' + pr);
-        if (pull === undefined) return { ...facts, landing: { status: 'unavailable' } };
-        if (!pull || pull.head?.sha !== facts.head || pull.merge_commit_sha !== facts.merge)
+        if (!fullSha(pull?.head?.sha) || !fullSha(pull?.merge_commit_sha))
+            return { ...facts, landing: { status: 'unavailable' } };
+        if (pull.head.sha !== facts.head || pull.merge_commit_sha !== facts.merge)
             return { ...facts, landing: { status: 'identity' } };
         facts.landing = await ownerLanding({ store, execute, api: path => readRepo(store, execute, path) }, record, pull, tracker);
     }
@@ -161,12 +164,15 @@ export async function observeReservations(store: Store, execute: Execute, pulls:
         const facts = await readFacts(store, execute, pulls, subject, record, record.reservationObservation);
         const current = majorReservation(store.state, record);
         if (store.state.paused || store.state.draining || !store.state.coordination?.adoptions?.includes(record) ||
-            !current || !isDeepStrictEqual(current.evidence, subject.evidence) || current.conflict !== subject.conflict) continue;
+            !current || !sameReservation(current.evidence, subject.evidence) ||
+            !isDeepStrictEqual(jobIdentity(current.evidence.job), jobIdentity(subject.evidence.job)) ||
+            current.conflict !== subject.conflict) continue;
         const prior = record.reservationObservation;
-        retainIntegrationConflict(facts, sameReservation(prior, current.evidence) ? prior : undefined);
-        if (prior?.failedPush?.runs.some(failedTargetRun) && prior.project === current.evidence.project && prior.repository === current.evidence.repository &&
-            prior.adoption === record.id && prior.pr === record.pr && prior.issue === record.issue && prior.branch === current.evidence.branch)
-            facts.failedPush = prior.failedPush;
+        const matchingPrior = sameReservation(prior, current.evidence) ? prior : undefined;
+        retainIntegrationConflict(facts, matchingPrior);
+        const savedFailure = matchingPrior?.failedPush;
+        if (savedFailure?.runs.some(failedTargetRun) && (!facts.merge || savedFailure.merge === facts.merge))
+            facts.failedPush = savedFailure;
         else if (facts.merge) {
             const failures = facts.landing?.push?.runs.filter(failedTargetRun);
             if (failures?.length) facts.failedPush = { merge: facts.merge, runs: failures };

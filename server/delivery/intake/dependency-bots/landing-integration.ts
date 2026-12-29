@@ -37,7 +37,7 @@ async function localTree({ store, execute }: Source, base: string, head: string)
 export async function landingIntegration(source: Source, merge: string, head: string): Promise<IntegrationEvidence | 'target' | 'unavailable'> {
     const { target } = source.store.project;
     const tip = (await source.api('commits/' + encodeURIComponent(target)))?.sha;
-    if (!oid(tip) || !oid(merge) || !oid(head)) return 'target';
+    if (!oid(tip) || !oid(merge) || !oid(head)) return 'unavailable';
     if (tip !== merge) {
         const comparison = await source.api('compare/' + merge + '...' + tip);
         const base = comparison?.base_commit?.sha, common = comparison?.merge_base_commit?.sha;
@@ -49,7 +49,9 @@ export async function landingIntegration(source: Source, merge: string, head: st
             !Number.isSafeInteger(ahead) || ahead < 1 || behind !== 0) return 'unavailable';
     }
     const landed = await source.api('git/commits/' + merge);
-    if (landed?.sha !== merge || !oid(landed.tree?.sha)) return 'target';
+    if (!oid(landed?.sha)) return 'unavailable';
+    if (landed.sha !== merge) return 'target';
+    if (!oid(landed.tree?.sha)) return 'unavailable';
     const tree: string = landed.tree.sha, parents = landed.parents;
     if (!Array.isArray(parents) || !parents.length) return { tip, tree };
     const base = oid(parents[0]?.sha) ? parents[0].sha as string : undefined;
