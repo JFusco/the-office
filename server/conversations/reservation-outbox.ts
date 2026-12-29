@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { officeTime } from '../../src/contracts/office-time';
 import type { DependabotAdoption, HumanAction, OfficeSnapshot } from '../../src/shared';
-import { majorReservation, type MajorReservation } from '../delivery/intake/dependency-bots/major-reservation';
+import { competingAssignment, hasActiveReservationAssignment, majorReservation, trackerClosureDetail, type MajorReservation } from '../delivery/intake/dependency-bots/major-reservation';
 
 // A recorded check can move without adding evidence. JSON omits an absent instruction.
 function material(action: HumanAction) {
@@ -39,7 +39,13 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const index = outbox.findIndex(a => a.id === id);
         const item = outbox[index];
         const original = state.outbox?.find(a => a.id === id);
-        const next = observation?.next || 'Morgan needs to check the original pull request and tracker.';
+        const explanation = observation?.reason === 'decision' && observation.detail === trackerClosureDetail &&
+            hasActiveReservationAssignment(state, key) ? competingAssignment : observation;
+        const liveJob = !conflict && job && ['queued', 'working', 'watching'].includes(job.status);
+        const next = explanation?.next || (liveJob ? 'The Office will check its progress on the next poll.'
+            : 'Morgan needs to check the original pull request and tracker.');
+        const reason = conflict || explanation?.detail || (liveJob ? 'The Office is still working on this upgrade.'
+            : 'The Office has not verified how this upgrade ended.');
         const context = job?.status === 'cancelled'
             ? evidence.job?.retired ? 'The Office handoff was retired after verified external delivery.' : 'The Office stopped its delivery.'
             : !job && !conflict ? 'There is no delivery job.' : '';
@@ -47,11 +53,11 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const stopItem = stop ? item : undefined;
         const stopDetails = new Set([stopItem?.detail, ...(delivery ? adoptionStops.filter(a => a.pr === record.pr).map(a => a.detail) : [])]);
         const detail = [...stopDetails, stopItem && title + '.', context,
-            conflict || observation?.detail || 'The Office has not verified how this upgrade ended.', stopItem && next, schedule].filter(Boolean).join(' ');
-        const updatedAt = original?.updatedAt || observation?.at || record.at;
+            reason, stopItem && next, schedule].filter(Boolean).join(' ');
+        const updatedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
         const action: HumanAction = stopItem ? { ...stopItem, detail, updatedAt } : {
             id, title, detail, ticket: key, url: conflict ? '' : url, role: 'pm', nextAction: next,
-            status: observation?.reason === 'decision' ? 'open' : 'watching',
+            status: explanation?.reason === 'decision' ? 'open' : 'watching',
             createdAt: item?.createdAt || observation?.at || record.at, updatedAt,
         };
         if (action.nextAction === undefined) delete action.nextAction;
