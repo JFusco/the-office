@@ -91,7 +91,7 @@ test('straggler opt-in never converts a nonzero exit, timeout or cancellation in
     expect(survivors).toMatchObject({message: expect.stringContaining('surviving subprocesses'), code:'surviving-subprocesses'});
     expect(survivors.nativeExitCode).toBeUndefined();
     const timeout = await command(process.execPath,['-e','setInterval(()=>{},1000)'],{terminateStragglers:true,timeout:30}).catch(error => error);
-    expect(timeout).toMatchObject({message: expect.stringContaining('must be reconciled')});
+    expect(timeout).toMatchObject({message: expect.stringContaining('must be reconciled'), timedOut: true, category: 'uncertain-effect'});
     expect(timeout.nativeExitCode).toBeUndefined();
     const controller=new AbortController();let leader=0,settled=false;let ready!:()=>void;
     const observed=new Promise<void>(resolve=>{ready=resolve;});

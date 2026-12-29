@@ -152,7 +152,11 @@ export async function spawnCommand(program: string, args: string[], options: Com
             terminate(true);
         };
         const leaderExited = () => child.exitCode !== null || child.signalCode !== null;
-        const deadline = exitAwareDeadline(options.timeout ?? 45000, leaderExited, () => stop(new CommandFailure(options.readOnly ? `${program} read timed out; saved observations retained; safe to retry the read` : `${program} timed out; previous action outcome must be reconciled`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
+        const deadline = exitAwareDeadline(options.timeout ?? 45000, leaderExited, () => {
+            const error = new CommandFailure(options.readOnly ? `${program} read timed out; saved observations retained; safe to retry the read` : `${program} timed out; previous action outcome must be reconciled`, options.readOnly ? 'transient-read' : 'uncertain-effect', true);
+            error.timedOut = true;
+            stop(error);
+        });
         const timer = options.timeout === 0 && options.inactivityTimeout ? undefined : setTimeout(deadline.expire, options.timeout ?? 45000);
         const stall = exitAwareDeadline(options.inactivityTimeout ?? 0, leaderExited, () => stop(new CommandFailure(options.readOnly ? `${program} read stopped producing output; saved observations retained; safe to retry the read` : `${program} stopped producing output; inspect the retained worker evidence`, options.readOnly ? 'transient-read' : 'uncertain-effect', true)));
         const inactivity = inactivityWatch(options.inactivityTimeout, stall.expire);

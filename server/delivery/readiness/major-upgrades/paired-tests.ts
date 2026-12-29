@@ -2,8 +2,11 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { readArtifact, rootArtifact } from '../../../store/readback-evidence';
-import type { Execute } from '../../board/project-graphql';
-import type { StageResult } from '../../../../src/shared';
+import { withPairedWork } from './qa-process';
+import { qaCommand } from './qa-command';
+import { saveQACommand } from './qa-diagnostics';
+import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import type { StageResult, TicketJob } from '../../../../src/shared';
 import type { Candidate } from './candidate';
 
 export function regressionCases(result: StageResult) {
@@ -37,36 +40,48 @@ if (projects.length !== 1 || projects[0].test.browser?.enabled) throw Error("Exp
 export default { ...original, test: { ...original.test, projects } };`;
 
 /** Each command and receipt belongs to the harness. Models select test files and judge coverage only. */
-export async function pairedTests(execute: Execute, scratch: string, root: string, input: Candidate, result: StageResult) {
+export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'store' | 'engine'>,
+    job: Pick<TicketJob, 'id' | 'key'>, scratch: string, root: string, input: Candidate, result: StageResult, guard: () => void) {
     const cases = regressionCases(result), files = [...new Set(cases.map(c => c.file))];
     const node = realpathSync(process.execPath);
     for (const file of files) {
         const hashes = ['before', 'after'].map(name => rootArtifact(resolve(scratch, name), resolve(scratch, name, file)).sha256);
         if (hashes[0] !== hashes[1]) throw Error('Regression inputs changed between revisions');
     }
-    for (const [side, sha] of [['before', input.base], ['after', input.after]]) {
+    for (const [side, sha] of [['before', input.base], ['after', input.after]] as const) {
         const cwd = resolve(scratch, side), home = resolve(cwd, '.test-home');
-        const manifest = readArtifact({ dataRoot: cwd }, resolve(cwd, 'package.json'));
-        const version = /^pnpm@(\d+\.\d+\.\d+)(?:\+sha\d+\.[a-f0-9]+)?$/.exec(JSON.parse(manifest.bytes.toString()).packageManager)?.[1];
-        if (!version) throw Error('A pinned pnpm version is required for paired tests');
-        const pin = resolve(homedir(), 'Library/pnpm/.tools/pnpm', version);
-        const pnpm = realpathSync(resolve(pin, 'node_modules/pnpm/bin/pnpm.mjs'));
+        const install = ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'];
+        const check = { ...input, cases, side, executable: node, packageManager: '' };
+        let pnpm = '';
+        guard();
+        try {
+            const manifest = readArtifact({ dataRoot: cwd }, resolve(cwd, 'package.json'));
+            const pin = JSON.parse(manifest.bytes.toString()).packageManager;
+            if (typeof pin !== 'string') throw Error('Invalid package manager');
+            const version = /^pnpm@(\d+\.\d+\.\d+)(?:\+sha\d+\.[a-f0-9]+)?$/.exec(pin)?.[1];
+            if (!version) throw Error('Invalid package manager');
+            check.packageManager = pin;
+            pnpm = realpathSync(resolve(homedir(), 'Library/pnpm/.tools/pnpm', version, 'node_modules/pnpm/bin/pnpm.mjs'));
+        } catch {
+            return saveQACommand(root, { ...check, command: ['pnpm', ...install], step: 'install', outcome: 'unavailable',
+                exit: null, signal: null, group: null, terminated: true, stdout: '',
+                stderr: check.packageManager ? 'Pinned pnpm executable unavailable' : 'A pinned pnpm version is required for paired tests' });
+        }
         const tools = [dirname(node), dirname(dirname(dirname(pnpm)))];
         mkdirSync(home);
         const replaceEnv = { HOME: home, TMPDIR: home, PATH: dirname(node) + ':/usr/bin:/bin', CI: 'true', HUSKY: '0' };
-        const run = (args: string[], install = false) => execute('/usr/bin/sandbox-exec',
-            ['-p', testSandbox(cwd, tools, install), node, ...args], { cwd, replaceEnv, timeout: 600000 });
-        await run([pnpm, 'install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], true);
+        const run = (command: string[], step: 'install' | 'test') => withPairedWork(delivery, job, side, step,
+            control => qaCommand(delivery.execute, control, root,
+                { ...check, command, step }, { profile: testSandbox(cwd, tools, step === 'install'), cwd, replaceEnv }));
+        await run([pnpm, ...install], 'install');
+        guard();
         const runner = result.evidence.find(e => e.id === 'positive')!.environment;
         const config = '.test-home/paired.config.mjs';
         if (runner === 'vitest-node') writeFileSync(resolve(cwd, config), nodeProject, { flag: 'wx', mode: 0o600 });
         const command = runner === 'node' ? ['--test', '--test-reporter=tap', ...files]
             : ['node_modules/vitest/vitest.mjs', 'run', '--reporter=tap', '--pool=threads',
                 ...(runner === 'vitest-node' ? ['--config=' + config] : []), ...files];
-        const output = await run(command);
+        const output = await run(command, 'test');
         writeFileSync(resolve(root, side + '.json'), JSON.stringify({ sha, cases, command, exit: 0, output }), { flag: 'wx', mode: 0o600 });
-        if (!cases.every(c => output.split('\n').some(line => /^\s*ok \d+ - /.test(line) &&
-            !/ # (skip|todo)/i.test(line) && line.trimEnd().replace(/ # time=\d+(?:\.\d+)?ms$/, '').endsWith(' - ' + c.title))))
-            throw Error('Paired test output lacks a passing positive case or negative control');
     }
 }

@@ -3,6 +3,8 @@ import { workKey, type TicketJob } from '../../../src/shared';
 import { redoEffects, settledRequest } from '../repairs/bot-redo/ledger';
 import type { Store } from '../../store/store';
 
+export class UnresolvedAutomationWrites extends Error {}
+
 /** Ordinary jobs with an operator settlement must retain the same evidence through merge dispatch. */
 export function guardBoardMerge(store: Store, job: TicketJob) {
     const request = boardMissRequest(store, job);
@@ -33,5 +35,5 @@ export function assertAutomationEffects(store: Store, job: TicketJob, currentMer
             e.payload?.sha === job.head && !e.dispatchedAt && ['prepared', 'dispatching'].includes(e.status)) &&
         !(activeEffectId && e.id === activeEffectId && e.status === 'prepared' && !e.dispatchedAt) && !settledRequest(store, e)) ||
         job.mergeAttempt && !job.mergeCommit || job.boardUpdates?.some(u => u.status !== 'verified') ||
-        job.steps.some(s => s.result.receipts.some(r => r.uncertain || !r.verified))) throw Error('Unresolved external writes require readback; no replay is authorized');
+        job.steps.some(s => s.result.receipts.some(r => r.uncertain || !r.verified))) throw new UnresolvedAutomationWrites('Unresolved external writes require readback; no replay is authorized');
 }
