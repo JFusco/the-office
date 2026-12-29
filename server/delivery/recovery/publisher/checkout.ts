@@ -16,9 +16,13 @@ function owned(path: string, directory = false) {
 }
 
 function registration(admin: string, worktree: string, branch: string, head: string) {
-    const allowed = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index', 'logs', 'FETCH_HEAD'];
+    const allowed = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index', 'logs', 'FETCH_HEAD', 'refs'];
     const contents = readdirSync(admin);
     if (contents.some(name => !allowed.includes(name))) invalid();
+    // Newer Git initializes an empty per-worktree refs directory. No local ref state is recoverable here.
+    const refs = resolve(admin, 'refs');
+    const refsIdentity = contents.includes('refs') ? owned(refs, true) : null;
+    if (refsIdentity && readdirSync(refs).length) invalid();
     const read = (name: string) => {
         const path = resolve(admin, name);
         owned(path);
@@ -27,7 +31,7 @@ function registration(admin: string, worktree: string, branch: string, head: str
     if (read('HEAD') !== 'ref: refs/heads/' + branch || read('gitdir') !== resolve(worktree, '.git') ||
         read('commondir') !== '../..' || read('logs/HEAD').split('\n').at(-1)?.split(' ')[1] !== head) invalid();
     const index = resolve(admin, 'index');
-    return digest([owned(dirname(worktree), true), owned(admin, true), owned(index), readFileSync(index)]);
+    return digest([owned(dirname(worktree), true), owned(admin, true), refsIdentity, owned(index), readFileSync(index)]);
 }
 
 /** A missing directory alone is never evidence that a checkout may be recreated. */

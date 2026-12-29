@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmdirSync, existsSync, symlinkSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -81,4 +81,31 @@ test('checks the advanced local head against the published tracking ref and pres
     await expect(f.inspect(merged)).rejects.toThrow('Cannot prove the sole published checkout');
     expect(readFileSync(resolve(other, 'source'), 'utf8')).toBe('published');
     expect(f.git(['rev-parse', 'HEAD'], f.worktree).trim()).toBe(merged);
+});
+
+test.each(['legacy', 'empty', 'populated', 'linked', 'changed'])('checks %s worktree refs before restoring', async kind => {
+    const f = orphan();
+    f.orphan();
+    const refs = resolve(f.repo, '.git/worktrees/5-test/refs');
+    if (existsSync(refs)) rmdirSync(refs);
+    if (kind === 'linked') {
+        const target = resolve(f.repo, 'empty');
+        mkdirSync(target);
+        symlinkSync(target, refs);
+    } else if (kind !== 'legacy') mkdirSync(refs);
+    if (kind === 'populated') writeFileSync(resolve(refs, 'pending'), f.head);
+    if (kind === 'linked' || kind === 'populated') {
+        await expect(f.inspect()).rejects.toThrow('Cannot prove the sole published checkout');
+    } else {
+        const proof = await f.inspect();
+        if (kind === 'changed') {
+            rmdirSync(refs);
+            await expect(proof.restore()).rejects.toThrow('Cannot prove the sole published checkout');
+        } else {
+            await proof.restore();
+            expect((await f.inspect()).absent).toBe(false);
+            return;
+        }
+    }
+    expect(existsSync(f.worktree)).toBe(false);
 });
