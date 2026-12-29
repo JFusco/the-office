@@ -1,3 +1,4 @@
+import type { TimePublication } from '../../src/shared';
 import { correctionAttempted } from './hours-correction-readback';
 import { publishJiraTime } from './jira-time';
 import type { Store } from '../store/store';
@@ -6,7 +7,8 @@ const syncing = new WeakSet<Store>();
 const FIELD = 'Time Spent (Hours)';
 import { timeLedger } from './time-accounting';
 import { publishableEntry, settlementPending } from './publishable';
-import { clearUnsent, markUnsent, unsentDay } from './unsent-time';
+import { boardHours, settleBoardHours, settlePreviousHours } from './settle-board-hours';
+import { markUnsent, unsentDay } from './unsent-time';
 import { boardItem, githubGraphql, numberField, numberValue, readNumber } from './board-number-field';
 export { timeLedger, captureTime } from './time-accounting';
 export class TimeLedger {
@@ -44,7 +46,7 @@ export class TimeLedger {
             this.store.save();
             return;
         }
-        let attempted = false;
+        let attempted: TimePublication | undefined;
         this.store.save();
         try {
             const graphql = (query: string, variables: Record<string, string | number>) => this.graphql(query, variables);
@@ -52,57 +54,41 @@ export class TimeLedger {
             const item = await boardItem(graphql, projectId, Number(entry.key.slice(3)), this.store.project.repository);
             if (correctionOwns()) return;
             const current = numberValue(item, fieldId);
+            const board = { key: entry.key, boardId: projectId, itemId: item.id, fieldId, current };
             const baselines = ledger.baselines ??= {}, saved = baselines[entry.key];
             // A reconcile asked for a day with no write outstanding has nothing to read back: it writes the current total, as a retry would.
             if (reconcileKey && !unsentDay(ledger, entry)) {
-                const publication = ledger.publications?.filter(publication => publication.key === entry.key && publication.status === 'uncertain').at(-1);
+                const publication = pending;
                 if (!publication || publication.itemId !== item.id || publication.fieldId !== fieldId)
                     throw new Error('Frozen publication identity is missing; legacy uncertainty requires explicit reconciliation');
                 if (current !== publication.intendedValue)
                     throw new Error('Board hours differ from the exact attempted value; old values and negative reads do not establish non-execution');
-                if (saved)
-                    saved.lastWritten = publication.intendedValue;
-                publication.status = 'verified';
-                entry.status = 'posted';
-                clearUnsent(entry);
-                entry.url = config.url;
-                entry.detail = `Exact attempted board value ${publication.intendedValue}h verified by read-back; no write repeated.`;
-                this.store.emit('time-reconciled', entry.detail, 'pm', entry.key);
+                settleBoardHours(this.store, board, publication);
                 return;
             }
+            if (settlePreviousHours(this.store, entry, board)) return;
             if (saved && (saved.itemId !== item.id || current !== saved.lastWritten))
                 throw new Error('Board hours changed outside the Office; reconcile before overwriting');
             const baseline = saved || { baseline: current ?? 0, lastWritten: current, itemId: item.id };
             if (!saved)
                 baselines[entry.key] = baseline;
-            const seconds = ledger.entries.filter(e => e.key === entry.key).reduce((n, e) => n + e.seconds, 0), hours = Number((baseline.baseline + seconds / 3600).toFixed(4));
+            const { hours, covered } = boardHours(ledger, entry.key, baseline.baseline);
             this.store.save();
             if (this.store.state.paused || !ledger.enabled || !ledger.githubField)
                 throw new Error('Publishing settings changed before dispatch');
-            const covered = ledger.entries.filter(e => e.key === entry.key).map(e => ({ id: e.id, revision: e.revision || 1, seconds: e.seconds }));
-            const publication: import('../../src/shared').TimePublication = { id: crypto.randomUUID(), provider: 'github', projectId: this.store.project.id, key: entry.key, status: 'dispatching', itemId: item.id, fieldId, worklogId: '', baseline: baseline.baseline, previousValue: current, intendedValue: hours, covered, payload: { project: project.id, item: item.id, field: fieldId, hours }, createdAt: this.store.clock.now().toISOString(), detail: '' };
+            const publication: TimePublication = { id: crypto.randomUUID(), provider: 'github', projectId: this.store.project.id, key: entry.key, status: 'dispatching', itemId: item.id, fieldId, worklogId: '', baseline: baseline.baseline, previousValue: current, intendedValue: hours, covered, payload: { project: project.id, item: item.id, field: fieldId, hours }, createdAt: this.store.clock.now().toISOString(), detail: '' };
             (ledger.publications ??= []).push(publication);
             entry.status = 'posting';
             this.store.save();
-            attempted = true;
+            attempted = publication;
             await this.graphql(`mutation($project:ID!,$item:ID!,$field:ID!,$hours:Float!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{number:$hours}}){projectV2Item{id}}}`, { project: project.id, item: item.id, field: fieldId, hours });
             if (await readNumber(graphql, item.id, fieldId) !== hours)
                 throw new Error('Saved board hours could not be read back');
-            publication.status = 'verified';
-            baseline.lastWritten = hours;
-            entry.status = 'posted';
-            clearUnsent(entry);
-            entry.url = config.url;
-            entry.detail = `${seconds}s of measured Office work attributed to Joe; board total ${hours}h. Baseline ${baseline.baseline}h preserved.`;
-            this.store.emit('time-posted', `${entry.key}: ${hours} hours verified on the project board.`, 'pm', entry.key);
+            settleBoardHours(this.store, { ...board, current: hours }, publication);
         }
         catch (error) {
             if (correctionOwns()) return;
-            if (attempted) {
-                const publication = ledger.publications?.filter(p => p.key === entry.key).at(-1);
-                if (publication)
-                    publication.status = 'uncertain';
-            }
+            if (attempted) attempted.status = 'uncertain';
             entry.status = 'uncertain';
             // Nothing was sent when the sync stopped before the write and no earlier write is unsettled: that day is tried again, not read back.
             // An ordinary sync records that on the day, so one that failed before its first baseline was read is retried too; a legacy uncertain day is not.

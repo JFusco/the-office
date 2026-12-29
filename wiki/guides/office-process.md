@@ -2943,6 +2943,13 @@ five minutes up to six hours and no last try; it stays visible until it posts, a
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
 
+A GitHub board hours update publishes one absolute ticket total. The saved publication lists
+exactly which day revisions and seconds went into that number. Immediate verification and later
+read-back settle all matching days together. Changed revisions and newly accrued days stay
+pending. A matching number alone cannot settle a day. The board, item, field, ticket and saved
+baseline must match the publication. The same check can confirm a late first write before the
+queued retry, retaining the original miss evidence (`server/time/settle-board-hours.ts`).
+
 After two confirmed misses, the ticket stays visible for Joe. Previously dispatched
 corrections retain their original proof and are reconciled by read-back. A missing
 receipt does not grant permission to repeat a write.
