@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { TicketJob } from '../../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { stoppedAt } from '../../stopped-card/eligible';
@@ -10,9 +10,9 @@ function retirementEffects(store: Store, job: TicketJob) {
     return subjectEffects(store, job, job.branch ? [store.project.repository + ':' + job.branch] : [], { populatedOnly: true });
 }
 
-export function* writeRefusals(effects: ReturnType<typeof retirementEffects>) {
+export function* writeRefusals(effects: ReturnType<typeof retirementEffects>, accountedFor?: (effect: EffectIntent) => boolean) {
     for (const e of effects) {
-        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
+        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)) && !accountedFor?.(e))
             yield { code: 'unsettled-effect', message: `Missing settled Effect ${e.id} (${e.operation}, ${e.status}).` };
         if ((e.dispatchedAt || e.status === 'verified') && ['git-push','ci-commit-messages','github-pr-create','github-merge'].includes(e.operation))
             yield { code: 'published-effect', message: 'Office publication or merge must be accounted for: ' + e.id };
@@ -33,9 +33,9 @@ export function writeReasons(store: Store, job: TicketJob) {
  * dispatch, or read back as never landed. A push (a CI commit-message rewrite is a force push), pull request
  * creation or merge the Office sent is publication that retirement does not account for.
  */
-export function settledWrites(store: Store, job: TicketJob) {
+export function settledWrites(store: Store, job: TicketJob, accountedFor?: (effect: EffectIntent) => boolean) {
     const effects = retirementEffects(store, job);
-    const first = writeRefusals(effects).next().value;
+    const first = writeRefusals(effects, accountedFor).next().value;
     if (first) throw new Error(first.message);
     return effects;
 }

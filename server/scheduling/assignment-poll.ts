@@ -339,7 +339,8 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                 await withGitHubSource('bot-adoption', async () => {
                     await adoptDependabot(this.store, this.execute, this.state.jobs ??= [], this.pickup, inventory);
                     await adoptDependencyBot(this.store, this.execute, this.state.jobs!, this.pickup, pinCourier, inventory, undefined,
-                        record => pendingTrackerLink(this, delivery, assigned, record));
+                        record => pendingTrackerLink(this, delivery, assigned, record),
+                        { delivery, stores: () => this.dependencyStores() });
                 });
                 if (attempt) attempt.adoptions = 'returned';
                 // An alert Dependabot left without a pull request becomes an issue; admission below picks it up like any other.
@@ -389,7 +390,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
                                 saved.work.id === trace?.requestId), proof.lost);
                     } catch { recordRecoveryReadSetupLoss(evidence); }
                 }
-                return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores()));
+                return withRecoveryReadPass(recoveryReadPass, () => delivery.observe(() => this.dependencyStores(), background ? inventory : undefined));
             });
             if (!this.store.state.paused && !this.store.state.draining)
                 await cleanupRetiredCheckouts(delivery, () => this.dependencyStores());

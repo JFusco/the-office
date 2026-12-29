@@ -1,3 +1,4 @@
+import { externalMajor } from '../intake/dependency-bots/settle-major';
 import { isDeepStrictEqual } from 'node:util';
 import { workKey, type TicketJob } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -57,6 +58,7 @@ function ownerSettles(delivery: GitHubDelivery, job: TicketJob): boolean {
 /** Retire the Office handoff, not its evidence; no completion, CI or publication claim. */
 export async function retireExternalDeliveries(delivery: GitHubDelivery): Promise<void> {
     for (const job of delivery.observableJobs().filter(job => eligible(delivery, job) || ownerSettles(delivery, job))) {
+        if (externalMajor(delivery.store, job)) continue;
         try {
             const prior = structuredClone(job), { store } = delivery;
             const issueUrl = `https://github.com/${store.project.repository}/issues/${Number(job.key.slice(3))}`;
@@ -73,6 +75,7 @@ export async function retireExternalDeliveries(delivery: GitHubDelivery): Promis
             if (delivery.jobs.find(current => current.id === job.id) !== job ||
                 !isDeepStrictEqual(job, prior) || !(eligible(delivery, job) || byOwner && ownerSettles(delivery, job))) continue;
             store.transaction(() => {
+                if (externalMajor(store, job)) return;
                 job.status = 'cancelled';
                 delete job.parked;
                 job.updatedAt = store.clock.now().toISOString();

@@ -49,7 +49,7 @@ export async function pollWhileHeld(coordinator: Coordinator, held: QuotaHold, n
     // A failed lookup keeps the routing as it was and writes no error: the hold's contract stands, and the next full poll reads it again.
     if (!backgroundHold(store.project, coordinator.engine.quota))
         await withGitHubSource('dependency-refresh', () => delivery.refreshDependencies(inventory)).catch(() => undefined);
-    await withGitHubSource('pr-observation', () => delivery.observe(() => coordinator.dependencyStores()));
+    await withGitHubSource('pr-observation', () => delivery.observe(() => coordinator.dependencyStores(), false));
     for (const review of state.listener.reviews) if (review.status === 'queued') holdAssessmentIntake(store, review);
     state.listener.deferredUntil = held.until;
     store.state.outbox = currentOutbox(store);
