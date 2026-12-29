@@ -115,6 +115,10 @@ export async function repairRedoLinks(store: Store, execute: Execute, records: D
                 throw new LinkIdentityConflict('The delivery or original Pin Courier request changed or has ambiguous ownership');
         };
         const read = () => readReplacement(store, execute, record, job, redo);
+        const recordMissingLink = ({ pull, linked }: Awaited<ReturnType<typeof read>>) => {
+            if (pull.state === 'open' && !linked && pull.head.sha !== redo.sha)
+                waitForLink(store, job, record, redo, pull);
+        };
         let requalifying = false;
         try {
             // A stopped job can still own the redo even when its current detail is about something else.
@@ -132,19 +136,20 @@ export async function repairRedoLinks(store: Store, execute: Execute, records: D
                     continue;
                 }
             }
-            const { pull, linked, officeEdit } = await read().catch(error => {
+            const replacement = await read().catch(error => {
                 if (!(error instanceof LinkIdentityConflict || error instanceof LinkSnapshotChanged)) throw error;
                 inventory?.invalidate();
                 return read();
             });
             guard();
+            const { pull, officeEdit } = replacement;
             if (pull.state === 'closed') {
                 inventory?.invalidate();
                 if (!row) handled.delete(record.pr);
                 continue;
             }
             if (row?.head?.sha !== pull.head.sha || row?.body !== pull.body) inventory?.invalidate();
-            if (!linked && pull.head.sha !== redo.sha) waitForLink(store, job, record, redo, pull);
+            recordMissingLink(replacement);
             if (officeEdit) {
                 delete record.relinkError;
                 continue;
@@ -157,6 +162,8 @@ export async function repairRedoLinks(store: Store, execute: Execute, records: D
                     if (error instanceof LinkIdentityConflict) throw new LinkSnapshotChanged(error.message);
                     throw error;
                 });
+                guard();
+                recordMissingLink(fresh);
                 if (fresh.pull.state !== 'open' || fresh.pull.head.sha !== pull.head.sha)
                     throw new LinkSnapshotChanged('Replacement changed before link repair');
             };
@@ -169,15 +176,15 @@ export async function repairRedoLinks(store: Store, execute: Execute, records: D
                     const fresh = await read();
                     guard();
                     if (fresh.pull.state === 'closed' && !row) handled.delete(record.pr);
-                    if (fresh.pull.state === 'open' && !fresh.linked && fresh.pull.head.sha !== pull.head.sha &&
-                        fresh.pull.head.sha !== redo.sha) waitForLink(store, job, record, redo, fresh.pull);
+                    recordMissingLink(fresh);
                 }
                 throw error;
             }
             delete record.relinkError;
             const wait = redo.linkWait;
-            if (wait && wait.replacement === pull.head.sha && !wait.conflict && !wait.restored) {
+            if (wait && (wait.conflict || !wait.restored)) {
                 // Keep the same deadline in case the link drops before strict observation settles the redo.
+                delete wait.conflict;
                 wait.restored = true;
                 store.save();
             }

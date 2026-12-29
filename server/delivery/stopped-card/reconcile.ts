@@ -10,12 +10,12 @@ import { hasRecoveredReviewCardReturn, recoveredReviewCardId, verifyRecoveredRev
 import { stopReason } from '../pipeline/stop-reason';
 import { blockedOwnerRefusal, proveBlockedBoard } from '../recovery/board-block-proof';
 import type { BoardPreflightOwnership } from '../recovery/board-preflight-provider';
-import { priorMove } from './board-write';
+import { priorMove, retirePreparedLinkMove } from './board-write';
 import { assertMayMutate } from '../harness/guards';
 import { requireDeliveryAuthority, resolveDeliveryWork } from '../harness/delivery-authority';
 import { currentAssignment } from '../../workers/assignment-context';
 import { holdReason } from '../../office/project-holds';
-import { stoppedAt, stoppedCardEligible } from './eligible';
+import { restoredLinkCard, stoppedAt, stoppedCardEligible } from './eligible';
 import { moveStoppedCard } from './move';
 import { releaseAttestedStoppedCard } from './attested-card-readback';
 import { commentOnStop } from './comment';
@@ -40,7 +40,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     };
     if (linkRepairPending(store.state, job, store.clock.now())) {
         guard();
-        return readAttemptedStop(store, execute, job);
+        return readAttemptedStop(store, execute, job, guard);
     }
     if (await releaseAttestedStoppedCard(delivery, job, guard)) return;
     const continuation = job.baseBoardPreflight?.blockedContinuation, admitted = completedBoardContinuation(store, job);
@@ -63,9 +63,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
         return;
     }
-    const shouldBlock = () => card.stop === stoppedAt(job) && stoppedCardEligible(store, job);
+    const shouldBlock = () => card.stop === stoppedAt(job) && !restoredLinkCard(store, job, card) && stoppedCardEligible(store, job);
     guard();
     if (card.phase === 'pending') {
+        retirePreparedLinkMove(store, job, card);
         // No lane saved, no move sent and no person's move recorded: drop it rather than release it, so a later
         // schedule can admit this stop again. A released card would suppress that admission for good.
         if (!card.route && !card.humanMoved && !priorMove(store, job, card, false) && !shouldBlock()) {

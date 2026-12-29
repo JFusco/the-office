@@ -3,13 +3,15 @@ import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { LinkObservationConflict, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
+import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
 import { automationMergePolicy } from '../../readiness/automation-merge';
 import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
 import { nativeLinked } from './recovery-reader';
 import { reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
 import { stoppedAt } from '../../stopped-card/eligible';
+import { retirePreparedStopComment } from '../../stopped-card/comment';
+import { retirePreparedLinkMove } from '../../stopped-card/board-write';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { BotRedo, DependabotAdoption, TicketJob } from '../../../../src/shared';
 
@@ -133,13 +135,19 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
             const effect = redo.effectId ? store.getEffect<RedoPayload>(redo.effectId) : undefined;
             retirePreparation(store, record, redo, effect, 'Redo preparation retired: head replaced before dispatch');
             const card = job.stoppedCard;
-            const linkStopCard = card?.stage === 'merge' && card.repository === store.project.repository &&
-                missingNativeLink(card.reason) && card.stop === stoppedAt(job) && lostLinkStop(job) && redo.linkWait &&
-                verifiedLinkRedo(store, record, job, redo) ? card.id : undefined;
+            const recoveredLink = redo.linkWait && verifiedLinkRedo(store, record, job, redo);
+            const linkStopCard = recoveredLink && card?.stage === 'merge' && card.repository === store.project.repository &&
+                missingNativeLink(card.reason) && card.stop === stoppedAt(job) ? card : undefined;
             delete redo.linkWait;
             redo.settled = { effectId: redo.effectId || '', project: store.project.id, repository: store.project.repository, pr: job.pr, adoption: record.id, bot, sha: redo.sha,
                 replacement: pr.head.sha, at, evidence: `${bot} qualification passed and the native link to #${record.issue} read back at ${pr.head.sha}`, cause: effect?.status === 'verified' ? 'attributed' : 'unknown',
-                ...(linkStopCard ? { linkStopCard } : {}) };
+                ...(linkStopCard ? { linkStopCard: linkStopCard.id } : {}) };
+            if (linkStopCard) {
+                retirePreparedLinkMove(store, job, linkStopCard);
+                retirePreparedStopComment(store, job, linkStopCard);
+            }
+            // Ordinary observation still owns the blocked job and replaces this detail with its next result.
+            if (recoveredLink && lostLinkStop(job)) job.detail = LINK_RESTORED_AWAITING_OBSERVATION;
         }
     }, 'pm', job.key);
     return false;

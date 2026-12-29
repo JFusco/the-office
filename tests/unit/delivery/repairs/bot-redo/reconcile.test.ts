@@ -139,7 +139,7 @@ test('a closer named only by text is not attributed to the bot', async () => {
     expect(f.job.detail).not.toContain('by dependabot[bot]');
 });
 
-test('a Pin Courier replacement with only a textual directive is blocked with the missing-native-link stop, which the adoption poll repairs', async () => {
+test.each([false, true])('adoption repairs a textual-only link after 130 seconds and settlement retires escalation (replacement check fails=%s)', async failChecks => {
     const f = await pinReplacement();
     await f.observe();
     expect(f.job).toMatchObject({ stage: 'merge', status: 'blocked', detail: 'Error: PR is not natively linked to this exact project issue' });
@@ -160,8 +160,29 @@ test('a Pin Courier replacement with only a textual directive is blocked with th
     expect(f.adoption.relinkError).toBeUndefined();
     expect(f.pr.body.startsWith('Closes #5')).toBe(true);
     expect(f.job.status).toBe('blocked');
+    const samples: { phase: string; savedOpen: boolean; currentOpen: boolean; card: string | undefined }[] = [];
+    const open = (items: ReturnType<typeof currentOutbox>) => items.some(a => a.id === 'ticket-job:' + f.job.id && a.status === 'open');
+    const capture = (phase: string) => {
+        const savedOpen = open(f.store.state.outbox), currentOpen = open(currentOutbox(f.store));
+        scheduleStoppedCards(f.store);
+        samples.push({ phase, savedOpen, currentOpen, card: f.job.stoppedCard?.id });
+    };
+    f.store.listeners.add(event => { if (event.kind === 'bot-redo-settled') capture('settled'); });
+    f.state.fail = (_, args) => {
+        if (!f.redo.settled || !args[1]?.includes(`/commits/${H2}/check-runs`)) return false;
+        capture('checks');
+        return failChecks ? 'Replacement checks unavailable' : false;
+    };
     await f.observe();
+    expect(samples.map(sample => sample.phase)).toEqual(['settled', 'checks']);
+    for (const sample of samples) expect(sample).toMatchObject({ savedOpen: false, currentOpen: false, card: undefined });
     expect(f.adoption.redos![0].settled?.replacement).toBe(H2);
+    if (failChecks) {
+        expect(f.job).toMatchObject({ status: 'blocked', detail: expect.stringContaining('Replacement checks unavailable') });
+        expect(open(currentOutbox(f.store))).toBe(true);
+        f.state.fail = () => false;
+        await f.observe();
+    }
     expect(f.job).toMatchObject({ status: 'queued', head: H2 });
     expect(f.redo.linkWait).toBeUndefined();
     Object.assign(f.job, { stage: 'validate', status: 'blocked', detail: 'QA failed on the replacement' });
