@@ -1,4 +1,6 @@
 import type { StopKind, StopReason } from '../../../src/contracts/work';
+import { PairedQAError } from '../readiness/major-upgrades/qa-stop';
+import { UnresolvedAutomationWrites } from '../readiness/automation-effects';
 import { CurrentChecksWait } from '../readiness/github-check-selection';
 import { EffectUncertainError } from '../../store/effects';
 import { CommandFailure } from '../../workers/process';
@@ -24,7 +26,8 @@ export function classifyStop(error: unknown, paused = false): StopKind {
     if (error instanceof ReleaseMarkerRefusal) return 'release-marker';
     if (error instanceof CurrentChecksWait) return 'provider-checks';
     if (error instanceof SourceClosed) return 'source-closed';
-    if (error instanceof EffectUncertainError) return 'uncertain-effect';
+    if (error instanceof EffectUncertainError || error instanceof UnresolvedAutomationWrites) return 'uncertain-effect';
+    if (error instanceof PairedQAError) return 'local-qa';
     if (error instanceof CommandFailure) {
         if (error.category === 'uncertain-effect' || error.category === 'cancelled' && error.dispatched) return 'uncertain-effect';
         if (error.category === 'authentication' || error.category === 'permission' || error.category === 'ownership') return 'authority';
@@ -63,6 +66,7 @@ export function planningCheckFailed(error: unknown, counts: Counts) {
 /** The saved form of a stop: its kind and when the harness recorded it. */
 export function stopReason(error: unknown, paused: boolean, now: Date): StopReason {
     const kind = classifyStop(error, paused);
+    if (error instanceof PairedQAError) return { kind, at: now.toISOString(), localQA: { ...error.evidence } };
     if (error instanceof Error && planningHold in error) return { kind, at: now.toISOString(), planningHold: true };
     if (error instanceof Error && planningCheck in error)
         return { kind, at: now.toISOString(), planningReroute: (error as ReturnType<typeof planningCheckFailed>)[planningCheck] };
