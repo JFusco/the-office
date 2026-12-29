@@ -36,6 +36,7 @@ export const reviewCandidateSchema = z.strictObject({
 });
 
 export const writerHandoffSchema = z.strictObject({
+    markerRecovery: z.string().min(1).optional(),
     step: z.number().int().nonnegative(),
     resultSha256: sha256Schema,
     attempt: z.string(),

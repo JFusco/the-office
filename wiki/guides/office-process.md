@@ -1264,6 +1264,21 @@ prefix. This is the Office's reviewed assumption about CMS (`release-marker-path
 `scripts/build-catalog.mjs` feed the build. Any other path is indeterminate. If a CMS producer starts
 consuming a listed prefix, the list needs an Office policy review first.
 
+**Rechecking an unpublished refusal.** An operator can submit `reconcile-implementation`
+for the exact project and issue, using the original worker ID as `head` and
+`markerReview: { job, episode, commit, target }`. The request binds one completed
+Claude implementation, its claim, saved inputs and artifacts, and the original Block
+receipt. Office checks issue history from the original delivery claim and checks ownership,
+the local checkout, remote refs and PR history around the ordinary marker check. An observed
+remote candidate branch keeps the original blocked even if the branch later disappears.
+Unclassified paths, changed evidence or a moved card leave the job stopped. The request records
+the refusal. Duplicate live or successful requests coalesce. After an inconclusive read, an
+operator can request another read once the claim retires, with the original evidence unchanged.
+Adoption requires completion-time evidence for the checks, required comparison files and any
+canonical PR proposal. The captured review inputs must match those original bytes. Historical
+results without a completion-time evidence digest can receive a classification only. Only an allowed marked range advances to full review and
+independent QA. This never replays the writer, removes the marker or approves release.
+
 **Stops.** A refusal is a typed `release-marker` stop with its evidence: whether the change is proven
 or indeterminate, the commits, changed paths, inventory paths, and the coverage or tool diagnostic.
 Every owner writes it `blocked`, a request that owns the work records it too, and it counts as

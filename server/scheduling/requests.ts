@@ -1,3 +1,4 @@
+import { recheckMarker } from '../delivery/recovery/marker/recheck';
 import { assertSupervisedWriter } from './saved-writer';
 import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
@@ -173,6 +174,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 else if (request.action === 'reconcile-validation') await reconcileValidation(delivery, request.key, request.head, ownership as any, request.id);
                 else {
                     const saved=delivery.jobs.find(j=>j.key===request.key&&j.status!=='cancelled');
+                    if (request.markerReview) return await recheckMarker(delivery, request);
                     if (await recoverCompletedQuota(delivery, request)) break;
                     if (request.supervisedWriter) throw Error('Supervised implementation proof unavailable');
                     if(saved&&hasSavedPrerequisiteResult(store,saved,request.head))await handoffSavedPrerequisites(delivery,saved,request.head,ownership as any,request.id);

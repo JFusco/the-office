@@ -1,3 +1,4 @@
+import { markerReceipt } from '../delivery/recovery/marker/receipt';
 import type { ReviewCompletion } from '../delivery/pipeline/technical-review/assignment';
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
 import { suppliedInstructionsCodexArguments } from '../delivery/pipeline/fresh-instructions';
@@ -363,8 +364,10 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             }
             const measured = this.store.state.workLog?.find(work => work.id === id);
             writeFileSync(resolve(dir, 'model-settings.json'), JSON.stringify({ requestedModel: measured?.requestedModel ?? null, requestedEffort: measured?.requestedEffort ?? null, observedModel: measured?.observedModel ?? null, observedEffort: measured?.observedEffort ?? null, providerModelUsage: claude ? stream.result?.modelUsage || null : null, observedAssistantModels: claude ? [...stream.models] : null, detail: claude ? 'Requested settings and actual assistant identity recorded separately from provider aggregate helper usage.' : 'Unexposed native default or observed settings remain unknown.' }), { mode: 0o600 });
+            const markerEvidence = claude && opts.technicalReviewWriter && opts.stage === 'github-implement' && opts.requestId
+                ? markerReceipt(this.store, opts.requestId, id, result as Partial<StageResult>) : undefined;
             const checks = binding ? boundCheckFiles(this.store,binding,result as Partial<StageResult>) : undefined;
-            writeFileSync(resolve(dir, 'result.json'), JSON.stringify({ session, provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, ...(binding ? {writerRouteSha256:digest(binding),checks} : {}), result }, null, 2), { mode: 0o600 });
+            writeFileSync(resolve(dir, 'result.json'), JSON.stringify({ session, provider: claude ? 'claude' : 'codex', model: claude ? DEVELOPER_MODEL : null, ...(markerEvidence && { markerEvidence }), ...(binding ? {writerRouteSha256:digest(binding),checks} : {}), result }, null, 2), { mode: 0o600 });
             // Only reached after provider termination and successful schema parsing/persistence.
             // A negative task result is still negative; this records execution, never acceptance.
             if (measured) measured.executionStatus = 'completed';

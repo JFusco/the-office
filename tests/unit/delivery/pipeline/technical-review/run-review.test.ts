@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { Agents, ResultSchema } from '../../../../../server/workers/agents';
+import { TechnicalReviewWriterResultSchema } from '../../../../../server/workers/stage-result-schema';
+import { markerReceipt } from '../../../../../server/delivery/recovery/marker/receipt';
 import { projectById } from '../../../../../server/office/projects';
 import { Store } from '../../../../../server/store/store';
 import { coordination } from '../../../../../server/scheduling/coordination';
@@ -35,9 +37,10 @@ test.each([
     'accepted-technical-review', 'review-instructions-superseded', 'checkout-instructions-superseded',
     'delivery-authority-refused', 'manifest-missing', 'manifest-altered', 'result-missing', 'result-altered',
     'execution-completion-missing', 'provider-binding-altered',
-    'reduce-review', 'reduce-browser', 'developer-checks',
+    'reduce-review', 'reduce-browser', 'developer-checks', 'marker-browser', 'marker-checks',
 ] as const)('reopens exact CLI evidence and the durable decision (%s)', async scenario => {
-    const savedPrerequisites = scenario === 'reduce-review' || scenario === 'reduce-browser' || scenario === 'developer-checks';
+    const marker = scenario === 'marker-browser' || scenario === 'marker-checks';
+    const savedPrerequisites = marker || scenario === 'reduce-review' || scenario === 'reduce-browser' || scenario === 'developer-checks';
     const root = mkdtempSync(resolve(tmpdir(), 'office-review-receipt-'));
     const path = resolve(root, 'office.sqlite');
     const project = projectById(savedPrerequisites ? 'cms-field-vocabulary' : 'brain');
@@ -64,7 +67,7 @@ test.each([
             outcome: 'passed', summary: 'Synthetic independent verdict', blocker: '', commit: head, branch, worktree,
             prId: 0, paidRuns: null, previewUrl: '', qaRunDir: '', prerequisites: null, resolution: null,
             approach: savedPrerequisites ? { ...approach, review: scenario === 'reduce-review' ? 'focused' : 'full',
-                validation: scenario === 'developer-checks' ? 'developer-checks' : scenario === 'reduce-browser' ? 'independent-checks' : 'browser' } : null,
+                validation: scenario === 'developer-checks' || scenario === 'marker-checks' ? 'developer-checks' : scenario === 'reduce-browser' || scenario === 'marker-browser' ? 'independent-checks' : 'browser' } : null,
             findings: [], receipts: [], knowledgeCitations: [], citedInputIds: ['writer-evidence-1'],
             evidence: [{ id: 'review', kind: 'review', summary: 'Checks inspected', path: '', commit: head, environment: '', url: '', observedAt: '' }],
         };
@@ -146,7 +149,8 @@ test.each([
             savedResult: storeReviewBytes(root, resolve(artifactsRoot, 'writer.json'), JSON.stringify(job.steps[0].result)),
             inputs: [{ id: 'writer-evidence-1', locator: checks.path, suppliedBy: 'writer', producer: 'writer',
                 expectedSha256: checks.sha256, required: true, artifact: checks, gap: null }] };
-        if (savedPrerequisites) {
+        if (marker) job.technicalReviewWriter.markerRecovery = 'marker-readback';
+        else if (savedPrerequisites) {
             const at = '2026-12-01T13:00:00Z';
             job.prerequisites = [{ target: { projectId: project.id, kind: 'pr', id: '6' }, condition: 'pr-merged',
                 evidence: 'Synthetic prerequisite', observedAt: at }];
@@ -396,6 +400,47 @@ test('Claude writer JSON uses the exact issued schema and the nullable legacy re
         expect(ResultSchema.parse(persisted.result)).toMatchObject({ paidRuns: null, expectedReviewInputs: writer.expectedReviewInputs });
         const { expectedReviewInputs: _declared, ...legacy } = writer;
         expect(ResultSchema.parse(legacy)).toMatchObject({ paidRuns: null });
+    } finally {
+        store.close();
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test.each(['github-implement', 'github-update-base'] as const)('writes the marker receipt only for the implementation writer (%s)', async stage => {
+    const root = mkdtempSync(resolve(tmpdir(), 'office-marker-writer-'));
+    const store = new Store(':memory:', projectById('brain'), root);
+    try {
+        const job = 'job-5', artifactsRoot = resolve(root, 'ticket-work', job);
+        mkdirSync(artifactsRoot, { recursive: true });
+        const runner = new Agents(store, async (program, args) => {
+            expect(program).toBe('claude');
+            const session = args[args.indexOf('--session-id') + 1];
+            const path = resolve(artifactsRoot, 'review-writer-' + session, 'checks.log');
+            writeFileSync(path, 'Synthetic exact-head checks');
+            const commit = 'a'.repeat(40);
+            const result = {
+                outcome: 'passed', summary: 'Synthetic writer result', blocker: '', commit,
+                branch: 'codex/5-marker', worktree: root, prId: 0, paidRuns: null, previewUrl: '', qaRunDir: '',
+                prerequisites: null, approach: null, resolution: null, findings: [], receipts: [],
+                knowledgeCitations: [], expectedReviewInputs: [],
+                evidence: [{ id: 'checks', kind: 'checks', summary: 'Synthetic checks', path, commit, environment: '', url: '', observedAt: '' }],
+            };
+            return [
+                { type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-6' },
+                { type: 'assistant', session_id: session, message: { id: 'fixture', model: 'claude-opus-5-6', content: [] } },
+                { type: 'result', session_id: session, subtype: 'success', is_error: false, structured_output: result,
+                    modelUsage: { 'claude-opus-5-6': {} }, usage: { input_tokens: 1, output_tokens: 1 } },
+            ].map(event => JSON.stringify(event)).join('\n');
+        });
+        await runner.run('developer', 'Synthetic writer checks', TechnicalReviewWriterResultSchema, {
+            stage, requestId: job, cwd: root, artifactsRoot, technicalReviewWriter: true,
+        });
+        const worker = store.state.workLog!.at(-1)!;
+        const saved = JSON.parse(readFileSync(resolve(root, 'sessions', worker.id, 'result.json'), 'utf8'));
+        const recomputed = markerReceipt(store, job, worker.id, saved.result);
+        expect(recomputed).toMatch(/^[a-f0-9]{64}$/);
+        if (stage === 'github-implement') expect(saved.markerEvidence).toBe(recomputed);
+        else expect(saved).not.toHaveProperty('markerEvidence');
     } finally {
         store.close();
         rmSync(root, { recursive: true, force: true });
