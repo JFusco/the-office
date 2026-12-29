@@ -218,15 +218,22 @@ export class Offices {
             const progression = progressions?.get(entry) ?? this.projection(entry);
             const team = teamQueue ?? deliveryTeamQueue(entry.store, progression, this.sessions);
             const jobs = new Map(team.filter(row => row.project === entry.store.project.id).map(row => [row.job.id, row.progress]));
-            const recoveries = new Set([...jobs.values()].flatMap(progress => progress?.request ? [progress.request] : []));
-            const countsAs = (item: (typeof progression)[number], state: 'working' | 'queued') => {
-                if (item.work.kind === 'reconciliation' && recoveries.has(item.work.id)) return false;
-                const job = item.work.kind === 'delivery' && jobs.get(item.work.id);
-                return job ? job.state === state : item.eligibility.state === (state === 'working' ? 'running' : 'runnable');
+            const recoveries = new Map([...jobs].flatMap(([id, progress]) => progress?.request ? [[progress.request, id] as const] : []));
+            const count = (state: 'working' | 'queued') => {
+                const deliveries = new Set<string>();
+                const other = progression.filter(item => {
+                    const id = item.work.kind === 'delivery' ? item.work.id :
+                        item.work.kind === 'reconciliation' ? recoveries.get(item.work.id) : undefined;
+                    const progress = id ? jobs.get(id) : undefined;
+                    if (!id || !progress) return item.eligibility.state === (state === 'working' ? 'running' : 'runnable');
+                    if (progress.state === state) deliveries.add(id);
+                    return false;
+                }).length;
+                return other + deliveries.size;
             };
             return { id: entry.store.project.id, name: entry.store.project.name, provider: entry.store.project.provider, paused: entry.store.state.paused,
-                working: progression.filter(item => countsAs(item, 'working')).length,
-                queued: progression.filter(item => countsAs(item, 'queued')).length,
+                working: count('working'),
+                queued: count('queued'),
                 needsYou: employeeDecisionCount(entry.store) + questions.filter(round => round.projectId === entry.store.project.id).length +
                     actionableCount({ ...entry.store.state, pilotResumes: resumablePilots(entry.store), outbox: writerOutbox(entry.store, entry.store.state, team) }) };
         });

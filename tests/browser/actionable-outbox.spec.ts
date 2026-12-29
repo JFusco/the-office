@@ -168,7 +168,7 @@ test('a QA reply stays with the original stop across interruption, a second stop
             const regions = new Set(records.map(record => (record.target instanceof Element ? record.target : record.target.parentElement)
                 ?.closest('[role="status"], [role="log"]')).filter(Boolean));
             for (const region of regions)
-                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role')!);
+                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role') + ': ' + region.textContent);
         });
         observer.observe(inspector, { subtree: true, childList: true, characterData: true });
         Object.assign(window, { deliveryAnnouncements: announcements });
@@ -176,12 +176,23 @@ test('a QA reply stays with the original stop across interruption, a second stop
     Object.assign(delivery, { phase, decision: true });
     await publish();
     const announcements = () => page.evaluate(() => (window as Window & { deliveryAnnouncements?: string[] }).deliveryAnnouncements);
-    await expect.poll(announcements).toEqual(['status']);
+    const phaseAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement]);
     await expect(log).not.toContainText(phase);
+    await reply.focus();
+    const next = 'Confirm the changed retry time at 4:30 AM.';
+    delivery.next = next;
+    await publish();
+    const nextAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · ' + next + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
+    await expect(log).not.toContainText(next);
+    await publish();
     item.title = 'Verify the current changes';
     await publish();
     await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
-    expect(await announcements()).toEqual(['status']);
+    expect(await announcements()).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
     messages.push({ ...messages[0], id: 'reply-from-morgan', from: 'pm', to: 'pm', body: 'Morgan confirmed the original QA stop.' });
     await publish();
     await expect(log).toContainText('Morgan confirmed the original QA stop.');

@@ -71,17 +71,26 @@ test('a repair wait stays visible without counting either the unowned failure or
     expect(needsYou()).toBe(before);
     expect(shown()).toContain('ticket-job:job');
 });
-test('project queue totals count a bound delivery reconciliation once through worker acceptance', () => {
+test.each(['unclassified', 'authority'] as const)('project totals count a bound reconciliation for a %s stop through worker acceptance', kind => {
     const office = offices(), { store } = office.get('cms-field-vocabulary');
     const job: TicketJob = { id: 'stopped-qa', key: 'GH-173', status: 'blocked', stage: 'validate', detail: 'QA stopped',
-        requestedAt: '2026-11-19T19:00:00Z', head: 'abc1234', stop: { kind: 'unclassified', at: '2026-11-19T19:46:40.000Z' },
+        requestedAt: '2026-11-19T19:00:00Z', head: 'abc1234', stop: { kind, at: '2026-11-19T19:46:40.000Z' },
         steps: [], pr: 0, prUrl: '', branch: '', worktree: '' };
     store.state.coordination!.jobs = [job];
     store.state.workLog = [{ id: 'original-qa', ticket: job.key, requestId: job.id, stage: 'github-validate', status: 'failed' } as WorkTime];
     const counts = () => office.summaries().find(summary => summary.id === store.project.id)!;
+    const snapshot = () => office.snapshot(store.project.id);
+    const action = () => snapshot().outbox.find(item => item.id === 'ticket-job:' + job.id);
+    const assertDecisions = (count: number) => {
+        expect(counts().needsYou).toBe(count);
+        expect(outboxSummary(snapshot()).count).toBe(count);
+    };
     const before = counts();
+    assertDecisions(kind === 'authority' ? 1 : 0);
     const request = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
     expect(counts()).toMatchObject({ working: before.working, queued: before.queued + 1 });
+    expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'queued' } });
+    assertDecisions(0);
     enqueueRequest(store, 'check-it');
     const other = counts().queued;
     expect(other).toBe(before.queued + 2);
@@ -91,6 +100,21 @@ test('project queue totals count a bound delivery reconciliation once through wo
     store.state.workLog.push({ id: 'reader', claimId: claim.id, ticket: job.key, requestId: job.id, stage: 'validation-readback',
         lane: 'delivery', role: 'qa', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
     expect(counts()).toMatchObject({ queued: other - 1, working: before.working + 1 });
+    expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'working' } });
+    assertDecisions(0);
+    job.pr = 176;
+    job.mergeApprovalRequired = true;
+    expect(snapshot().teamQueue!.find(row => row.job.id === job.id)?.progress)
+        .toMatchObject({ decision: true, next: 'Review PR #176' });
+    expect(snapshot().outbox.find(item => item.id === 'merge-approval:' + job.id)?.status).toBe('open');
+    assertDecisions(1);
+    delete job.mergeApprovalRequired;
+    job.pr = 0;
+    store.state.workLog.at(-1)!.status = 'failed';
+    request.status = 'blocked';
+    store.finishClaim(claim.id, 'interrupted');
+    expect(action()).toMatchObject({ status: 'open', delivery: { state: 'blocked', operation: 'Recovery attempt blocked.' } });
+    assertDecisions(kind === 'authority' ? 1 : 0);
 });
 
 test('project and badge totals agree when a pilot question refers to a nonempty gate version', () => {

@@ -6,6 +6,7 @@ import { deliveryProgress } from '../../../server/scheduling/delivery-progress';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { reconcileReadRetries } from '../../../server/scheduling/read-retries';
 import type { Store } from '../../../server/store/store';
+import { outboxAction } from '../../../src/conversations/outbox-action';
 import { deliveryQuestion, outboxSummary } from '../../../src/conversations/outbox-summary';
 import type { StageResult, TicketJob, WorkTime } from '../../../src/shared';
 import { pmQueueItems } from '../../../src/work/pm-queue';
@@ -15,8 +16,8 @@ import { BASE, cleanupFakes, fakeGitHub, HEAD, REPOSITORY } from '../delivery/su
 
 afterEach(() => { vi.restoreAllMocks(); cleanupFakes(); });
 
-function views(store: Store) {
-    const teamQueue = deliveryTeamQueue(store, []);
+function views(store: Store, scheduled: Parameters<typeof deliveryTeamQueue>[1] = []) {
+    const teamQueue = deliveryTeamQueue(store, scheduled);
     const outbox = writerOutbox(store, store.state, teamQueue);
     const snapshot = { ...store.state, teamQueue, outbox };
     const row = pmQueueItems(snapshot)[0], { job, progress } = teamQueue[0];
@@ -115,6 +116,19 @@ test('a verified board move cannot finish QA and only verified closeout can fini
     expect(f.state.calls).toEqual([]);
 });
 
+test('a parent PR cannot hide an unowned validation failure', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ status: 'blocked', stage: 'validate', dependsOnPR: 42,
+        detail: 'Validation found a regression.', stop: { kind: 'unclassified', at: STOPPED } });
+    const scheduled = { work: { kind: 'delivery' as const, projectId: store.project.id, id: job.id }, stage: job.stage,
+        eligibility: { state: 'blocked' as const, owner: '', reason: job.detail, nextCheckAt: null } };
+    for (const progression of [[], [scheduled]])
+        expect(views(store, progression)).toMatchObject({ progress: { state: 'blocked' }, row: { group: 'stopped' },
+            action: { detail: job.detail } });
+    job.status = 'queued';
+    expect(views(store)).toMatchObject({ progress: { state: 'waiting' }, row: { group: 'waiting' } });
+});
+
 test('a prerequisite wait keeps its reservation and leaves the adoption answerable', () => {
     const f = fakeGitHub(), { store } = f;
     const url = 'https://github.com/' + REPOSITORY + '/pull/3';
@@ -122,6 +136,8 @@ test('a prerequisite wait keeps its reservation and leaves the adoption answerab
         branch: 'renovate/office-major-example', detail: 'Previous delivery stop.', stop: { kind: 'unclassified', at: STOPPED } });
     store.state.coordination!.adoptions = [{ id: 'adoption', bot: 'pin-courier', majorBranch: job.branch, status: 'blocked',
         pr: 3, issue: 5, title: '', url, detail: 'Waiting for the original PR.', at: STOPPED }];
+    const tickets = store.state.tickets;
+    store.state.tickets = [];
     const before = structuredClone(store.state);
     const team = deliveryTeamQueue(store, [{ stage: job.stage, work: { kind: 'delivery', projectId: store.project.id, id: job.id },
         eligibility: { state: 'waiting', owner: 'Morgan', reason: 'Waiting for a prerequisite', cause: 'dependency', nextCheckAt: null } }]);
@@ -130,9 +146,20 @@ test('a prerequisite wait keeps its reservation and leaves the adoption answerab
     expect(action).toMatchObject({ detail: expect.stringContaining('PR #3 holds the major upgrade slot'), status: 'watching' });
     expect(action.detail.match(/PR #3 holds the major upgrade slot/g)).toHaveLength(1);
     expect(action.detail).not.toContain('Previous delivery stop.');
-    expect(outbox.filter(item => item.status === 'open')).toMatchObject([{ id: 'dependabot:3' }]);
+    expect(outbox.filter(item => item.status === 'open')).toMatchObject([{ id: 'dependabot:3', ticket: '' }]);
     expect(outboxSummary({ ...store.state, outbox }).count).toBe(1);
     expect(store.state).toEqual(before);
+    f.engine.agents.readWriterOutbox = current;
+    const chat = new Conversations(store, f.engine, f.root);
+    const reply = { id: crypto.randomUUID(), ticket: '', actionId: 'dependabot:3', body: 'What does the adoption need?' };
+    const saved = chat.enqueue(reply);
+    expect(chat.enqueue(reply)).toBe(saved);
+    expect(store.state.messages).toEqual([saved]);
+    expect(() => chat.enqueue({ ...reply, id: crypto.randomUUID(), actionId: action.id, deliveryVisit: action.delivery?.visit }))
+        .toThrow('The Office is tracking');
+    store.state.outbox = current();
+    store.state.tickets = tickets;
+    expect(current().find(item => item.id === 'dependabot:3')).toMatchObject({ status: 'open', ticket: job.key });
     expect(pmQueueItems({ ...store.state, teamQueue: team })[0].detail).not.toContain('PR #3 holds the major upgrade slot');
     const coalesced = views(store);
     expect(coalesced).toMatchObject({ count: 1, action: { status: 'open', adoptionDecision: true, delivery: { state: 'blocked' } } });
@@ -147,6 +174,51 @@ test('a prerequisite wait keeps its reservation and leaves the adoption answerab
     store.state.coordination!.adoptions![0].status = 'adopted';
     expect(views(store).count).toBe(0);
     expect(f.state.calls).toEqual([]);
+});
+
+test('only a current stop or scheduler decision makes queued delivery actionable', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ status: 'queued', stop: { kind: 'authority', at: STOPPED } });
+    expect(views(store)).toMatchObject({ count: 0, progress: { state: 'queued' }, action: { status: 'watching' } });
+    expect(views(store).progress?.decision).toBeUndefined();
+    job.status = 'blocked';
+    expect(views(store)).toMatchObject({ count: 1, progress: { decision: true }, action: { status: 'open' } });
+    job.status = 'queued';
+    const held = { stage: job.stage, work: { kind: 'delivery', projectId: store.project.id, id: job.id },
+        eligibility: { state: 'blocked', cause: 'needs-decision', owner: 'You', reason: 'Confirm the hold.', nextCheckAt: null } } as const;
+    const read = (entry: Parameters<typeof deliveryTeamQueue>[1][number]) => {
+        const teamQueue = deliveryTeamQueue(store, [entry]);
+        const outbox = writerOutbox(store, store.state, teamQueue);
+        return { outbox, count: outboxSummary({ ...store.state, teamQueue, outbox }).count };
+    };
+    expect(read(held)).toMatchObject({ count: 1, outbox: [{ status: 'open', nextAction: 'Confirm the hold.', delivery: { decision: true } }] });
+    delete job.stop;
+    expect(store.state.outbox).toEqual([]);
+    expect(read(held)).toMatchObject({
+        count: 1, outbox: [{ id: 'ticket-job:' + job.id, status: 'open', nextAction: 'Confirm the hold.', delivery: { decision: true } }],
+    });
+    expect(read({ ...held, eligibility: { ...held.eligibility, state: 'runnable', cause: undefined } }))
+        .toEqual({ outbox: [], count: 0 });
+});
+
+test('a published park offers its saved instruction or the current pickup lane across delivery views', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ status: 'blocked', stage: 'review', detail: 'Decision needed after failed checks.',
+        parked: { stage: 'review', reason: 'The regression test failed.', at: STOPPED, published: true } });
+    const check = (next: string) => {
+        const { action, row, progress } = views(store);
+        expect(outboxAction(store.state, action)).toEqual({ owner: 'You', recorded: next });
+        expect(progress?.next).toBe(next);
+        expect(row.next).toBe(next);
+        expect(action.nextAction || '').toBe(next);
+    };
+    store.state.coordination!.pickup = { enabled: true, status: 'Ready' };
+    check('Move the card back to Ready to resume review.');
+    job.parked!.instruction = 'Review the failing checks and confirm how to proceed.';
+    check(job.parked!.instruction);
+    delete job.parked!.instruction;
+    store.state.coordination!.pickup.enabled = false;
+    check('');
 });
 
 test('the exact missing remote boundary retry owns the release-marker wait and queue', () => {

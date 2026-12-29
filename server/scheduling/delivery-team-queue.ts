@@ -12,11 +12,17 @@ export function deliveryTeamQueue(
     sessions?: Pick<SessionBridge, 'forProject'>,
 ): NonNullable<OfficeSnapshot['teamQueue']> {
     const at = store.clock.now(), { id: project, name: projectName } = store.project;
-    const progress = deliveryProgress(store, at);
     const scheduled = new Map<string, (typeof progression)[number]>();
+    const recoveries = new Map<string, (typeof progression)[number]>();
     for (const item of progression)
-        if (item.work.kind === 'delivery' && item.work.projectId === project)
-            scheduled.set(item.work.id, item);
+        if (item.work.projectId === project) {
+            if (item.work.kind === 'delivery') scheduled.set(item.work.id, item);
+            if (item.work.kind === 'reconciliation') recoveries.set(item.work.id, item);
+        }
+    const progress = deliveryProgress(store, at, (id, stage) => {
+        const item = recoveries.get(id);
+        return item?.stage === stage ? item.eligibility : undefined;
+    });
 
     return (store.state.coordination?.jobs || []).map(job => {
         const item = scheduled.get(job.id);

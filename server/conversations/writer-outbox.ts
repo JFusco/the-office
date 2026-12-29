@@ -28,8 +28,8 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         }
         const refusal = parkedProviderWait(job) && activeImplementRefusal(job);
         const writerWait = writerRecovery?.queuedWait;
-        // Only surface ordinary work if it already has a stop or an associated conversation.
-        if (!refusal && !writerWait && (!progress || !existing && !job.stop && !job.retry?.binding &&
+        // A decision can come from the scheduler even without a saved stop or conversation.
+        if (!refusal && !writerWait && (!progress || !progress.decision && !existing && !job.stop && !job.retry?.binding &&
             !job.parked && !progress.request && !state.messages.some(m => m.actionId === id))) continue;
         const stopped = progress?.state === 'blocked';
         const preserve = stopped && existing?.status === 'open';
@@ -47,7 +47,8 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
             ...(preserve && existing.adoptionDecision && { adoptionDecision: true }),
             ...(next && { nextAction: next }), ...(progress && { delivery: progress }),
             status: progress?.state === 'passed' ? 'resolved' : stopped && (preserve || progress.decision) ? 'open' : 'watching',
-            createdAt: existing?.createdAt || job.requestedAt, updatedAt: job.updatedAt || existing?.updatedAt || job.requestedAt,
+            createdAt: existing?.createdAt || job.requestedAt,
+            updatedAt: reservationDetail ? existing!.updatedAt : job.updatedAt || existing?.updatedAt || job.requestedAt,
         };
         if (existing) outbox[outbox.indexOf(existing)] = note;
         else outbox.unshift(note);
@@ -68,12 +69,14 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
             const adoption = item.id === 'dependabot:' + record.pr;
             const observation = item.id === 'major-reservation:' + record.pr && item.status === 'watching';
             if (!adoption && !observation) continue;
+            if (adoption && item.status === 'open' && item.adoptionDecision && target.status !== 'open') continue;
             const reservationDetail = observation ? [item.title + '.', item.detail, item.nextAction].filter(Boolean).join(' ') :
                 item.reservationDetail;
             const stopDetail = item.reservationDetail ? item.detail.slice(0, -(item.reservationDetail.length + 1)) : item.detail;
             if (reservationDetail && !target.reservationDetail) {
                 target.reservationDetail = reservationDetail;
                 target.detail = [target.detail, reservationDetail].filter(Boolean).join('\n');
+                target.updatedAt = item.updatedAt;
             }
             if (adoption && item.status === 'open' && target.status !== 'open') {
                 if (reservationDetail) {

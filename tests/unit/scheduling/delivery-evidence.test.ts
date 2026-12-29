@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { bindRetry } from '../../../server/delivery/attempts/retry-binding';
+import { stoppedAt } from '../../../server/delivery/stopped-card/eligible';
 import { deliveryProgress } from '../../../server/scheduling/delivery-progress';
 import { deliveryEvidence } from '../../../server/scheduling/delivery-evidence';
 import { pmQueueItems } from '../../../src/work/pm-queue';
@@ -81,17 +82,31 @@ test('a saved request is about one stop, never a later failure, a completed refr
     expect(f.state.calls).toEqual([]);
 });
 
-test.each(['', undefined])('initial setup under the implement claim can start with base %s', base => {
+test.each([
+    { stage: 'implement', candidateBase: '', role: 'developer' },
+    { stage: 'implement', candidateBase: undefined, role: 'developer' },
+    { stage: 'prepare-pr', candidateBase: undefined, role: 'lead' },
+] as const)('first revision is bound to its $stage claim (base $candidateBase)', ({ stage, candidateBase, role }) => {
     const { store, candidate } = fakeGitHub();
-    const job = candidate({ status: 'working', stage: 'implement', head: '', candidateBase: base });
+    const job = candidate({ status: 'working', stage, head: '', candidateBase, existingPR: stage === 'prepare-pr' });
     const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage)!;
-    job.candidateBase = BASE;
+    const revision = stage === 'implement' ? 'candidateBase' : 'head';
+    job[revision] = BASE;
+    store.save();
     expect(deliveryEvidence(store)(job)).toMatchObject({ claimed: true, accepted: false });
     expect(deliveryProgress(store, store.clock.now())(job).state).toBe('queued');
-    store.state.workLog = [{ id: 'initial-writer', ticket: job.key, requestId: job.id, claimId: claim.id, lane: 'delivery',
-        stage: 'github-implement', role: 'developer', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime];
+    job[revision] = HEAD;
+    store.save();
+    expect(deliveryEvidence(store)(job).claimed).toBe(false);
+    job[revision] = BASE;
+    store.beginWork({ id: 'initial-worker', ticket: job.key, requestId: job.id, claimId: claim.id, lane: 'delivery',
+        stage: 'github-' + stage, role, status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
+    expect(store.activeClaims()).toEqual([claim]);
     expect(deliveryEvidence(store)(job).accepted).toBe(true);
     expect(deliveryProgress(store, store.clock.now())(job).state).toBe('working');
+    job[revision] = HEAD;
+    store.save();
+    expect(deliveryEvidence(store)(job)).toMatchObject({ claimed: false, accepted: false });
 });
 
 test('an existing candidate base cannot change under an implement claim', () => {
@@ -100,6 +115,91 @@ test('an existing candidate base cannot change under an implement claim', () => 
     store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage);
     job.candidateBase = HEAD;
     expect(deliveryEvidence(store)(job).claimed).toBeFalsy();
+});
+
+test('a completed review claim retains the historical board-provenance shape', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage: 'review', status: 'working', stop: { kind: 'unclassified', at: STOPPED } });
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage)!;
+    expect(store.activeClaims()).toMatchObject([{ deliveryVisit: expect.any(String), deliverySteps: expect.any(String), deliveryStop: STOPPED }]);
+    expect(deliveryEvidence(store)(job).claimed).toBe(true);
+    store.finishClaim(claim.id, 'completed');
+    const { body } = store.db.prepare('SELECT body FROM work_claims WHERE id=?').get(claim.id) as { body: string };
+    expect(JSON.parse(body)).toEqual({ id: claim.id, work: claim.work, owner: 'scheduler', stage: 'review',
+        lane: 'delivery', status: 'completed', claimedAt: claim.claimedAt, endedAt: expect.any(String) });
+});
+
+test.each([
+    ['prepare-pr', 'reconcile-preparation'], ['lead-pr', 'reconcile-review'],
+    ['update-base', 'reconcile-base-update'], ['closeout', 'reconcile-closeout'],
+] as const)('a saved-result request for %s belongs to one stop and revision', (stage, action) => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage, status: 'blocked', stop: { kind: 'unclassified', at: STOPPED } });
+    const jobs = store.state.coordination!.jobs!;
+    const sibling: TicketJob = { ...job, id: 'another-job', status: 'cancelled' };
+    jobs.unshift(sibling);
+    const request = enqueueRequest(store, action, job.key);
+    const progress = () => deliveryProgress(store, store.clock.now())(job);
+    if (stage === 'closeout') expect(request.deliveryVisit).toBeUndefined();
+    jobs.shift();
+    if (stage === 'closeout') {
+        request.status = 'blocked';
+        expect(progress().request).toBeUndefined();
+    }
+    const bound = enqueueRequest(store, action, job.key);
+    expect(progress()).toMatchObject({ state: 'queued', request: bound.id });
+    job.stop!.at = '2026-11-24T18:01:00Z';
+    expect(progress()).toMatchObject({ state: 'blocked' });
+    expect(progress().request).toBeUndefined();
+    job.stop!.at = STOPPED;
+    job.head = BASE;
+    expect(progress().request).toBeUndefined();
+    job.head = HEAD;
+    jobs.push({ ...sibling, status: 'queued' });
+    bound.status = 'blocked';
+    expect(enqueueRequest(store, action, job.key).deliveryVisit).toBeUndefined();
+    expect(progress().request).toBeUndefined();
+});
+
+test('an unrelated activation worker or historical base update cannot own the QA stop', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage: 'validate', status: 'blocked', stop: { kind: 'authority', at: STOPPED },
+        boardUpdates: [update({ stage: 'update-base', head: HEAD })] });
+    store.state.workLog = [{ id: 'current-qa', requestId: job.id, ticket: job.key, stage: 'github-validate',
+        status: 'failed', role: 'qa' } as WorkTime];
+    expect(enqueueRequest(store, 'reconcile-activation', job.key, 'current-qa').deliveryVisit).toBeUndefined();
+    const baseUpdate = enqueueRequest(store, 'reconcile-base-update', job.key, HEAD);
+    expect(baseUpdate.deliveryVisit).toBeUndefined();
+    expect(deliveryProgress(store, store.clock.now())(job)).toMatchObject({ state: 'blocked', decision: true });
+    job.stage = 'update-base';
+    baseUpdate.status = 'blocked';
+    expect(enqueueRequest(store, 'reconcile-base-update', job.key, HEAD).deliveryVisit).toBeDefined();
+});
+
+test('publisher approval and activation still match their own recorded recovery contexts', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage: 'lead-pr', status: 'blocked', stop: { kind: 'unclassified', at: STOPPED }, pr: 8 });
+    const card = { id: 'publisher-stop', phase: 'commented', stage: 'lead-pr', stop: stoppedAt(job) } as NonNullable<TicketJob['stoppedCard']>;
+    job.stoppedCard = card;
+    const publisher = enqueueRequest(store, 'reconcile-base-update', job.key, HEAD);
+    publisher.publisherBase = { selection: { approved: true, job: job.id, episode: card.id, pr: job.pr, target: BASE, testMerge: HEAD }, binding: 'saved-approval' };
+    const read = () => deliveryEvidence(store)(job);
+    expect(read().request).toBe(publisher);
+    job.stop!.at = '2026-11-24T18:01:00Z';
+    expect(read().request).toBeUndefined();
+
+    job.stage = 'scope-repair';
+    job.pr = 0;
+    delete job.stoppedCard;
+    job.implementationContinuation = { originalWorkId: 'original', originalHead: HEAD, noteIds: [], scopeSha256: 'scope',
+        proofPath: 'proof', phase: 'activation', pendingFindingIds: [], repairFindingIds: [], round: 1, maxRounds: 3 };
+    const activation = { id: 'failed-activation', requestId: job.id, ticket: job.key, stage: 'github-scope-repair',
+        status: 'failed', role: 'developer' } as WorkTime;
+    store.state.workLog = [activation];
+    const request = enqueueRequest(store, 'reconcile-activation', job.key, activation.id);
+    expect(read().request).toBe(request);
+    job.implementationContinuation.phase = 'repair';
+    expect(read().request).toBeUndefined();
 });
 
 test('discovery progress follows the latest original attempt and its own Lead reader', () => {
