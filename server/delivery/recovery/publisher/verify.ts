@@ -1,3 +1,4 @@
+import { publisherParkedCard, verifyPublisherPark } from './park-revision';
 import type { HarnessRequest, StageResult, TicketJob } from '../../../../src/shared';
 import { deliveryInputSha256 } from '../../../github/delivery-inputs';
 import { digest } from '../../../store/readback-evidence';
@@ -7,7 +8,7 @@ import type { QuotaWait } from '../../../workers/quota/routing';
 import { basePreflightLane, settledBasePreflightWrite } from '../../attempts/base-preflight-board';
 import type { LaneOperation } from '../../board/lane-effect';
 import { resolveLane } from '../../board/move-lane';
-import { statusField } from '../../board/project-graphql';
+import { projectCards, statusField } from '../../board/project-graphql';
 import { assessDeliveryAuthority, requireDeliveryAuthority } from '../../harness/delivery-authority';
 import { verifyOwnedIssueStatus } from '../../intake/open-job-owner';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
@@ -54,6 +55,14 @@ export async function livePublisher(delivery: GitHubDelivery, job: TicketJob, re
     } else if (!await verifyOwnedIssueStatus(store, execute, job, { ...route, option }, revision)) {
         throw Error('The issue owner or stopped lane changed');
     }
+    if (phase === 'stopped') {
+        const cards = await projectCards(store, execute, route.project, [{ kind: 'PullRequest', number: pr.number }]);
+        if (await verifyPublisherPark(delivery, job, route, cards.map(card => card.id))) {
+            const field = await statusField(store, execute);
+            if (field.projectId !== route.project || field.fieldId !== route.field || resolveLane(field, 'Block').id !== route.block)
+                throw Error('The original PR park project, Status field or Block option changed');
+        }
+    }
     const refs = await remoteRefs(execute, { ...job, worktree: store.project.repo }, store.project.target);
     if (refs.candidate !== request.head || refs.target !== target) throw Error('Remote publisher refs changed');
     await sessionBridge?.refresh();
@@ -88,6 +97,8 @@ export function publisherLane(delivery: GitHubDelivery, job: TicketJob): LaneOpe
     const laneClaim = base.laneClaim ?? claim.id;
     const { route, option } = draftLaneReceipt(store, job, true);
     const settled = laneWrite(store, job, laneClaim, route.item);
+    const parked = publisherParkedCard(job, route, laneClaim);
+    const settledPR = parked?.continued ? parked.item : undefined;
     const assertRevision = async (effectId = '') => {
         const move = laneWrite(store, job, laneClaim, route.item);
         if (!move) {
@@ -102,17 +113,25 @@ export function publisherLane(delivery: GitHubDelivery, job: TicketJob): LaneOpe
     };
     return {
         ...basePreflightLane(laneClaim),
-        settledCard: settled?.item,
+        settledCard: settled?.item ?? settledPR,
+        settledCards: settled && settledPR ? [settled.item, settledPR] : undefined,
         async readCardStatus(card, cards, field, read) {
             const issues = cards.filter(entry => entry.kind === 'Issue');
             if (issues.length !== 1 || issues[0].id !== route.item || field.projectId !== route.project || field.fieldId !== route.field)
                 throw Error('The original publisher issue card, project or Status field changed');
-            if (settled && settled.option !== resolveLane(field, 'In progress').id)
+            const progress = resolveLane(field, 'In progress').id;
+            if (settled && settled.option !== progress)
                 throw Error('The original issue left its verified base-update lane');
             const current = await assertRevision();
-            return card.kind === 'Issue' ? current : read();
+            const pr = await verifyPublisherPark(delivery, job, route, cards.filter(c => c.kind === 'PullRequest').map(c => c.id), laneClaim);
+            if (settledPR && pr?.option !== progress)
+                throw Error('The original PR card left its verified base-update lane');
+            return card.kind === 'Issue' ? current : pr?.option ?? read();
         },
-        beforeCardWrite: async (_, effectId) => { await assertRevision(effectId); },
+        beforeCardWrite: async (item, effectId) => {
+            await assertRevision(effectId);
+            if (item !== route.item) await verifyPublisherPark(delivery, job, route, [item], laneClaim, effectId);
+        },
     };
 }
 

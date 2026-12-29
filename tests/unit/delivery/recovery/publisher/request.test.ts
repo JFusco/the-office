@@ -94,6 +94,51 @@ function stopped(source = 'review') {
         remote, start, enqueue, resume, effect, release, lane, merged, writerResult };
 }
 
+function parkPR(f: ReturnType<typeof stopped>, record: 'move' | 'observation' | 'inventory' = 'move', field = f.route.field) {
+    const { job, store } = f;
+    const item = 'pr-card', option = 'block', target = { project: f.route.project, field, item, option };
+    const card = { id: item, kind: 'PullRequest', number: job.pr, status: option, editedAt: CREATED };
+    f.state.cards.push(card);
+    const updates = job.boardUpdates ??= [];
+    const boardStart = updates.length;
+    const row = { ...target, stage: job.stage, head: job.head, at: CREATED, target: 'Block', status: 'verified' as const,
+        detail: record === 'observation' ? 'Block already verified.' : 'Block verified by read-back.' };
+    if (record !== 'inventory') updates.push(row);
+    const register = (overrides?: Partial<EffectIntent>, steps = job.steps.length) => {
+        const key = `park:${job.id}:${steps}:lane:${item}`;
+        return f.effect({ id: `harness:${job.id}:${key}`, expectedState: { key }, operation: 'github-project-status',
+            target: `${target.project}:${item}`, work: { kind: 'delivery', id: job.id, projectId: store.project.id }, attemptId: job.id,
+            payload: { ...target, head: job.head }, receipt: { item, option },
+            status: 'verified', dispatchedAt: CREATED, verifiedAt: CREATED, ...overrides });
+    };
+    if (record !== 'move') {
+        (job.releasedParks ??= []).push({ stage: 'lead-pr', reason: 'Metadata review', at: CREATED, published: true,
+            pickupReturn: true, releasedAt: '2026-11-01T12:00:00Z', releaseReason: 'Issue card returned to pickup',
+            metadata: { step: job.steps.length - 1, resultSha256: '', inputSha256: '', boardStart, observed: [],
+                pr: { number: job.pr, url: job.prUrl, branch: job.branch, head: job.head, contentSha256: '' },
+                route: { project: target.project, field, issue: f.route.item, prs: [item], assignee: 'owner',
+                    pickup: { name: 'Ready', option: 'ready' }, block: { id: option, name: 'Block' }, review: { id: 'review', name: 'In review' } },
+                verified: { items: [f.route.item, item], at: CREATED } } });
+    }
+    return { card, row, updates, register };
+}
+
+type StatusValue = { id: string; optionId: string; updatedAt: string; field: { id: string } };
+
+function overridePRStatus(f: ReturnType<typeof stopped>, item: string, edit: (values: StatusValue[]) => StatusValue[]) {
+    const prior = f.delivery.execute;
+    f.delivery.execute = async (bin, args, opts) => {
+        const output = await prior(bin, args, opts);
+        if (bin !== 'gh' || !opts?.input || !args.includes('graphql')) return output;
+        const { query, variables } = JSON.parse(opts.input.toString());
+        if (variables.item !== item || !query.includes('fieldValues(first') || query.startsWith('mutation')) return output;
+        const response = JSON.parse(output);
+        const values = response.data.node.fieldValues;
+        values.nodes = edit(values.nodes);
+        return JSON.stringify(response);
+    };
+}
+
 test('one approved recovery, original history, no automatic fourth update, single writer and fresh checks', async () => {
     const f = stopped(), { store, job, delivery } = f;
     expect(refreshConflicted(store, job, f.pr, true, true)).toBe(false);
@@ -203,8 +248,10 @@ test('the same explicit approval requeues a refused request after its claim reti
     await expect(resumePublisher(delivery, request)).rejects.toThrow('Original operator approval and active claim required');
 });
 
-test('a busy ownership check after the board move keeps the same approval and verified revision', async () => {
+test.each(['no PR card', 'original PR card', 'replaced PR card', 'removed PR card'])('replays an ownership wait with %s', async scenario => {
     const f = stopped(), { store, job, delivery, engine } = f;
+    const park = scenario === 'no PR card' ? undefined : parkPR(f);
+    park?.register();
     const request = await f.resume();
     const worker = vi.spyOn(engine.agents, 'run').mockImplementation(async () => { throw Error('test terminated after worker dispatch'); });
     const before = delivery.sessionBridge!.refresh.bind(delivery.sessionBridge);
@@ -217,12 +264,23 @@ test('a busy ownership check after the board move keeps the same approval and ve
     expect(request.publisherBase).toMatchObject({ laneClaim: expect.any(String) });
     expect(request.publisherBase!.writerClaim).toBeUndefined();
     expect(worker).not.toHaveBeenCalled();
+    const mutations = park ? 2 : 1;
+    expect(f.state.mutations).toHaveLength(mutations);
+    if (park) expect(park.card.status).toBe('progress');
     vi.mocked(delivery.sessionBridge!.refresh).mockRestore();
     f.ownership.status = 'clear';
+    if (park && scenario === 'replaced PR card') Object.assign(park.card, { id: 'replacement', status: 'ready' });
+    if (park && scenario === 'removed PR card') f.state.cards.splice(f.state.cards.indexOf(park.card), 1);
     await claimedDelivery(store, job, () => delivery.step(job), false);
-    expect(worker).toHaveBeenCalledOnce();
-    expect(request.publisherBase!.writerClaim).not.toBe(request.publisherBase!.laneClaim);
-    expect(f.state.mutations).toHaveLength(1);
+    if (scenario === 'replaced PR card' || scenario === 'removed PR card') {
+        expect(job.detail).toMatch(/board membership changed/);
+        expect(worker).not.toHaveBeenCalled();
+        expect(request.publisherBase!.writerClaim).toBeUndefined();
+    } else {
+        expect(worker).toHaveBeenCalledOnce();
+        expect(request.publisherBase!.writerClaim).not.toBe(request.publisherBase!.laneClaim);
+    }
+    expect(f.state.mutations).toHaveLength(mutations);
 });
 
 test.each(['before launch', 'with a recorded process'])('handles a quota wait %s without repeating the board move', async scenario => {
@@ -341,5 +399,117 @@ test.each(['head', 'PR key'])('checks the original %s Effect alias at dispatch a
         store.putEffect({ ...effect, status: 'verified' });
         (await publisherResult(delivery, job, result, f.approval.target))();
         expect(request.publisherBase!.accepted).toBe(result.commit);
+    });
+});
+
+test.each(['unchanged', 'moved back', 'replaced', 'cleared'])('preserves the parked PR revision (%s)', async scenario => {
+    const f = stopped(), { job, store, delivery } = f;
+    const { card, register } = parkPR(f);
+    register();
+    job.steps.push({ stage: 'lead-pr', result: { ...job.steps.at(-1)!.result } });
+    await f.resume();
+    await claimedDelivery(store, job, async () => {
+        await publisherDispatch(delivery, job);
+        if (scenario === 'moved back') card.editedAt = '2026-12-30T20:00:00Z';
+        if (scenario === 'replaced') card.id = 'other';
+        if (scenario === 'cleared') overridePRStatus(f, card.id, () => []);
+        if (scenario === 'unchanged') {
+            await f.lane();
+            expect(card.status).toBe('progress');
+        } else {
+            await expect(f.lane()).rejects.toThrow(/PR card/);
+            expect(f.state.mutations).toHaveLength(0);
+        }
+    });
+});
+
+test.each(['edited', 'missing Effect', 'multiple Effects'])('refuses an %s park before spending approval', async scenario => {
+    const f = stopped(), { card, register } = parkPR(f);
+    if (scenario !== 'missing Effect') register();
+    if (scenario === 'edited') Object.assign(card, { status: 'ready', editedAt: '2026-12-30T20:00:00Z' });
+    if (scenario === 'multiple Effects') register({}, f.job.steps.length + 1);
+    const request = f.enqueue();
+    await expect(f.resume()).rejects.toThrow(scenario === 'edited' ? /PR card changed/ : /Verified PR park required/);
+    expect(f.job).toMatchObject({ stage: 'lead-pr', status: 'blocked' });
+    expect(request.publisherBase!.decision).toBeUndefined();
+    expect(f.restore).not.toHaveBeenCalled();
+    expect(f.state.mutations).toHaveLength(0);
+});
+
+test.each(['observation', 'inventory'] as const)('requires an attributable move for a park %s', async record => {
+    const f = stopped(), { card } = parkPR(f, record);
+    card.status = 'ready';
+    await expect(f.resume()).rejects.toThrow(/Verified PR park required/);
+    expect(f.state.mutations).toHaveLength(0);
+});
+
+test.each(['same-option observation', 'superseding transition'])('admits a PR card after a %s', async scenario => {
+    const f = stopped(), { job, store, delivery } = f;
+    const { card, row, updates, register } = parkPR(f, scenario === 'same-option observation' ? 'move' : 'inventory');
+    if (scenario === 'same-option observation') {
+        register();
+        updates.push({ ...row, detail: 'Block already verified.' });
+    } else {
+        card.status = 'review';
+        updates.push({ ...row, option: card.status, target: 'In review', at: '2026-11-01T12:00:00Z', detail: 'In review verified by read-back.' });
+    }
+    await f.resume();
+    await claimedDelivery(store, job, async () => {
+        await publisherDispatch(delivery, job);
+        await f.lane();
+        expect(card.status).toBe('progress');
+    });
+});
+
+test.each(['reversed window', 'ordered window', 'exact mismatch'])('uses the applicable park revision proof (%s)', async scenario => {
+    const f = stopped(), { job, store, delivery } = f;
+    const { card, register } = parkPR(f);
+    register({
+        dispatchedAt: CREATED.replace('Z', scenario === 'reversed window' ? '.900Z' : '.100Z'),
+        verifiedAt: CREATED.replace('Z', scenario === 'reversed window' ? '.100Z' : '.900Z'),
+        ...(scenario === 'exact mismatch' && { receipt: {
+            item: card.id, option: card.status, revision: JSON.stringify(['prior-value', CREATED]),
+        } }),
+    });
+    if (scenario !== 'ordered window') {
+        await expect(f.resume()).rejects.toThrow(/PR card changed/);
+        expect(f.state.mutations).toHaveLength(0);
+        return;
+    }
+    await f.resume();
+    await claimedDelivery(store, job, async () => {
+        await publisherDispatch(delivery, job);
+        await f.lane();
+        expect(card.status).toBe('progress');
+    });
+});
+
+test('refuses a park receipt for a former Status field', async () => {
+    const f = stopped();
+    const { card, register } = parkPR(f, 'move', 'old-status');
+    register({ receipt: { item: card.id, option: 'block', revision: JSON.stringify(['old-value', CREATED]) } });
+    card.status = 'ready';
+    overridePRStatus(f, card.id, values => [...values,
+        { id: 'old-value', field: { id: 'old-status' }, optionId: 'block', updatedAt: CREATED }]);
+    await expect(f.resume()).rejects.toThrow(/Verified PR park required.*Status field/);
+    expect(f.state.mutations).toHaveLength(0);
+});
+
+test.each(['prepared', 'uncertain', 'during preflight'] as const)('refuses a competing PR Status intent (%s)', async scenario => {
+    const f = stopped('progress'), { job, store, delivery } = f;
+    const { card, register } = parkPR(f);
+    register();
+    await f.resume();
+    await claimedDelivery(store, job, async () => {
+        await publisherDispatch(delivery, job);
+        const lane = publisherLane(delivery, job);
+        const compete = (status: 'prepared' | 'uncertain') => f.effect({ operation: 'github-project-status',
+            target: `${f.route.project}:${card.id}`, payload: { field: f.route.field }, status });
+        if (scenario === 'during preflight') {
+            const guard = lane.beforeCardWrite!;
+            lane.beforeCardWrite = async (item, id) => { compete('prepared'); await guard(item, id); };
+        } else compete(scenario);
+        await expect(f.lane(lane)).rejects.toThrow('An earlier write to this card needs read-back');
+        expect(f.state.mutations).toHaveLength(0);
     });
 });
