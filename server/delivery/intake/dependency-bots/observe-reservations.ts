@@ -68,7 +68,7 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
         facts = { pull: 'merged', head: prior.head, merge: prior.merge };
     else {
         const response = await readReservationRecord(store, execute, `pulls/${pr}`);
-        if (response === undefined && matchingPrior) {
+        if (response === undefined && matchingPrior && matchingPrior.pull !== 'open') {
             const { pull, tracker, head, merge } = matchingPrior;
             return { pull, ...(tracker && { tracker }), ...(head && { head }), ...(merge && { merge }) };
         }

@@ -118,9 +118,17 @@ export function majorReservation(state: OfficeSnapshot, record: DependabotAdopti
     const dependentWork = !conflict && persisted.some(other => !history.includes(other) &&
         other.status !== 'completed' && other.status !== 'cancelled' &&
         (!other.admission || other.admission.projectId === identity.project) &&
-        (other.dependsOnPR === pr || job && other.prerequisites?.some(({ condition, target }) => condition === 'job-completed' &&
-            target.kind === 'delivery' && target.projectId === identity.project &&
-            (target.id === key || history.some(handoff => handoff.id === target.id)))));
+        (other.dependsOnPR === pr || other.prerequisites?.some(({ condition, target }) => {
+            if (target.projectId !== identity.project) return false;
+            if (condition === 'job-completed' && target.kind === 'delivery' && job)
+                return target.id === key || history.some(handoff => handoff.id === target.id);
+            if (condition !== 'pr-merged' || target.kind !== 'pr') return false;
+            const number = target.id.replace(/^(?:GH-|issue:|pr:)/, '');
+            if (!/^\d+$/.test(number) || Number(number) !== pr) return false;
+            const observed = coordination?.dependencyObservations?.find(observation =>
+                observation.condition === condition && workKey(observation.target) === workKey(target));
+            return !(observed?.exists && observed.complete && !observed.error);
+        })));
     const evidence = { ...identity, ...(!job && dependentWork && { dependentPull: true }), ...(job && { job: { id: job.id, head: job.head, status: job.status,
         ...(job.mergeCommit && { mergeCommit: job.mergeCommit }), ...(dependentWork && { dependentWork }),
         retired: job.steps.some(s => s.stage === 'external-delivery-readback' && s.result.receipts?.some(r =>

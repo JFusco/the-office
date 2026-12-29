@@ -11,7 +11,7 @@ import {
 import type { FreezeReads } from '../incidents/repair/freeze-reads';
 
 // A recorded check can move without adding evidence. JSON omits an absent instruction.
-function material(action: HumanAction) {
+function material({ updatedAt: _updatedAt, ...action }: HumanAction) {
     return { ...action, nextAction: action.nextAction,
         detail: action.detail.replace(/ (?:The listener scheduled a project check for|Next project check on) [^\n]*\.$/, '') };
 }
@@ -99,7 +99,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
             stopItem && next, schedule].filter(Boolean).join(' ');
         const stopDetail = [...stopDetails].filter(Boolean).join('\n');
         const detail = [stopDetail, reservationDetail].filter(Boolean).join('\n');
-        const updatedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
+        const savedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
+        const updatedAt = original && observation && Date.parse(observation.at) > Date.parse(savedAt) ? observation.at : savedAt;
         const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt } : {
             id, title, detail, ticket, url: conflict ? '' : url, role: 'pm', nextAction: next,
             status: explanation?.reason === 'decision' ? 'open' : 'watching',
@@ -113,9 +114,9 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
                 // The first part is the stop's own text, which can change while the reservation is overridden.
                 const marker = `\n${title}.`;
                 const previousStop = original.detail.startsWith(title + '.') ? '' : original.detail.split(marker)[0];
-                if (previousStop !== stopDetail || original.title !== action.title || original.nextAction !== action.nextAction ||
+                if (original.status !== action.status || previousStop !== stopDetail || original.title !== action.title ||
+                    original.nextAction !== action.nextAction ||
                     original.ticket !== ticket || original.url !== action.url) action.updatedAt = now;
-                else if (Date.parse(observation.at) > Date.parse(original.updatedAt)) action.updatedAt = observation.at;
             }
         }
         if (item) outbox[index] = action;

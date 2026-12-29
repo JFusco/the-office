@@ -12,6 +12,7 @@ import { outboxAction } from '../../../../../src/conversations/outbox-action';
 import { officeTime } from '../../../../../src/contracts/office-time';
 import type { AssignmentReview, DependabotAdoption, TicketJob, WorkTime } from '../../../../../src/shared';
 import type { Store } from '../../../../../server/store/store';
+import { markAwaitingRepair, unmark } from '../../../incidents/repair/mark-fixture';
 import { BASE, cleanupFakes, fakeGitHub, HEAD, REPOSITORY } from '../../support/fake-github';
 
 afterEach(cleanupFakes);
@@ -172,6 +173,56 @@ test('a tracker read failure still records a newly observed PR head', async () =
     expect(record.reservationObservation).toMatchObject({ pull: 'closed', head: BASE, tracker: 'unknown',
         reason: 'evidence', at: new Date(later).toISOString() });
     expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining('matching tracker') }]);
+});
+
+test('a rejected read of a PR missing from the open inventory replaces the saved open state', async () => {
+    const { store, record, openPull, execute, reads, observe, actions } = fixture();
+    await observe([openPull()]);
+    expect(record.reservationObservation).toMatchObject({ pull: 'open', reason: 'wait' });
+    expect(actions()[0].detail).toContain('The pull request is still open.');
+
+    clockAt(store, later);
+    execute.mockRejectedValue(new Error('unreadable PR'));
+    await observe();
+    const at = new Date(later).toISOString();
+    const saved = structuredClone(record.reservationObservation);
+    expect(saved).toMatchObject({ pull: 'unknown', reason: 'evidence', at });
+    const missing = actions();
+    expect(missing).toMatchObject([{ status: 'watching', updatedAt: at,
+        detail: expect.stringContaining('GitHub has not confirmed the state of this pull request.') }]);
+    expect(missing[0].detail).not.toContain('The pull request is still open.');
+
+    clockAt(store, '2026-01-02T12:04:00Z');
+    await observe();
+    expect(reads()).toEqual(['pulls/3', 'pulls/3']);
+    expect(record.reservationObservation).toStrictEqual(saved);
+    expect(actions()).toStrictEqual(missing);
+});
+
+test.each(['reservation', 'delivery stop'] as const)('a new open PR head advances the %s time with identical text', async kind => {
+    const { store, record, job, openPull, observe, actions, recoverOutbox } = fixture();
+    const delivery = kind === 'delivery stop' ? job({ status: 'blocked', detail: 'Delivery stopped.' }) : undefined;
+    const open = openPull();
+    await observe([open]);
+    const first = actions();
+    expect(first).toMatchObject([{ id: delivery ? 'ticket-job:' + delivery.id : 'major-reservation:3',
+        updatedAt: new Date(start).toISOString() }]);
+
+    clockAt(store, later);
+    open.head.sha = BASE;
+    await observe([open]);
+    const at = new Date(later).toISOString();
+    expect(record.reservationObservation).toMatchObject({ head: BASE, pull: 'open', at });
+    const updated = [{ ...first[0], updatedAt: at }];
+    expect(actions()).toStrictEqual(updated);
+
+    const after = '2026-01-02T12:04:00Z';
+    clockAt(store, after);
+    await observe([open]);
+    expect(record.reservationObservation?.at).toBe(at);
+    expect(actions()).toStrictEqual(updated);
+    const saved = currentOutbox(store);
+    expect(currentOutbox(recoverOutbox(after))).toStrictEqual(saved);
 });
 
 test.each(['delivery', 'adoption'] as const)('a coalesced %s stop survives startup recovery byte for byte', async kind => {
@@ -690,6 +741,58 @@ test('an adoption without a job explains an outstanding parent PR dependency', a
     expect(majorReservation(store.state, record)?.job).toBeUndefined();
 });
 
+test.each(['3', 'pr:3', 'GH-3', 'issue:3'])('an adoption without a job explains a structured PR prerequisite for %s', async id => {
+    const { store, record, job, pull, openPull, observe, actions, reads } = fixture();
+    const target = { projectId: 'another-project', kind: 'pr' as const, id };
+    const child = job({ status: 'queued', pr: 4, key: 'GH-6', prerequisites: [{
+        target, condition: 'pr-merged', evidence: 'Requires the parent PR to merge', observedAt: start,
+    }] });
+    const open = openPull();
+    const checkExcluded = async () => {
+        await observe([open]);
+        expect(record.reservationObservation).not.toHaveProperty('dependentPull');
+        expect(actions()[0].detail).not.toContain('Other delivery work');
+    };
+    await checkExcluded();
+    target.projectId = store.project.id;
+    target.id = '9';
+    await checkExcluded();
+    target.id = id;
+
+    clockAt(store, later);
+    const jobs = store.state.coordination!.jobs!;
+    const before = structuredClone(jobs);
+    await observe([open]);
+    const pending = structuredClone(record.reservationObservation);
+    expect(pending).toMatchObject({ dependentPull: true, at: new Date(later).toISOString() });
+    const explanation = actions();
+    expect(explanation).toMatchObject([{ id: 'major-reservation:3', status: 'watching',
+        detail: expect.stringContaining('Other delivery work is still waiting for this pull request.') }]);
+    clockAt(store, '2026-01-02T12:03:00Z');
+    await observe([open]);
+    expect(record.reservationObservation).toStrictEqual(pending);
+    expect(actions()).toStrictEqual(explanation);
+    expect(jobs).toStrictEqual(before);
+    expect(majorTurn([record], jobs, 9)).toBe(false);
+
+    for (const status of ['completed', 'cancelled'] as const) {
+        child.status = status;
+        await checkExcluded();
+    }
+    expect(reads()).toEqual([]);
+
+    child.status = 'queued';
+    store.state.coordination!.dependencyObservations = [{
+        target, condition: 'pr-merged', exists: true, complete: true, version: pull.merge_commit_sha, observedAt: later, error: '',
+    }];
+    expect(actions()[0].detail).not.toContain('Other delivery work');
+    await observe();
+    expect(record.reservationObservation).toMatchObject({ pull: 'merged' });
+    expect(record.reservationObservation).not.toHaveProperty('dependentPull');
+    expect(actions()[0].detail).not.toContain('Other delivery work');
+    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+});
+
 test('an old adoption missing its tracker keeps the same timestamp after reopening', async () => {
     const { record, execute, observe, actions, recoverOutbox } = fixture();
     Reflect.deleteProperty(record, 'issue');
@@ -767,6 +870,31 @@ test('a combined stop keeps its original time after a temporary assignment clear
     clockAt(store, '2026-01-02T12:05:00Z');
     delivery.detail = 'The test could not read its input.';
     expect(actions()[0].updatedAt).toBe(store.clock.now().toISOString());
+});
+
+test('a combined delivery stop gets a new time when it returns after a repair wait', async () => {
+    const { store, record, job, openPull, observe, recoverOutbox } = fixture();
+    const delivery = job({ status: 'blocked', detail: 'Delivery stopped.', stop: { kind: 'unclassified', at: start } });
+    await observe([openPull()]);
+    const saved = structuredClone(record.reservationObservation);
+    const [original] = saveOutbox(store);
+    expect(original).toMatchObject({ id: 'ticket-job:' + delivery.id, status: 'open', updatedAt: new Date(start).toISOString() });
+
+    clockAt(store, later);
+    markAwaitingRepair(store.state, store.project.id, { kind: 'delivery', id: delivery.id }, delivery.stage,
+        { since: later, progressAt: later });
+    expect(saveOutbox(store)).toContainEqual({ ...original, status: 'resolved', updatedAt: new Date(later).toISOString() });
+
+    const resumed = '2026-01-02T12:03:00Z';
+    clockAt(store, resumed);
+    unmark(store.state);
+    const returned = saveOutbox(store);
+    expect(returned).toContainEqual({ ...original, updatedAt: new Date(resumed).toISOString() });
+    expect(record.reservationObservation).toStrictEqual(saved);
+    const after = '2026-01-02T12:04:00Z';
+    clockAt(store, after);
+    expect(saveOutbox(store)).toStrictEqual(returned);
+    expect(currentOutbox(recoverOutbox(after))).toStrictEqual(returned);
 });
 
 test.each(['queued', 'working'] as const)('a %s intake review owns the tracker even without a job', async status => {
