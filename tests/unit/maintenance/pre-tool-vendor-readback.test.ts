@@ -161,7 +161,7 @@ test('an independent checkpoint reason or Slack write remains visible alongside 
     f.store.state.slackDeliveries = [{ id: 'independent-slack', requestId: message.id, status: 'uncertain', error: 'Slack evidence missing', targetName: 'Fixture' }] as typeof f.store.state.slackDeliveries;
     const actions = currentOutbox(f.store);
     expect(actions.find(row => row.id === `checkpoint:${checkpoint.id}`)).toMatchObject({ status: 'open', detail: checkpoint.detail });
-    expect(actions.find(row => row.id === `message:${message.id}`)).toMatchObject({ status: 'open', title: 'Read back a Slack delivery' });
+    expect(actions.find(row => row.id === `message:${message.id}`)).toMatchObject({ status: 'open', title: 'Slack hasn’t confirmed the message' });
 });
 
 test.each(['retained', 'missing', 'conflicting'] as const)('a saved investigation-backed Harper handoff with a %s worker cannot dispatch', async retained => {

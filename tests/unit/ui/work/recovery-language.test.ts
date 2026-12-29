@@ -1,0 +1,50 @@
+import { expect, test } from 'vitest';
+import { initialSnapshot } from '../../../../server/store/store';
+import { coordination } from '../../../../server/scheduling/coordination';
+import { projectOutbox } from '../../../../server/conversations/outbox';
+import { recoveryLanguage } from '../../../../src/work/recovery-language';
+import { maintenanceAction } from '../../../../src/work/recorded-action';
+import { readableBlocker } from '../../../../src/work/readable-blocker';
+
+const jargon = /read[ -]?back|reconcil|\bEffects?\b/i;
+
+test('the old error and its original action stay intact while the instructions name a check', () => {
+    const next = 'Morgan reads back the original job’s ownership, candidate and Effects.';
+    const raw = 'Effect unconfirmed; read back, never resent: Error: Worker interrupted.';
+    expect(readableBlocker({ causes: [raw + ' ' + next], next })).toEqual({
+        cause: 'Worker interrupted.', action: 'Morgan checks the original job’s ownership, candidate and changes.',
+        next: 'Next: Morgan checks the original job’s ownership, candidate and changes.',
+    });
+    expect(recoveryLanguage('Reconcile the previous stage and external effects before resuming.')).not.toMatch(jargon);
+    expect(recoveryLanguage('PR is not natively linked to this exact project issue')).toContain('missing its link to this issue');
+    expect(recoveryLanguage('Read back https://example.test/reconcile/read-back')).toBe('Check https://example.test/reconcile/read-back');
+    const retry = { attempts: 1, history: [], exhausted: false, nextAt: 'invalid' };
+    expect(maintenanceAction({ id: 'm', readbackRetry: retry }, [])).toBe('');
+});
+
+test('hours, IT, maintenance, source repairs, Slack and Ready name what to check', () => {
+    const state = initialSnapshot();
+    const c = state.coordination = coordination();
+    c.time = { entries: [{ id: 'h', key: 'GH-7', status: 'uncertain', detail: 'Time sync needs read-back; no automatic retry' }] } as never;
+    state.it = { reports: [{ followUps: [{ id: 'network', owner: 'You', detail: 'Reconcile the saved proxy setting.' }] }] } as never;
+    state.maintenance = { runs: [{ id: 'm', status: 'blocked', stage: 'catalog', error: 'Read back the saved catalog.', steps: [],
+        blockerFollowup: { status: 'blocked', detail: 'Read back the repair handoff.' } }] } as unknown as NonNullable<typeof state.maintenance>;
+    state.slackDeliveries = [{ id: 's', requestId: 'reply', targetName: 'the team', status: 'uncertain', error: 'Slack needs read-back.' }] as never;
+    const actions = projectOutbox(state, new Date(), undefined, undefined, undefined, undefined, [
+        { id: 'promotion', key: 'GH-8', url: '', detail: 'Read back the card.' },
+    ]);
+    const words = (id: string) => {
+        const action = actions.find(a => a.id === id)!;
+        expect(action, id).toBeDefined();
+        const text = [action.title, action.detail, action.nextAction].join(' ');
+        expect(text).not.toMatch(jargon);
+        return text;
+    };
+    expect(words('time:h')).toContain('recorded hours for GH-7');
+    expect(words('it-followup')).toContain('Check the saved proxy setting');
+    expect(words('maintenance:m')).toContain('Check the saved catalog');
+    expect(words('maintenance-blocker:m')).toContain('no confirmed issue');
+    expect(words('message:reply')).toContain('Slack hasn’t confirmed the message');
+    expect(words('promotion')).toContain('whether GH-8 moved to Ready');
+    expect(state.maintenance.runs[0].error).toBe('Read back the saved catalog.');
+});

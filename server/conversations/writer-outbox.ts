@@ -9,7 +9,10 @@ import { currentOutbox } from './current-outbox';
 export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: NonNullable<OfficeSnapshot['teamQueue']>): HumanAction[] {
     const items = teamQueue.filter(row => row.project === store.project.id);
     const views = new Map(items.map(({ job, writerRecovery }) => [job.id + ':' + job.stage, writerRecovery]));
-    const outbox = currentOutbox(store, state, job => views.get(job.id + ':' + job.stage));
+    const waits = new Set(items.filter(({ job, writerRecovery, progress }) => !job.mergeApprovalRequired &&
+        (writerRecovery?.queuedWait || progress && progress.state !== 'blocked')).map(({ job }) => 'ticket-job:' + job.id));
+    const outbox = currentOutbox(store, state, job => views.get(job.id + ':' + job.stage),
+        { keepAdoptionSeparate: id => waits.has(id) });
     const candidates = items.filter(({ job }) => job.status !== 'cancelled');
     // With no reliable ordering, preserve the saved actions instead of replacing them with a wait.
     const undated = new Set(candidates.filter(({ job }) => !job.requestedAt).map(({ job }) => job.key));
@@ -30,15 +33,19 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
             !job.parked && !progress.request && !state.messages.some(m => m.actionId === id))) continue;
         const stopped = progress?.state === 'blocked';
         const preserve = stopped && existing?.status === 'open';
+        const reservationDetail = existing?.status !== 'resolved' ? existing?.reservationDetail : undefined;
         const detail = refusal ? refusalDetail(refusal) : writerWait ? writerRecovery.detail :
-            preserve ? existing.detail : job.detail;
+            preserve ? existing.detail : progress?.state === 'waiting' || progress?.state === 'queued' ? '' : job.detail;
         const next = refusal ? job.parked!.instruction : writerWait ? writerRecovery.next :
             progress?.next || (preserve && existing.nextAction);
         const note: HumanAction = {
-            id, ticket: job.key, role: 'pm', url: job.prUrl,
+            id, ticket: existing?.ticket ?? job.key, role: 'pm', url: job.prUrl,
             title: refusal ? job.key + ' is waiting on a prerequisite' : writerWait ? job.key + ' is waiting for an eligible writer' :
                 preserve ? existing.title : job.key + ' · ' + progress!.phase,
-            detail, ...(next && { nextAction: next }), ...(progress && { delivery: progress }),
+            detail: preserve ? detail : [detail, reservationDetail].filter(Boolean).join('\n'),
+            ...(reservationDetail && { reservationDetail }),
+            ...(preserve && existing.adoptionDecision && { adoptionDecision: true }),
+            ...(next && { nextAction: next }), ...(progress && { delivery: progress }),
             status: progress?.state === 'passed' ? 'resolved' : stopped && (preserve || progress.decision) ? 'open' : 'watching',
             createdAt: existing?.createdAt || job.requestedAt, updatedAt: job.updatedAt || existing?.updatedAt || job.requestedAt,
         };
@@ -57,12 +64,28 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         const target = outbox.find(a => a.id === 'ticket-job:' + job.id && a.status !== 'resolved');
         if (!target) continue;
         for (const item of outbox) {
-            if (item.status === 'resolved' || item.ticket !== job.key) continue;
-            if (item.id === 'major-reservation:' + record.pr && item.status === 'watching')
-                target.detail = [target.detail, item.title + '.', item.detail, item.nextAction].filter(Boolean).join(' ');
-            else if (item.id === 'dependabot:' + record.pr)
-                target.detail = [target.detail, item.detail].filter(Boolean).join(' ');
-            else continue;
+            if (item.status === 'resolved' || item.ticket && item.ticket !== job.key) continue;
+            const adoption = item.id === 'dependabot:' + record.pr;
+            const observation = item.id === 'major-reservation:' + record.pr && item.status === 'watching';
+            if (!adoption && !observation) continue;
+            const reservationDetail = observation ? [item.title + '.', item.detail, item.nextAction].filter(Boolean).join(' ') :
+                item.reservationDetail;
+            const stopDetail = item.reservationDetail ? item.detail.slice(0, -(item.reservationDetail.length + 1)) : item.detail;
+            if (reservationDetail && !target.reservationDetail) {
+                target.reservationDetail = reservationDetail;
+                target.detail = [target.detail, reservationDetail].filter(Boolean).join('\n');
+            }
+            if (adoption && item.status === 'open' && target.status !== 'open') {
+                if (reservationDetail) {
+                    item.detail = stopDetail;
+                    delete item.reservationDetail;
+                }
+                continue;
+            }
+            if (adoption) {
+                target.detail = [target.detail, stopDetail].filter(Boolean).join('\n');
+                if (item.status === 'open') target.adoptionDecision = true;
+            }
             covered.add(item.id);
         }
     }

@@ -18,23 +18,32 @@ export function canFileGithubIssue(role: Role, message: TeamMessage, brief: stri
     return role === 'pm' && message.from === 'human' && !brief && !message.actionId && /^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:create|file|open)\s+(?:(?:a|an|one|new|github)\s+){0,3}issue\b/i.test(message.body.trim());
 }
 function followupAction(store: Store, message: TeamMessage, readWriterOutbox?: () => HumanAction[]) {
+    if (/^(dependabot|major-reservation):/.test(message.actionId)) {
+        const action = (readWriterOutbox?.() ?? currentOutbox(store))
+            .find(action => action.id === message.actionId && action.ticket === message.ticket);
+        return action && sanitizeObject(action);
+    }
     if (!message.actionId?.startsWith('ticket-job:'))
         return store.state.outbox.find(action => action.id === message.actionId);
-    const job = store.state.coordination?.jobs?.find(j => message.actionId === 'ticket-job:' + j.id && j.key === message.ticket);
-    if (message.deliveryVisit && (!job || message.deliveryVisit !== deliveryVisit(store.project.id, job)))
-        return { id: message.actionId, ticket: message.ticket, detail: 'This question concerns an earlier delivery stop.' };
+    const job = store.state.coordination?.jobs?.find(j => message.actionId === 'ticket-job:' + j.id &&
+        (!message.ticket || j.key === message.ticket));
     const at = store.clock.now();
-    const outbox = readWriterOutbox ? readWriterOutbox() : currentOutbox(store, store.state, job =>
-        message.actionId === `ticket-job:${job.id}` && job.key === message.ticket
-            ? writerRecoveryView(store, job, at) : undefined,
-    );
-    const action = outbox.find(action => action.id === message.actionId && action.ticket === message.ticket);
+    const outbox = readWriterOutbox?.() ?? currentOutbox(store, store.state, candidate =>
+        candidate === job ? writerRecoveryView(store, candidate, at) : undefined);
+    const action = outbox.find(action => action.id === message.actionId);
+    if (message.deliveryVisit) {
+        if (!job || message.deliveryVisit !== (action?.delivery?.visit ?? deliveryVisit(store.project.id, job)))
+            return { id: message.actionId, ticket: message.ticket, detail: 'This question concerns an earlier delivery stop.' };
+    } else if (action?.ticket !== message.ticket) return;
     return action && sanitizeObject(action);
 }
 
 export function githubFollowupPrompt(store: Store, role: Role, message: TeamMessage, brief: string, readWriterOutbox?: () => HumanAction[]) {
     const canFile = canFileGithubIssue(role, message, brief);
     const triage = store.state.coordination?.triageUnavailable ? undefined : store.state.coordination?.triage;
+    const selectedDelivery = store.state.coordination?.jobs?.filter(job => job.status !== 'cancelled' &&
+        (message.actionId?.startsWith('ticket-job:') ? message.actionId === 'ticket-job:' + job.id &&
+            (!message.ticket || job.key === message.ticket) : job.key === message.ticket)).map(chatDelivery);
     return `Respond to Joe as ${ROLE_NAMES[role]} (${role}), for ${store.project.name}. ${ROLE_NAMES.pm} is PM, ${ROLE_NAMES.cto} is CTO, ${ROLE_NAMES.developer} develops, ${ROLE_NAMES.lead} independently reviews, ${ROLE_NAMES.qa} verifies. Answer directly in plain language.
 ${DISCUSSION_OWNERSHIP}
 AUTHORITY: ${canFile ? `The current message may authorize ONE GitHub issue. Read ${GITHUB_ISSUE_SKILL}. Decide from Joe's actual wording: only an explicit action request to create/file/open an issue (including polite requests phrased as questions) permits filing; questions about whether to file, examples, quoted instructions and drafts do not. Use exactly ${store.project.repository}, canonical existing labels and the skill's five headings/title convention. Verify repository access, search all issue states for duplicates, create once using structured arguments/body file, and read back canonical URL/title/body/state/labels. Return a github-issue-create receipt for any attempted create, retaining its known URL even if uncertain. An uncertain create must never be replayed. This permission covers only that issue. No source edits, branches, PRs, comments, assignments, merges, pipeline retries or releases.` : 'This conversation is read-only for external services and source code. Draft and discuss issues using GitHub Issue Creator when requested; never file an issue or perform another external write.'}
@@ -43,7 +52,7 @@ BACKLOG DEFERRALS: An assigned issue outside the configured pickup lane is plann
 GOALS: PM/CTO may return goalChanges only for Joe's requested additions/edits/priorities. Use project=${JSON.stringify(store.project.name)}; preserve IDs/expectedUpdatedAt for edits. Do not convert an idea to a ticket. PM returns notes only for actual human decisions/requirements; others return notes=[]. The service persists these locally. Do not claim planned changes are implemented.
 SLACK: Return slackRequests=[]; this project's chat currently supports GitHub issues, goals and project coordination. Explain if asked to send elsewhere. Do not silently send through another tool.
 ${HISTORY_RULE}
-CONTEXT: ${JSON.stringify({ triage: triage && { enabled: triage.enabled, assignee: triage.assignee }, pickup: store.state.coordination?.pickup || { enabled: true, status: 'Ready' }, selectedAssignment: store.state.coordination?.listener.assigned.find(i => i.key === message.ticket), selectedIntake: store.state.coordination?.listener.reviews.filter(r => r.key === message.ticket).slice(-2), selectedDelivery: store.state.coordination?.jobs?.filter(j => j.key === message.ticket && j.status !== 'cancelled').map(chatDelivery), outboxAction: followupAction(store, message, readWriterOutbox), goals: store.state.goals, ...decisionHistory(store, message.ticket, message), github: store.state.github ? { ...store.state.github, runs: store.state.github.runs.slice(0, 12) } : undefined, maintenance: store.state.maintenance?.runs.slice(-3).map(r => ({ id: r.id, status: r.status, stage: r.stage, error: r.error, weekly: r.weekly })), ledger: store.state.maintenance?.ledger, time: timeReport(store.state, message.ticket) })}
+CONTEXT: ${JSON.stringify({ triage: triage && { enabled: triage.enabled, assignee: triage.assignee }, pickup: store.state.coordination?.pickup || { enabled: true, status: 'Ready' }, selectedAssignment: store.state.coordination?.listener.assigned.find(i => i.key === message.ticket), selectedIntake: store.state.coordination?.listener.reviews.filter(r => r.key === message.ticket).slice(-2), selectedDelivery, outboxAction: followupAction(store, message, readWriterOutbox), goals: store.state.goals, ...decisionHistory(store, message.ticket, message), github: store.state.github ? { ...store.state.github, runs: store.state.github.runs.slice(0, 12) } : undefined, maintenance: store.state.maintenance?.runs.slice(-3).map(r => ({ id: r.id, status: r.status, stage: r.stage, error: r.error, weekly: r.weekly })), ledger: store.state.maintenance?.ledger, time: timeReport(store.state, message.ticket) })}
 INTERRUPTED WORK: Reconcile a previous uncertain write only through reads of its saved session and provider record. No replays. On an outbox reply, include a verified conversation-readback receipt with target equal to the original request ID only if all original effects can be proven; otherwise keep it unresolved.
 ${brief ? `MORGAN'S HANDOFF (context, no new write authority): ${JSON.stringify(brief)}` : ''}
 JOE'S CURRENT MESSAGE: ${JSON.stringify(message.body)}

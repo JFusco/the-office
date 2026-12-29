@@ -1,3 +1,4 @@
+import { pendingDeliveryChange } from './pending-delivery-change';
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { vendorReadbackConversationHistory } from './vendor-readback-history';
 import { unsettledEffects } from '../operations/unsettled-effects';
@@ -16,15 +17,16 @@ import { BACKLOG_PROMOTION, promotionEffects } from '../delivery/intake/backlog-
  * own store. `state` is given when the caller serves a scoped copy of the project's state.
  */
 export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'clock' | 'activeClaims'>, state: OfficeSnapshot = store.state,
-    writerReads?: WriterReads, { backlogPromotions }: {
+    writerReads?: WriterReads, { backlogPromotions, keepAdoptionSeparate }: {
         backlogPromotions?: BacklogPromotionAction[];
+        keepAdoptionSeparate?: (deliveryId: string) => boolean;
     } = {}): HumanAction[] {
     const at = store.clock.now();
     let effects: ReturnType<typeof unsettledEffects> | undefined;
     return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
         message => !!vendorReadbackAction(state, message.actionId, message.id) &&
             vendorReadbackConversationHistory(state, message, effects ??= unsettledEffects(store)),
-        backlogPromotions, { activeWork: () => store.activeClaims().map(claim => claim.work) });
+        backlogPromotions, { keepAdoptionSeparate, activeWork: () => store.activeClaims().map(claim => claim.work) }, pendingDeliveryChange(store));
 }
 
 /** Intake refreshes promotion actions from Effects. Other transactions keep the saved projection. */

@@ -1,9 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
 import { Engine } from '../../../server/scheduling/engine';
 import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
+import { writerOutbox } from '../../../server/conversations/writer-outbox';
+import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
+import type { HumanAction, TeamMessage } from '../../../src/shared';
+import { cleanupFakes, fakeGitHub } from '../delivery/support/fake-github';
+import { STOPPED } from '../delivery/attempts/retry-fixture';
+
+afterEach(cleanupFakes);
 
 // Exercise the real CLI against a fake snapshot and transport. The receiving Office still decides eligibility.
 test('a stale CLI hours reply surfaces the refusal and cannot queue a refresh', () => {
@@ -45,4 +52,39 @@ test('a CLI retry keeps the saved human recipient and omits a revision for a leg
     expect(JSON.parse(result.stdout)).toEqual({
         id, role: 'pm', ticket: 'CEC-12', actionId: 'ticket:CEC-12:qa', body: 'What happened?', recheck: true,
     });
+});
+
+test('CLI delivery replies carry the displayed visit and exact retries carry the original visit', () => {
+    const { store, engine, candidate, root } = fakeGitHub();
+    const job = candidate({ status: 'blocked', stage: 'validate', detail: 'QA requires a decision.',
+        stop: { at: STOPPED, kind: 'authority' } });
+    const actionId = 'ticket-job:' + job.id, body = 'What happened?';
+    const chat = new Conversations(store, engine, root);
+    const legacy = chat.enqueue({ id: crypto.randomUUID(), ticket: job.key, actionId, body });
+    const outbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
+    engine.agents.readWriterOutbox = outbox;
+    const snapshot = () => ({ outbox: outbox(), messages: store.state.messages });
+    const read = (shown: { outbox: HumanAction[]; messages: TeamMessage[] }, id: string = crypto.randomUUID()) => {
+        const preload = 'data:text/javascript,' + encodeURIComponent(`
+            globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) : Response.json(${JSON.stringify(shown)});
+        `);
+        const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', actionId,
+            '--project', store.project.id, '--id', id], { encoding: 'utf8', input: body, timeout: 20000 });
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout);
+    };
+    const first = snapshot();
+    const submitted = read(first);
+    expect(submitted.deliveryVisit).toBe(first.outbox.find(item => item.id === actionId)?.delivery?.visit);
+    const saved = chat.enqueue(submitted);
+    expect(saved.deliveryVisit).toBe(submitted.deliveryVisit);
+    job.stop!.at = '2026-11-24T18:01:00.000Z';
+    const stale = read(first);
+    expect(stale.deliveryVisit).toBe(saved.deliveryVisit);
+    expect(() => chat.enqueue(stale)).toThrow('Delivery changed');
+    expect(chat.enqueue(read(snapshot(), saved.id))).toBe(saved);
+    const legacyRetry = read(snapshot(), legacy.id);
+    expect(legacyRetry).not.toHaveProperty('deliveryVisit');
+    expect(chat.enqueue(legacyRetry)).toBe(legacy);
+    expect(store.state.messages).toEqual([legacy, saved]);
 });

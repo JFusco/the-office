@@ -165,12 +165,13 @@ test('a stopped delivery with no writer view is titled by its recorded cause, wi
         state.coordination.jobs = [job({ detail: 'Error: Worktree is missing', stop: { kind: 'unclassified', at: STOPPED }, retry: { attempts: 3, nextAt: '', history: [], exhausted: true }, ...extra })];
         return projectOutbox(state, SOON).find(action => action.id === 'ticket-job:job');
     };
-    expect(titled({ stop: { kind: 'uncertain-effect', at: STOPPED } })?.title).toBe('Read back GH-173 delivery');
+    expect(titled({ stop: { kind: 'uncertain-effect', at: STOPPED } })?.title).toBe('GH-173 delivery stopped at Sam’s PR review');
     for (const kind of ['hold', 'authority', 'release-marker'])
         expect(titled({ stop: { kind, at: STOPPED } })?.title, kind).toBe('GH-173 needs your decision');
     expect(titled({ stop: { kind: 'paused', at: STOPPED } })?.title).toBe('GH-173 delivery stopped at Sam’s PR review');
     expect(titled({ stage: 'implement', status: 'interrupted' })?.title).toBe('GH-173 delivery stopped at development');
-    for (const kind of ['uncertain-effect', 'hold', 'unclassified'])
+    expect(titled({ stop: { kind: 'uncertain-effect', at: STOPPED } })?.nextAction).toContain('No one is assigned');
+    for (const kind of ['hold', 'unclassified'])
         expect(titled({ stop: { kind, at: STOPPED } })?.nextAction, kind).toBeUndefined();
 });
 
@@ -179,13 +180,13 @@ test('an unpublished harness-worded park with an unconfirmed comment or card mov
     expect(comment.title).toBe('GH-173 decision comment is not confirmed');
     expect(comment.detail).toContain(reason);
     expect(comment.detail).toContain('The Office has not confirmed its decision comment on the issue, and a card may already be in Block.');
-    expect(comment.detail).toContain('Not yet read back: the decision comment on issue #173. Error: gh: HTTP 502 after the comment');
+    expect(comment.detail).toContain('Still unconfirmed: the decision comment on issue #173. Error: gh: HTTP 502 after the comment');
     expect(comment.detail).toContain(`Last stop: ${TIMED_OUT}`);
     expect(comment.detail).toContain('Moving a card cannot resume this job until the comment is confirmed.');
     // The outer board check said only that something is uncertain; the move's own provider error is what the item shows.
     const lane = detail(job({ detail: 'Error: Previous board transition remains uncertain; read back the saved attempt before another write',
         parked: harnessPark({ unconfirmed: [{ write: "the move of the pull request's card to Block", error: 'Error: gh: HTTP 502 Bad Gateway' }] }) }))!;
-    expect(lane.detail).toContain("Not yet read back: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
+    expect(lane.detail).toContain("Still unconfirmed: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
     expect(lane.detail).toContain('Last stop: Error: Previous board transition remains uncertain');
     // A known route stop explains itself; an unpublished park with nothing unconfirmed and no stop keeps the default item.
     expect(detail(job({ stop: undefined, detail: 'Error: x', parked: harnessPark({ stopped: 'The park sends nothing more: automatic pickup is turned off. Restore it, then ask for review-pr to finish the park.' }) }))?.detail).toContain('automatic pickup is turned off. Restore it');

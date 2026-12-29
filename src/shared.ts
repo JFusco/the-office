@@ -1099,6 +1099,10 @@ export interface ProviderObservation {
 export interface HumanAction {
     observation?: ProviderObservation;
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;
+    /** An adoption decision folded into this otherwise independent delivery item. */
+    adoptionDecision?: true;
+    /** Reservation context that can be carried forward separately from the stop. */
+    reservationDetail?: string;
     maintenanceReadback?: 'original-vendor';
     /** Revision of the evidence used to project this item, paired with the resulting display timestamp. */
     projectedRevision?: { updatedAt: string; value: string };
@@ -1116,6 +1120,8 @@ export interface HumanAction {
     ownerSteps?: OwnerSteps;
 }
 export interface TeamMessage {
+    /** Permission sampled before the answering worker ran. Missing on historical answers. */
+    followupReadOnly?: boolean;
     /** The delivery stop this question concerned. Absent on historical messages. */
     deliveryVisit?: string;
     /** Only a newly admitted human check has a binding. Legacy messages retain the original boolean. */

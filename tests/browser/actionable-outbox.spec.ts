@@ -15,10 +15,10 @@ test(`saved plan follow-up survives ${blocker.startsWith('Error:') ? 'interrupte
     await page.getByRole('button', { name: /CEC-154.*Open follow-up/ }).click();
     const detail = page.locator('[data-saved-plan-followup]'); await expect(detail).toContainText('No product answer or approval is needed');
     await detail.getByText('Read Alex’s saved plan', { exact: true }).click(); await expect(detail).toContainText('Preserve saved Page Fields');
-    await expect(detail.getByRole('button', { name: 'Reconcile saved plan', exact: true })).toBeInViewport();
+    await expect(detail.getByRole('button', { name: 'Check saved plan', exact: true })).toBeInViewport();
     await page.screenshot({ path: info.outputPath('saved-plan-action.png') });
-    await detail.getByRole('button', { name: 'Reconcile saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
-    await expect(detail.getByRole('button', { name: 'Reconciliation requested — check status' })).toBeDisabled();
+    await detail.getByRole('button', { name: 'Check saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
+    await expect(detail.getByRole('button', { name: 'Plan check requested — check status' })).toBeDisabled();
     await detail.getByRole('button', { name: 'Refresh status' }).click(); expect(posts).toBe(1);
 });
 }
@@ -156,6 +156,39 @@ test('a QA reply stays with the original stop across interruption, a second stop
     messages[0].status = 'interrupted';
     await publish();
     await expect(detail).toContainText('Interrupted ·');
+    messages[0].status = 'answered';
+    await publish();
+    const log = detail.getByRole('log', { name: 'Team conversation' });
+    await expect(log).toContainText('Reply received');
+    const phase = 'Needs your decision · verification';
+    await page.evaluate(phase => {
+        const inspector = document.querySelector('[data-inspector-scroll]')!;
+        const announcements: string[] = [];
+        const observer = new MutationObserver(records => {
+            const regions = new Set(records.map(record => (record.target instanceof Element ? record.target : record.target.parentElement)
+                ?.closest('[role="status"], [role="log"]')).filter(Boolean));
+            for (const region of regions)
+                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role')!);
+        });
+        observer.observe(inspector, { subtree: true, childList: true, characterData: true });
+        Object.assign(window, { deliveryAnnouncements: announcements });
+    }, phase);
+    Object.assign(delivery, { phase, decision: true });
+    await publish();
+    const announcements = () => page.evaluate(() => (window as Window & { deliveryAnnouncements?: string[] }).deliveryAnnouncements);
+    await expect.poll(announcements).toEqual(['status']);
+    await expect(log).not.toContainText(phase);
+    item.title = 'Verify the current changes';
+    await publish();
+    await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
+    expect(await announcements()).toEqual(['status']);
+    messages.push({ ...messages[0], id: 'reply-from-morgan', from: 'pm', to: 'pm', body: 'Morgan confirmed the original QA stop.' });
+    await publish();
+    await expect(log).toContainText('Morgan confirmed the original QA stop.');
+    await expect(log).toHaveAttribute('aria-live', 'polite');
+    await expect(log).toHaveAttribute('aria-relevant', /additions/);
+    Reflect.deleteProperty(delivery, 'decision');
+    delivery.phase = 'Stopped · verification';
     await reply.fill('Unsent draft about the first stop');
     job.stop.at = '2026-12-03T04:00:00.000Z';
     delivery.visit = 'next-stop';
@@ -172,17 +205,24 @@ test('a QA reply stays with the original stop across interruption, a second stop
     Object.assign(delivery, { visit: 'new-head', operation: '' });
     await publish();
     await expect(reply).toHaveValue('');
+    await reply.focus();
+    await expect(reply).toBeFocused();
     item.status = 'watching';
     Object.assign(delivery, { phase: 'Waiting · automatic retry of verification', state: 'waiting', owner: 'Office', next: 'Retry at the scheduled time.' });
     await publish();
     await expect(detail).toContainText(delivery.phase);
     await expect(reply).toHaveCount(0);
     await expect(detail).toContainText('Reply received · earlier delivery stop');
-    await page.getByRole('button', { name: 'Back to Stopped', exact: true }).click();
+    await expect(detail.getByRole('heading', { name: item.title })).toBeFocused();
+    const back = page.getByRole('button', { name: 'Back to Stopped', exact: true });
+    await back.focus();
+    await page.keyboard.press('Enter');
     await expect(card).toBeFocused();
+    expect(await card.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0 &&
+        getComputedStyle(el).outlineStyle !== 'none')).toBe(true);
     await expect(card).toContainText(delivery.phase);
     await expect(card).not.toContainText('Reply received');
-    expect(messages).toHaveLength(1);
+    expect(messages.filter(message => message.from === 'human')).toHaveLength(1);
     await page.reload();
     await page.getByLabel('Office project').selectOption(project);
     await expect(dock).toBeVisible();

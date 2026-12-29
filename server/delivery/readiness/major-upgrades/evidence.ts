@@ -1,4 +1,4 @@
-import { regressionCases } from './paired-tests';
+import { pairedEvidence } from './paired-receipt';
 import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, readArtifact } from '../../../store/readback-evidence';
@@ -17,16 +17,7 @@ export function majorEvidence(store: Store, step: Step, input: Candidate) {
         !result.summary.trim() || result.blocker || result.resolution || result.findings.some(f => f.status !== 'verified') ||
         result.receipts.length || result.paidRuns || result.prerequisites?.length)
         throw Error('Major review is incomplete or has unresolved findings');
-    if (!review) {
-        const cases = regressionCases(result);
-        return ['before', 'after'].map(side => {
-            const { file, bytes } = readArtifact(store, resolve(major.root, side + '.json'));
-            const log = JSON.parse(bytes.toString());
-            if (log.sha !== (side === 'before' ? input.base : input.after) || log.exit !== 0 || !isDeepStrictEqual(log.cases, cases))
-                throw Error('Invalid paired test receipt');
-            return file;
-        });
-    }
+    if (!review) return pairedEvidence(store, major.root, result, input);
     const ids = ['upstream', 'migration', 'usage', 'regression'];
     const files = ids.map(id => {
         const entries = result.evidence.filter(e => e.id === id), item = entries[0];

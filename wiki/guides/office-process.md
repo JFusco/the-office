@@ -260,13 +260,52 @@ positive test and a negative control. The harness exports both revisions,
 installs frozen dependencies with install scripts disabled and runs the
 same Node or Vitest tests in disposable copies on the Office Mac. It denies
 network during test execution and checks both cases passed on each revision.
-A separate
-read-only Lead checks release notes, breaking changes, migration work,
+
+QA supplies a canonical relative test path and exact leaf title for each
+case, with the same runner for both. Select `node`, `vitest` or `vitest-node`
+for a named Node project. The harness compares each file's bytes across
+revisions, after installation and after execution. It uses Node test events
+or Vitest's JSON report to require one passing leaf in that exact file.
+A skipped, todo or duplicated leaf cannot count, even in a different
+nested suite in the same file. TAP remains available for diagnosis.
+Version 2 receipts bind both observations to their runner, test hashes,
+candidate, side and revision. Merge preflight reopens the pair and its
+seal. Existing unversioned pairs keep their original seal calculation.
+
+A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
 stops delivery. The merge stage and its final preflight reopen the worker
 receipts and evidence for this candidate. Changed inputs, including a bot
 rebase or an advanced target, require fresh assessments. The existing bot
 redo, merge permissions and post-merge Actions checks still apply.
+
+A local QA stop names the installation or test command and the revision
+before or after the upgrade. Open `stop.localQA.diagnostic` relative to the
+private `ticket-work/<job>/` directory. Each attempt saves bounded, redacted
+stdout and stderr under `major-checks-<id>/diagnostics/`, outside the
+disposable checkout. Compare the pinned pnpm, Node executable, command,
+cases, exit or signal and process-group outcome. Check stdout for failing
+TAP even when stderr is empty. A failing sibling blocks the entire file.
+Only passing tests produce `before.json` and `after.json` for Lead.
+
+Each sandbox command has its own process-group record. Before a new QA
+assignment, the harness checks that the previous command's group has
+stopped. An interrupted launch with neither a recorded group nor a confirmed
+pre-dispatch refusal stays blocked for operator investigation. An interrupted
+older record shared by several commands also requires investigation because
+its group may belong to an earlier command.
+
+Read back unsettled provider writes against their original operations.
+A retained `major-checks-refused` or `major-review-refused` result holds
+the job for that read-back or operator intervention. PR reassessment
+leaves the original receipt pending. An incomplete read-only Lead review can
+use the existing operator-authorized PR reassessment. For a local QA
+failure, inspect the first failing command and correct the fixture, tool
+availability or source through its owning project. Keep tests offline with
+a private HOME. A timeout or interruption grants no retry. When authorized,
+use the existing `prepare-pr` route for the inactive PR. The next QA assignment gets the
+last intact diagnostic for the same candidate as untrusted evidence.
+Both revisions must pass again before independent review and merge.
 
 Before requeuing a major merge on passing checks, the observer verifies the
 live target, companion issue and both test-merge parents. A mismatch keeps
@@ -1691,9 +1730,12 @@ Ready promotion. Moving the card back to Backlog does.
 | Native helper survives / output missing | Retain claim, failure and original evidence; supported reconciliation only | No success assertion, unrelated kill or repeated investigation loop |
 
 When a delivery stage, ticket stage or harness request stops on an error, the harness records
-why on the record (`stop.kind`: provider checks, PR not ready, closed source, uncertain effect, transient read,
-pause, hold, authority, release marker or unclassified). The label is for counting stops (`pnpm office baseline`);
-it changes no status and grants no retry, resume or authority.
+why on the record. The values of `stop.kind` are provider checks, PR not ready, closed source,
+uncertain effect, transient read, pause, hold, authority, release marker, local QA or unclassified.
+The `local-qa` kind counts timeouts, interruptions and surviving helpers as `interrupted`.
+Other local QA outcomes, including install and test failures, count as `failed`.
+“Unresolved external writes require readback” is saved as `uncertain-effect` and counts as
+`unconfirmed`. These labels support `pnpm office baseline` and grant no retry, resume or authority.
 
 A handoff of an existing pull request that was merged, with its issue closed as completed, outside the
 Office is retired by the harness from provider reads alone (`server/delivery/recovery/retire-external-delivery.ts`):
@@ -1916,10 +1958,18 @@ IT's pass and the `reconcile-read-retries` command alike).
   for the job's exact stop, stage and head. Automatic retries and monitored repair waits remain
   visible without requesting a reply. A stale timer, spent allowance or failed attempt leaves the
   stop visible. Only a decision counts toward Joe's delivery badge. The PM queue and Outbox show
-  working delivery only after a worker accepts a matching claim. A board move verifies that move
-  alone. Finished delivery requires verified closeout on the merge commit.
-  A question sent from a `ticket-job:` action belongs to that visit. The Office validates it against
-  the served action, and a later answer remains in history if the job stops again. Messages grant
+  working delivery only after a worker accepts a matching claim. After completion, the Office owns
+  verification of the recorded result until the claim is released. A read-back of a bound board move
+  verifies that operation alone. Finished delivery requires verified closeout on the merge commit.
+  A stop names an unconfirmed GitHub change only when an outstanding dispatch matches the
+  job, attempt, operation and target. The Office saves each reply’s read-only setting so a failed
+  lookup is clear. Older receipts without that setting leave the result unconfirmed.
+  A matching adoption can share an open delivery item and contributes one decision. If delivery is
+  being tracked automatically, the adoption remains separately answerable. The explanation of which
+  PR holds the major-upgrade slot belongs in the Outbox.
+  A new question sent from a versioned `ticket-job:` action carries the displayed visit. The Office
+  checks it against the served action, and a later answer remains in history if the job stops again.
+  An exact retry returns the saved question with its original visit, when present. Messages grant
   no delivery authority. Team Updates shows the saved plan with the counted attempt and its limit, or
   the quota deadline and cap with no attempt number; intake keeps its denominator of three.
 - Read retries are still not held by repair waits, and a transient stop gets no repair wait.

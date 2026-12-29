@@ -45,7 +45,16 @@ export type BlockedCause = 'needs-decision' | 'failed' | 'interrupted' | 'unconf
  */
 export type CountedCause = BlockedCause | 'awaiting-repair';
 /** Harness-classified reason a stage stopped. Labels the stop only; it grants no retry or authority. */
-export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'uncertain-effect' | 'transient' | 'paused' | 'hold' | 'authority' | 'release-marker' | 'unclassified';
+export type StopKind = 'provider-checks' | 'pr-not-ready' | 'source-closed' | 'uncertain-effect' | 'transient' | 'paused' | 'hold' | 'authority' | 'release-marker' | 'local-qa' | 'unclassified';
+/** A local sandbox stop. No test output or absolute path leaves the job's private evidence directory. */
+export interface LocalQAStop {
+    side: 'before' | 'after';
+    step: 'install' | 'test';
+    outcome: 'failed' | 'timeout' | 'interrupted' | 'surviving-helpers' | 'incomplete' | 'unavailable';
+    exit: number | null;
+    signal: string | null;
+    diagnostic: string;
+}
 export interface GitHubFailure {
     invocation: string;
     failedAt: string;
@@ -61,6 +70,7 @@ export interface GitHubFailure {
 }
 
 export interface StopReason {
+    localQA?: LocalQAStop;
     /** Rate limit for read-only major candidate checks. Never grants a retry or a write. */
     majorCheck?: { head: string; merge: string; nextAt: string; reason: string };
     /** Diagnostic only. Absent on historical or unattributable stops. */
@@ -251,6 +261,8 @@ export interface WorkClaim {
     /** Presentation evidence retained when startWorking clears the original stop. */
     deliveryVisit?: string;
     deliveryStop?: string;
+    /** Prior step history while the harness records and verifies one result under this claim. */
+    deliverySteps?: string;
     dependabotAdmissionOnly?: DependabotWriterBinding & {
         claimId: string;
         decidedAt: string;

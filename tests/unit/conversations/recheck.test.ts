@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
+import { actionableCount } from '../../../src/conversations/outbox-summary';
+import { writerOutbox } from '../../../server/conversations/writer-outbox';
+import { githubFollowupPrompt } from '../../../server/github/github-context';
+import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { projectOutbox } from '../../../server/conversations/outbox';
 import { trackerClosureDetail } from '../../../server/delivery/intake/dependency-bots/major-reservation';
@@ -71,7 +75,11 @@ test('a major adoption stop can be answered while the matching delivery waits fo
     store.clock = { ...store.clock, now: () => new Date(MARKED_AT) };
     markAwaitingRepair(state, store.project.id, { kind: 'delivery', id: job.id }, job.stage);
     expect(projectOutbox(state).some(item => item.id === 'ticket-job:stopped' && item.status === 'open')).toBe(true);
-    const served = currentOutbox(store).find(item => item.id === 'dependabot:41')!;
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const served = outbox().find(item => item.id === 'dependabot:41')!;
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toEqual([served]);
+    expect(actionableCount({ ...state, outbox: outbox().filter(item => item.url === record.url) })).toBe(1);
     expect(served).toMatchObject({ ticket: 'GH-12', status: 'open' });
     expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
     const ledger = () => {
@@ -80,7 +88,9 @@ test('a major adoption stop can be answered while the matching delivery waits fo
     };
     expect(ledger()).toContain(served.id);
     delete state.coordination!.repairWaits!['delivery/stopped'];
-    expect(currentOutbox(store).filter(item => item.status === 'open').map(item => item.id)).toContain('ticket-job:stopped');
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toMatchObject([
+        { id: 'ticket-job:stopped', adoptionDecision: true },
+    ]);
     expect(ledger()).not.toContain(served.id);
 });
 
@@ -92,7 +102,9 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
         key: 'GH-42', pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true,
     });
     const id = status === 'adopted' ? 'major-reservation:41' : status === 'blocked' ? 'dependabot:41' : 'ticket-job:stopped';
-    const action = () => currentOutbox(store).find(item => item.id === id)!;
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const action = () => outbox().find(item => item.id === id)!;
     const served = action();
     expect(served).toMatchObject({ ticket: '', status: 'open', detail: expect.stringContaining('Tracker #42'),
         role: 'pm', url: record.url });
@@ -100,11 +112,25 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
     if (status === 'coalesced') expect(served.detail).toContain('Missing access');
     expect(() => chat.enqueue({ ...request(id, 'GH-12'), recheck: false })).toThrow('Outbox item does not match');
     expect(() => chat.enqueue(request(id))).toThrow('No check is available');
-    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false })).toMatchObject({ actionId: id, ticket: '' });
+    const answer = (ticket: string) => chat.enqueue({ ...request(id, ticket), role: served.role,
+        recheck: false, deliveryVisit: action().delivery?.visit });
+    const original = answer('');
+    expect(original).toMatchObject({ actionId: id, ticket: '' });
+    expect(original.deliveryVisit).toBe(served.delivery?.visit);
     state.tickets.push({ ...state.tickets[0], key: 'GH-42' });
     expect(action().ticket).toBe('GH-42');
-    expect(() => chat.enqueue({ ...request(id), recheck: false })).toThrow('Outbox item does not match');
-    expect(chat.enqueue({ ...request(id, 'GH-42'), recheck: false })).toMatchObject({ actionId: id, ticket: 'GH-42' });
+    expect(() => answer('')).toThrow('Outbox item does not match');
+    const tracked = answer('GH-42');
+    expect(tracked).toMatchObject({ actionId: id, ticket: 'GH-42' });
+    expect(tracked.deliveryVisit).toBe(served.delivery?.visit);
+    if (status === 'coalesced') {
+        expect(served.delivery?.visit).toBeTruthy();
+        const context = () => githubFollowupPrompt(store, 'pm', original, '', outbox);
+        expect(context()).toContain(record.detail);
+        expect(context()).not.toContain('This question concerns an earlier delivery stop.');
+        state.coordination!.jobs![0].stop = { kind: 'unclassified', at: MARKED_AT };
+        expect(context()).toContain('This question concerns an earlier delivery stop.');
+    }
 });
 
 test('a delivery claim or an unbound legacy merge invalidates a saved reservation reply', () => {

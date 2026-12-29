@@ -214,7 +214,7 @@ test('maintenance recheck performs one reconciliation without a preliminary disc
     expect(reads).toBe(1);
     expect(m.status).toBe('answered');
     expect(store.state.outbox.find(a => a.id === 'maintenance:original')?.status).toBe('resolved');
-    expect(store.state.messages.at(-1)?.body).toContain('does not claim checkpoint completion');
+    expect(store.state.messages.at(-1)?.body).toContain('The maintenance check is still incomplete.');
     store.close();
 });
 test('Ellis uses durable chat, deduplicates requests and reports through Morgan', async () => {

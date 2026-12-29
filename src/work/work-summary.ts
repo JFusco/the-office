@@ -23,13 +23,13 @@ export function actionSummary(id: string) {
     if (id.startsWith('office-lesson:'))
         return 'Read the proposed lesson below, then accept it for all projects or decline it.';
     if (id.startsWith('maintenance:'))
-        return 'Morgan must reconcile the original run. A reply alone does not finish maintenance or clear missing evidence.';
+        return 'Check the original run and its saved results. No approval is requested.';
     if (id.startsWith('only-you:'))
         return 'Open this item for the terminal steps, then look for a fresh Connected result for this service in Service health.';
     if (id === 'it-followup')
         return 'Follow Ellis’s specific steps below, then open Service health and select Check IT again.';
     if (id.startsWith('checkpoint:'))
-        return 'Morgan and IT must reconcile the previous run, then queue a retry through the native nightly gate.';
+        return 'Check the last run and any changes it recorded before scheduling another nightly check.';
     if (id === 'ownership-capability')
         return 'Restore Office session visibility before starting new development. No approval is being requested.';
     if (id.startsWith('merge-approval:'))
@@ -43,11 +43,11 @@ export function actionSummary(id: string) {
     if (id.startsWith('ticket-job:'))
         return 'No merge approval is being requested.';
     if (id.startsWith('time:'))
-        return 'If the note says nothing was sent, the Office tries again on its own. Otherwise confirm the recorded hours before another time update.';
+        return 'Compare the recorded total with the hours on the ticket before updating it again.';
     if (id.startsWith('merge-notice:'))
-        return 'Resolve the Slack recipient or delivery problem.';
+        return 'Check the recipient and the original Slack conversation before sending another notice.';
     if (id.startsWith('message:'))
-        return 'Ask Morgan to read back the original conversation or delivery before retrying.';
+        return 'Check the original conversation before sending another request.';
     return 'Help resolve the blocker below. This is a follow-up, not an approval request.';
 }
 export function mailboxWork(state: OfficeSnapshot) {
@@ -57,8 +57,12 @@ export function mailboxWork(state: OfficeSnapshot) {
 }
 /** A GitHub delivery stage as a person names it. */
 export const DELIVERY_STAGE_NAMES: Record<TicketJob['stage'], string> = { 'scope-repair': 'saved candidate repair', 'ci-recovery': 'CI failure recovery', implement: 'development', 'update-base': 'candidate base update', review: 'code review', validate: 'verification', draft: 'draft PR', 'lead-pr': 'Sam’s PR review', 'prepare-pr': 'PR dependency preparation', merge: 'Sam’s merge', closeout: 'Morgan’s closeout' };
+export function waitingForCIRepair(job: TicketJob) {
+    return job.stage === 'ci-recovery' && job.status === 'watching' ? job.ciFollowupKey : undefined;
+}
+
 export function deliveryLabel(job: TicketJob) {
-    if (job.ciFollowupKey)
+    if (waitingForCIRepair(job))
         return `Waiting for CI repair ${job.ciFollowupKey}`;
     if (job.dependsOnPR)
         return `Waiting for parent PR #${job.dependsOnPR}`;

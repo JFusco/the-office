@@ -101,7 +101,9 @@ test.each(['earlier', 'conflicting', 'stale timestamp', 'permission lost', 'new 
     await readBackTime(store, retry.id, lost);
     expect(entry.detail).toContain('Hours correction dispatched.');
     expect(entry.detail).toContain(change === 'new work' ? 'local hours measurement' : 'exact provider receipt');
-    expect(store.state.outbox.find(item => item.id === `time:${entry.id}`)?.detail).toBe(entry.detail);
+    expect(store.state.outbox.find(item => item.id === `time:${entry.id}`)?.detail).toBe(change === 'new work'
+        ? 'The Office sent a correction, then the local hours record changed. Compare the latest hours with the GitHub board before making another change.'
+        : 'The Office sent a correction but couldn’t confirm the new hours. Check the total on the GitHub board before making another change.');
     const detail = entry.detail;
     expect(await settleHoursCorrection(store, retry.id, lost)).toBe(false);
     await new TimeLedger(store, lost).sync(retry.key);

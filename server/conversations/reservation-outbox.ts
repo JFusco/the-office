@@ -11,7 +11,7 @@ import {
 import type { FreezeReads } from '../incidents/repair/freeze-reads';
 
 // A recorded check can move without adding evidence. JSON omits an absent instruction.
-function material(action: HumanAction) {
+function material({ updatedAt: _updatedAt, ...action }: HumanAction) {
     return { ...action, nextAction: action.nextAction,
         detail: action.detail.replace(/ (?:The listener scheduled a project check for|Next project check on) [^\n]*\.$/, '') };
 }
@@ -21,7 +21,8 @@ const checkOnNextPoll = 'The Office will check the original pull request and tra
 /** Keep the existing stop's reply target and instructions. A wait on its own is informational. */
 export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], current: Set<string>, now: string,
     adoptionStops: DependabotAdoption[], addAdoptionStop: (record: DependabotAdoption) => void,
-    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean) {
+    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean,
+    keepAdoptionSeparate?: (deliveryId: string) => boolean) {
     const reservations = new Map<number, { record: DependabotAdoption; reservation: MajorReservation; delivery?: string }>();
     for (const record of state.coordination?.adoptions ?? []) {
         const reservation = majorReservation(state, record);
@@ -32,12 +33,13 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         if (!reservations.has(record.pr) || delivery && !reservations.get(record.pr)?.delivery)
             reservations.set(record.pr, { record, reservation, delivery });
     }
+    const foldsAdoption = (delivery: string | undefined) => delivery && !keepAdoptionSeparate?.(delivery);
     for (const record of adoptionStops)
-        if (!reservations.get(record.pr)?.delivery) addAdoptionStop(record);
+        if (!foldsAdoption(reservations.get(record.pr)?.delivery)) addAdoptionStop(record);
 
     if (!reservations.size) return;
     const unsettled = readUnsettled?.();
-    const work = activeWork?.();
+    let work: readonly WorkRef[] | undefined;
     const check = state.coordination?.listener?.nextCheckAt;
     const schedule = check && Number.isFinite(Date.parse(check)) ? `The listener scheduled a project check for ${officeTime(check)}.` : '';
     for (const { record, reservation, delivery } of reservations.values()) {
@@ -59,7 +61,7 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const original = state.outbox?.find(a => a.id === id);
         let explanation: Pick<ReservationObservation, 'reason' | 'detail' | 'next'> | undefined = observation;
         if (!conflict) {
-            const factConflict = observation ? reservationFactConflict(observation, reservation.history) : '';
+            const factConflict = observation ? reservationFactConflict(observation, reservation) : '';
             const control = reservationHeld(state.project, reservation) ? reservationHold
                 : reservationWriteUnsettled(state, reservation, unsettled) ? unconfirmedReservationWrite : undefined;
             const clearedControl = observation && [reservationHold, unconfirmedReservationWrite]
@@ -74,6 +76,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
                 explanation = { reason: 'evidence', detail: factConflict || 'The Office needs to confirm what is still holding this upgrade.',
                     next: checkOnNextPoll };
             } else if (observation?.reason === 'decision' && observation.detail === trackerClosureDetail) {
+                // Only a tracker decision needs the active assignments. Other waits are independent of the scheduler.
+                work ??= activeWork?.();
                 if (hasActiveReservationAssignment(state, reservation, work)) explanation = competingAssignment;
                 else if (!delivery && (job?.status === 'blocked' || job?.status === 'interrupted'))
                     explanation = { reason: 'wait', detail: 'The delivery is waiting to resume.',
@@ -90,7 +94,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
             : !job && !conflict ? 'There is no delivery job.' : '';
         const title = `PR #${record.pr} holds the major upgrade slot`;
         const stopItem = stop ? item : undefined;
-        const stopDetails = new Set([stopItem?.detail, ...(delivery ? adoptionStops.filter(a => a.pr === record.pr).map(a => a.detail) : [])]);
+        const foldedAdoptions = foldsAdoption(delivery) ? adoptionStops.filter(a => a.pr === record.pr) : [];
+        const stopDetails = new Set([stopItem?.detail, ...foldedAdoptions.map(a => a.detail)]);
         const ticket = state.tickets.some(t => t.key === key) ? key : '';
         const tracker = !ticket && key ? `Tracker #${evidence.issue}.` : '';
         const reservationDetail = [stopItem && title + '.', tracker, context, reason,
@@ -99,8 +104,10 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
             stopItem && next, schedule].filter(Boolean).join(' ');
         const stopDetail = [...stopDetails].filter(Boolean).join('\n');
         const detail = [stopDetail, reservationDetail].filter(Boolean).join('\n');
-        const updatedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
-        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt } : {
+        const savedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
+        const updatedAt = original && observation && Date.parse(observation.at) > Date.parse(savedAt) ? observation.at : savedAt;
+        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt, reservationDetail,
+            ...(foldedAdoptions.length > 0 && { adoptionDecision: true }) } : {
             id, title, detail, ticket, url: conflict ? '' : url, role: 'pm', nextAction: next,
             status: explanation?.reason === 'decision' ? 'open' : 'watching',
             createdAt: item?.createdAt || observation?.at || record.at, updatedAt,
@@ -113,9 +120,9 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
                 // The first part is the stop's own text, which can change while the reservation is overridden.
                 const marker = `\n${title}.`;
                 const previousStop = original.detail.startsWith(title + '.') ? '' : original.detail.split(marker)[0];
-                if (previousStop !== stopDetail || original.title !== action.title || original.nextAction !== action.nextAction ||
+                if (original.status !== action.status || previousStop !== stopDetail || original.title !== action.title ||
+                    original.nextAction !== action.nextAction ||
                     original.ticket !== ticket || original.url !== action.url) action.updatedAt = now;
-                else if (Date.parse(observation.at) > Date.parse(original.updatedAt)) action.updatedAt = observation.at;
             }
         }
         if (item) outbox[index] = action;

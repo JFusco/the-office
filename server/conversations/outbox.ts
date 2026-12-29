@@ -1,3 +1,5 @@
+import { recoveryLanguage } from '../../src/work/recovery-language';
+import type { ChangeReader } from './pending-delivery-change';
 import { reservationOutbox } from './reservation-outbox';
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
@@ -15,7 +17,7 @@ import { checkpointSuperseded } from '../maintenance/superseded';
 import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
 import { parkedProviderWait, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
-import { stoppedDeliveryTitle } from './stopped-delivery-title';
+import { stoppedDeliveryTitle, stopInstruction } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
 import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retry-pending';
@@ -48,7 +50,7 @@ export const ADOPTION_STALLED_MS = 5 * 60 * 1000;
 export type WriterReads = (job: TicketJob) => WriterRecoveryView | undefined;
 export type BacklogPromotionAction = { id: string; key: string; url: string; detail?: string };
 export function backlogPromotionActionFields({ id, key, url, detail }: BacklogPromotionAction) {
-    return { id, title: `Read back ${key} Ready promotion`, detail: detail || 'The original Ready write has no verified read-back.',
+    return { id, title: `Check whether ${key} moved to Ready`, detail: recoveryLanguage(detail || '') || 'The board has not confirmed the move. Check the card before moving it again.',
         role: 'pm' as const, ticket: key, url };
 }
 
@@ -77,12 +79,13 @@ type ReservationReads = {
     activeWork: () => readonly WorkRef[];
     /** Optional incident-only source for the delivery stop visibility used to fold the adoption. */
     deliveryStops?: { reads: FreezeReads; retries: RetryReads } | null;
+    keepAdoptionSeparate?: (deliveryId: string) => boolean;
 };
 
 // Reconcile a durable tray against observable work, never against an acknowledgement.
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: FreezeReads | Pick<FreezeReads, 'unsettled'> | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
-    backlogPromotions?: BacklogPromotionAction[], reservationReads?: ReservationReads): HumanAction[] {
+    backlogPromotions?: BacklogPromotionAction[], reservationReads?: ReservationReads, pending?: ChangeReader): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
@@ -93,6 +96,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
+        if (old) {
+            delete old.adoptionDecision;
+            delete old.reservationDetail;
+        }
         if (old && old.detail === detail && old.title === title && old.status === 'open' &&
             old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
@@ -113,7 +120,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         item(step.id, step.title, step.detail, 'pm', '', '', step.ownerSteps);
     const teamOwnsIT = (id: string) => state.it?.reports.at(-1)?.followUps.some(f => f.id === id && f.owner !== 'You');
     if (itFollowUps.length)
-        item('it-followup', 'Ellis needs your help', itFollowUps.map(f => f.detail).join('\n'), 'pm');
+        item('it-followup', 'Ellis needs your help', itFollowUps.map(f => recoveryLanguage(f.detail)).join('\n'), 'pm');
     for (const decision of knowledgeOutbox(state, at))
         item(decision.id, decision.title, decision.detail, 'knowledge');
     if (state.coordination?.listener.error && !teamOwnsIT('assignment-listener'))
@@ -124,23 +131,25 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     const awaitingSlack = new Set(slackWarnings.map(d => d.requestId));
     for (const n of state.coordination?.notices?.entries || []) {
         if (!slackRequestSettled(state, n.id) && ['blocked', 'uncertain'].includes(n.status) && !awaitingSlack.has(n.id))
-            item(`merge-notice:${n.id}`, n.kind === 'goal' ? `Resolve “${n.goalTitle}” completion DM` : n.kind === 'maintenance' ? 'Resolve maintenance completion DM' : `Resolve ${n.key} Slack notice`, n.detail, 'pm', n.key, n.prUrl);
+            item(`merge-notice:${n.id}`, n.kind === 'goal' ? `Check the Slack message about “${n.goalTitle}”` : n.kind === 'maintenance' ? 'Check the maintenance message on Slack' : `Check the Slack message about ${n.key}`, recoveryLanguage(n.detail), 'pm', n.key, n.prUrl);
     }
     for (const t of state.coordination?.time?.entries || [])
         // An hours write the Office is still reading back by itself is not yet a person's.
         if (t.status === 'uncertain' && !hoursReadbackPending(state.coordination?.time, t, at))
-            item(`time:${t.id}`, `Reconcile ${t.key} hours`, t.detail, 'pm', t.key, t.url);
+            item(`time:${t.id}`, `Check the recorded hours for ${t.key}`, recoveryLanguage(t.detail), 'pm', t.key, t.url);
     for (const c of state.coordination?.checkpoints || [])
         if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
             if (!checkpointSuperseded(state, c) && !sourceRechecked(state, c.runId) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
-                item(`checkpoint:${c.id}`, 'Daily checkpoint needs follow-up', c.detail, 'pm');
+                item(`checkpoint:${c.id}`, 'The daily maintenance check stopped', recoveryLanguage(c.detail), 'pm');
     for (const a of state.coordination?.alertIssues || [])
         // Tried again every poll; one that stays blocked past the stall time is worth a look.
         if (a.status === 'blocked' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS)
             item(`dependabot-alert:${a.alert}`, `Dependabot alert #${a.alert} has no ticket yet`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '');
     for (const run of state.maintenance?.runs || [])
         if (run.blockerFollowup && ['blocked', 'interrupted'].includes(run.blockerFollowup.status))
-            item(`maintenance-blocker:${run.id}`, 'Read back the source repair handoff', run.blockerFollowup.detail, 'pm');
+            item(`maintenance-blocker:${run.id}`, 'Check whether the source repair reached the team', recoveryLanguage(run.blockerFollowup.detail), 'pm', '', '', undefined,
+                run.blockerFollowup.issue ? 'Check repair issue #' + run.blockerFollowup.issue + ' before starting a second repair.' :
+                    'The repair has no confirmed issue yet. Check the original request before filing another.');
     const latest = latestReviews(state);
     for (const promotion of backlogPromotions ?? outbox.filter(action => action.id.startsWith(BACKLOG_PROMOTION) && action.status === 'open')
         .map(action => ({ id: action.id, key: action.ticket, detail: action.detail, url: action.url }))) {
@@ -164,7 +173,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     }
     for (const run of state.maintenance?.runs || [])
         if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
-            item(`maintenance:${run.id}`, `Read back ${state.project?.name || 'project'} maintenance`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${run.error}`, 'pm');
+            item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);
@@ -199,15 +208,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
         else if (stop?.kind === 'stopped') {
-            const writer = writerReads?.(j), refusal = activeImplementRefusal(j);
+            const writer = writerReads?.(j), refusal = activeImplementRefusal(j), change = pending?.(j);
             const detail = refusal ? refusalDetail(refusal, writer?.detail || j.detail) : writer?.detail || ownerCompletionDetail(j);
-            item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : stoppedDeliveryTitle(j),
-                `${detail}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next);
+            item(`ticket-job:${j.id}`, writer && !change ? `${j.key} · ${writer.phase}` : stoppedDeliveryTitle(j, change),
+                `${detail}${retryReason(j)}`, 'pm', j.key, j.prUrl, undefined, writer?.next || stopInstruction(j, change));
         }
     }
     for (const j of state.coordination?.jobs || [])
         if (j.candidateCleanup?.status === 'pending')
-            item(`candidate-cleanup:${j.id}`, `Clean up ${j.key} worktree and branches`, `${j.candidateCleanup.detail}\nThe Office retries on each poll and never removes uncommitted work or a branch with an open PR. A refusal recorded as uncertain is only read back, never resent.`, 'pm', j.key, j.prUrl);
+            item(`candidate-cleanup:${j.id}`, `Clean up ${j.key} worktree and branches`, `${j.candidateCleanup.detail}\nThe Office retries on each poll and never removes uncommitted work or a branch with an open PR. The Office checks any unconfirmed removal before continuing.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || [])
         if (readinessFollowupVisible(state, j, at, retries)) {
             const wait = readinessWait(j);
@@ -231,17 +240,18 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
                 const detail = handoff?.status === 'failed' || handoff?.status === 'interrupted' ? `Ellis’s handoff ${handoff.status}. Morgan’s answer is saved. Review the stopped handoff in the original conversation.`
                     : handoff?.status === 'acknowledged' || handoff?.status === 'unverified' ? 'Ellis answered without a verified disposition of the original question. His reply and Morgan’s answer are in the original conversation.'
                     : handoff?.status === 'queued' || handoff?.status === 'working' ? `Ellis’s handoff is ${handoff.status}. Morgan’s answer is saved.`
-                    : priorConversationResolution(state, m) ? 'A verified conversation read-back is saved. Ellis’s handoff remains unconfirmed.'
-                    : 'Morgan’s answer is saved. This handoff uses the exact-message Ellis recovery command.';
-                item(`message:${m.id}`, 'Read back Ellis’s handoff', detail, 'it', m.ticket, '', undefined, 'Review the original conversation.');
+                    : priorConversationResolution(state, m) ? 'The original answer was verified. Ellis’s handoff remains unconfirmed.'
+                    : 'Morgan’s answer is saved. Check whether Ellis received the original question before asking again.';
+                item(`message:${m.id}`, 'Check whether Ellis received the question', detail, 'it', m.ticket, '', undefined, 'Review the original conversation.');
                 continue;
             }
             const ctoInput = m.to === 'cto' && m.error.includes('"input_error_code":"input_too_large"');
-            item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'This request could not confirm the original maintenance or an independent effect.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
+            item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'The original maintenance result or a separate change is still unconfirmed.' : recoveryLanguage(m.error || 'The team could not complete this reply.'), ctoInput ? 'cto' : 'pm', m.ticket);
         }
     }
     for (const d of slackWarnings)
-        item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
+        item(`message:${d.requestId}`, 'Slack hasn’t confirmed the message', `Check the conversation with ${d.targetName}. The Office won’t send the message again.
+${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
     // An adoption still in progress is not a question. Combine stalled or blocked adoptions with any delivery stop.
     const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
         a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
@@ -251,7 +261,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         reads?.unsettled, reservationReads?.activeWork, deliveryStops === undefined ? undefined :
             job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
                 (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||
-                    readinessFollowupVisible(state, job, at, deliveryStops.retries)));
+                    readinessFollowupVisible(state, job, at, deliveryStops.retries)), reservationReads?.keepAdoptionSeparate);
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
