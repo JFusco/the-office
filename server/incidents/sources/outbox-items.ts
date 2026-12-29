@@ -4,7 +4,7 @@ import { projectOutbox } from '../../conversations/outbox';
 import { touchesUnsettled } from '../../operations/stale-records';
 import { boundedEvidence } from '../bounded-evidence';
 import { normalizeCause } from '../normalize-cause';
-import type { IncidentCollector } from '../observation';
+import type { IncidentCollector, ProjectObservation } from '../observation';
 import { freezePrerequisites } from '../repair/freeze-reads';
 import { stoppedCoverage } from '../stopped-coverage';
 import { outboxCoverage } from './outbox-coverage';
@@ -37,7 +37,7 @@ function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string
  * record: its saved stop, head and last run, which it takes in, and the record's unsettled writes.
  */
 export const outboxItems: IncidentCollector = observation => {
-    const { projectId, provider, state, unsettled, now, progression, retry } = observation;
+    const { projectId, provider, state, unsettled, now, retry } = observation;
     // Read directly, the collector reads stopped work itself; the sync supplies what stopped work reported this pass.
     const covered = observation.covered ?? stoppedCoverage(observation, stoppedWork(observation), [], new Set());
     const reads = { unsettled: () => unsettled };
@@ -45,7 +45,13 @@ export const outboxItems: IncidentCollector = observation => {
         ? { reads: { ...reads, gated: freezePrerequisites({ state, project: state.project }, now) }, retries: retry }
         : null;
     return projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, {
-        activeWork: () => progression.filter(item => item.eligibility.state === 'running').map(item => item.work),
+        // Stopped work can be unreadable while the Outbox is still the only source for an intake review.
+        activeWork: () => {
+            let progression: ProjectObservation['progression'];
+            try { progression = observation.progression; }
+            catch { return []; }
+            return progression.filter(item => item.eligibility.state === 'running').map(item => item.work);
+        },
         deliveryStops,
     })
         .filter(item => {
