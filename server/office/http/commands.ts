@@ -1,3 +1,4 @@
+import { enqueueMarkerReview } from '../../delivery/recovery/marker/recheck';
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { enqueueMissedBoard } from '../../scheduling/missed-board-request';
 import { enqueueCaseReadback } from '../../delivery/recovery/qa-case/selection';
@@ -264,7 +265,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'reconcile-validation':
                 if (qaCaseSelection !== undefined) return json({ accepted: true, id: enqueueCaseReadback(store, key, head, qaCaseSelection).id }, 202);
                 return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
-            case 'reconcile-implementation': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
+            case 'reconcile-implementation':
+                if (parsed.markerReview !== undefined) {
+                    if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator || offices.fenced()) throw Error('Exact project and open deployment fence required');
+                    return json({ accepted: true, id: enqueueMarkerReview(store, key, head, parsed.markerReview).id }, 202);
+                }
+                return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-scope-repair':
             case 'reconcile-preparation': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'approve-merge': assertHarnessMayMerge(store); return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);

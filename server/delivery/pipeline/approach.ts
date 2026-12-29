@@ -134,7 +134,7 @@ export function reviewInstructions(mode: WorkApproach['review'] = 'full') {
 export const APPROACH_GUARD_REJECTION = 'Reconcile failed work, findings and uncertain effects before reducing review or verification';
 
 export function assertRecoveredImplementationApproach(job: TicketJob, next: WorkApproach) {
-    if ((job.implementationRecovery || job.discoveryRecovery || job.savedPrerequisiteHandoff) &&
+    if ((job.technicalReviewWriter?.markerRecovery || job.implementationRecovery || job.discoveryRecovery || job.savedPrerequisiteHandoff) &&
         (next.review === 'none' || job.approach?.review === 'full' && next.review !== 'full' ||
             next.validation === 'developer-checks' || job.approach?.validation === 'browser' && next.validation !== 'browser'))
         throw new Error('Recovered implementation requires retained independent review and QA');

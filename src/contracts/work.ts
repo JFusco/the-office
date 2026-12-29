@@ -318,6 +318,7 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    markerReview?: { selected: { job: string; episode: string; commit: string; target: string }; binding: string };
     /** One verified pre-dispatch ownership stop on an already preserved wiki decision. */
     wikiOwnershipReturn?: { episode: string; stop: string; binding: string; at: string };
     /** One operator decision for a completed conflict merge overtaken only by a direct wiki merge. */
