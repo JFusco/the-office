@@ -7,6 +7,19 @@ const stores: Store[] = [];
 afterEach(() => stores.splice(0).forEach(store => store.close()));
 function store(id?: string) { const s = projectStore(id); stores.push(s); return s; }
 
+test('a major waiting for its owner is an expected decision and a routine wait is absent', () => {
+    const s = store(), { repository, target, id: project } = s.project;
+    const branch = 'renovate/office-major-example', at = AT.toISOString();
+    s.state.coordination!.adoptions = [{ id: 'adoption', bot: 'pin-courier', majorBranch: branch,
+        status: 'adopted', pr: 41, issue: 42, at, title: '', detail: '', url: `https://github.com/${repository}/pull/41`,
+        reservationObservation: { project, repository, target, adoption: 'adoption', branch, pr: 41, issue: 42, at,
+            pull: 'closed', tracker: 'open', reason: 'decision', detail: 'The tracker remains open.', next: 'Check the tracker.' } }];
+    const read = () => outboxItems(observe(s)).map(row => [row.subject.id, row.expected]);
+    expect(read()).toEqual([['major-reservation:41', 'decision']]);
+    s.state.coordination!.adoptions[0].reservationObservation!.reason = 'wait';
+    expect(read()).toEqual([]);
+});
+
 test('only what no other collector reads, by title, with a person\'s own steps expected', () => {
     const s = store();
     s.state.coordination!.jobs = [{ id: 'job-1', key: 'GH-12', status: 'blocked', stage: 'review', detail: 'PRIVATE detail quoting a conversation', head: 'h', steps: [], candidateCleanup: { status: 'pending', detail: 'worktree has uncommitted work' } }] as any;

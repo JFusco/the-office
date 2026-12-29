@@ -15,7 +15,8 @@ const COVERED = ['ticket-job', 'checkpoint', 'maintenance', 'maintenance-blocker
 /** Outbox items that stand for records stopped work may already hold; they are kept only while it does not. */
 const FALLBACK = ['ticket', 'assignment', 'ownership-capability'];
 /** Outbox items that are a person's own step, by the kind of item. */
-const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval', time: 'uncertain-effect', 'lesson-digest': 'decision', 'lesson-issue': 'decision', 'office-lesson': 'decision' };
+const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval', time: 'uncertain-effect',
+    'major-reservation': 'decision', 'lesson-digest': 'decision', 'lesson-issue': 'decision', 'office-lesson': 'decision' };
 
 /** The record behind a ticket's or intake review's item, which binds its subject. */
 function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string) {

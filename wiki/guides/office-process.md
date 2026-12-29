@@ -241,6 +241,17 @@ qualification. The Office saves the branch on adoption. Each project admits
 one major at a time. Following majors wait through any CI repair until the
 matching merge has a verified closeout. A verified withdrawal frees the slot.
 
+The Outbox explains which earlier PR is holding later major upgrades, even
+if its delivery stopped or never started. A full Pin Courier poll saves a
+new explanation when the evidence changes. When the open list omits the PR,
+the Office reads it directly or reuses a verified merge for the same adoption,
+repository and target. It still checks the tracker on each full poll. Office
+closeout and active intake reviews keep responsibility for the tracker while
+their work is pending. After a confirmed PR closure, an open tracker calls for
+its owner's decision when the Office has no work in progress for it.
+The explanation grants no permission to admit another upgrade or change
+GitHub, and a missing PR in a list proves neither a merge nor a decline.
+
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
 positive test and a negative control. The harness exports both revisions,

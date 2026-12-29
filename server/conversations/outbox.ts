@@ -1,3 +1,4 @@
+import { reservationOutbox } from './reservation-outbox';
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -96,10 +97,6 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
             if (!checkpointSuperseded(state, c) && !sourceRechecked(state, c.runId) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
                 item(`checkpoint:${c.id}`, 'Daily checkpoint needs follow-up', c.detail, 'pm');
-    for (const a of state.coordination?.adoptions || [])
-        // An adoption still in progress is not a question; one that stays unfinished is.
-        if (['refused', 'blocked'].includes(a.status) || a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS)
-            item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url);
     for (const a of state.coordination?.alertIssues || [])
         // Tried again every poll; one that stays blocked past the stall time is worth a look.
         if (a.status === 'blocked' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS)
@@ -209,6 +206,11 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     for (const d of state.slackDeliveries || [])
         if (d.status === 'uncertain' && !supersedingDelivery(state, d))
             item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
+    // An adoption still in progress is not a question. Combine stalled or blocked adoptions with any delivery stop.
+    const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
+        a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
+    reservationOutbox(state, outbox, current, now, adoptionStops, a =>
+        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url));
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';

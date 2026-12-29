@@ -1,4 +1,5 @@
 import { majorBranch, majorTurn } from './major-lane';
+import { observeReservations } from './observe-reservations';
 import { holdReason } from '../../../office/project-holds';
 import { handsOff } from '../../harness/scope';
 import { dependabotPR, inPickupLane, readRepo } from '../dependabot/qualify';
@@ -57,6 +58,7 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         }
     }
     await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
+    if (bot.id === 'pin-courier' && !underWay) await observeReservations(store, execute, pulls);
 }
 
 function settle(store: Store, record: DependabotAdoption, status: DependabotAdoption['status'], detail: string, kind: string): void {

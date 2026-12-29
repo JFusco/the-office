@@ -60,6 +60,11 @@ function trackingIssueMatcher(store: Store, pr: number, known: number, bot: stri
     };
 }
 
+/** A historical tracker may already be closed. Use the same identity proof as adoption. */
+export function pinCourierTracker(store: Store, issue: any, pr: number, number: number): boolean {
+    return issue?.number === number && trackingIssueMatcher(store, pr, number, 'pin-courier')(issue);
+}
+
 export function knownDependabotTracker(store: Store, issue: any, pr: number, number: number): boolean {
     return issue?.number === number && issue.state === 'open' && trackingIssueMatcher(store, pr, number, 'dependabot')(issue);
 }

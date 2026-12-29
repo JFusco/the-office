@@ -1,5 +1,9 @@
 # GitHub delivery and recovery
 
+The original adoption can hold the next major even after the Office cancelled
+its job. [The Outbox explains that wait](../journal/2026-12-29-major-upgrade-reservations.md)
+without changing which PR can proceed.
+
 Run the [offline recovery baseline](../guides/recovery-baseline.md) before changing dispatch. It checks ownership, retained work, restart limits, completion proof and external writes. A queued retry starts a new attempt. A blocked run must stay stopped until its cause is resolved.
 
 Before changing worker dispatch, check the [offline model launch inventory](../guides/model-launches.md). Review, QA and project helpers can start separate processes outside the shared worker command. A fixture match grants no permission to run a job. The [GitHub runner check](../journal/2026-12-25-github-runner-inventory.md) compares the full runner source with its reviewed entry, including the runner’s calls to the failure observer.
