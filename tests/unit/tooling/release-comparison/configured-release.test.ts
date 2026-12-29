@@ -28,7 +28,7 @@ for (const [project, githubPr, npmPr] of [
     [githubPr, '@semantic-release/github', '12.0.11', '13.0.0', github],
     [npmPr, '@semantic-release/npm', '13.2.0', '14.0.0', npm],
   ] as const) {
-    pair(project + ' #' + pr + ' selects ' + name + ' through its release host', ({ root, candidate }) => {
+    pair(project + ' #' + pr + ' selects ' + name + ' through its release host', ({ root, candidate, recordResolution }) => {
       const pin = candidate ? next : previous;
       const wrong = candidate ? previous : next;
       let index = 0;
@@ -45,6 +45,7 @@ for (const [project, githubPr, npmPr] of [
           plugin(target === direct ? dir : lookup, substitute.version);
         }
         const { observed, execute } = load();
+        recordResolution(observed);
         expect(observed.host.version).toBe('25.0.9');
         expect(observed.loader).toEqual(observed.host);
         expect(observed.plugin.name).toBe(name);

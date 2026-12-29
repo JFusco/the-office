@@ -21,8 +21,8 @@ const inputs = readdirSync(import.meta.dirname).filter(name => /\.(?:ts|cjs)$/.t
 inputs.push(['pnpm-lock.yaml', digest(readFileSync('pnpm-lock.yaml'))]);
 const fixtureSha256 = digest(JSON.stringify(inputs));
 
-type Trial = { root: string; candidate: boolean };
 type Observations = Record<string, unknown>;
+type Trial = { root: string; candidate: boolean; recordResolution: (resolution: Observations) => void };
 
 export function pair(title: string, run: (trial: Trial) => Observations | Promise<Observations>) {
   for (const side of ['base', 'candidate']) {
@@ -35,7 +35,12 @@ export function pair(title: string, run: (trial: Trial) => Observations | Promis
       });
       const root = mkdtempSync(join(realpathSync(tmpdir()), 'office-release-comparison-'));
       try {
-        const observations = await run({ root, candidate: side === 'candidate' });
+        const observations = await run({
+          root, candidate: side === 'candidate',
+          recordResolution(lastResolution) {
+            Object.assign(task.meta, { lastResolution });
+          },
+        });
         Object.assign(task.meta, { observations });
       } finally {
         rmSync(root, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { join, relative } from 'node:path';
 import { expect } from 'vitest';
 import { host } from './host.ts';
 import { install, pair } from './pair.ts';
@@ -17,7 +18,7 @@ for (const [change, notesUpgrade] of [
   ['UI Design Brain #235 filters notes', true],
   ['Accessibility Standards #256 processes mixed histories', false],
 ] as const) {
-  pair(change, ({ root, candidate }) => {
+  pair(change, ({ root, candidate, recordResolution }) => {
     const release = !notesUpgrade && candidate ? '26.0.2' : '25.0.9';
     const version = notesUpgrade && !candidate ? '14.1.1' : '15.0.1';
     const name = '@semantic-release/release-notes-generator';
@@ -25,9 +26,11 @@ for (const [change, notesUpgrade] of [
     install(root, name, version, wrapper);
     install(lookup, name, version, wrapper);
     const { observed, execute } = load();
+    recordResolution(observed);
     expect(observed.host.version).toBe(release);
     expect(observed.loader.name).toBe(release === '26.0.2' ? '@semantic-release/core' : 'semantic-release');
     expect(observed.plugin.version).toBe(version);
+    expect(observed.plugin.path).toBe(relative(root, join(lookup, 'node_modules', name, 'index.cjs')));
     const fix = 'fix: handle a missing title', feature = 'feat: add a title', breaking = 'feat!: remove labels';
     const suppressed = 'fix: tooling [skip release]';
     expect(execute([fix]).bump).toBe('patch');

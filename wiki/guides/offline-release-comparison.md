@@ -11,7 +11,7 @@ pnpm exec vitest run tests/unit/tooling/release-comparison --maxWorkers=1 \
   --reporter=default --reporter=json --outputFile.json=.local/offline-release-comparison.json
 ```
 
-Expect 13 pairs and 26 passing cases. For each started test, `meta` in its JSON assertion records the simulation label, relative test file, exact case, side, fixture and lock digest, invoking package manager and running Node, even if the trial fails. Observations are added only after the trial succeeds. Keep the full Vitest report local because it includes machine paths. Check the run status, unique file and case matches, both sides and matching fixture digests before comparing observations. Discard partial, stale or mismatched evidence.
+Expect 13 pairs and 26 passing cases. For each started test, `meta` in its JSON assertion records the simulation label, relative test file, exact case, side, fixture and lock digest, invoking package manager and running Node, even if the trial fails. For host comparisons, `lastResolution` keeps the host, loader and plugin paths and versions from the latest successful load, even if a later assertion or plugin call fails. The `observations` field is added only after the trial succeeds. Keep the full Vitest report local because it includes machine paths. Check the run status, unique file and case matches, both sides and matching fixture digests before comparing observations. Discard partial, stale or mismatched evidence.
 
 The pilot used pnpm 12.29.0 and Node 24.15.0 for both sides. The release hosts, plugins, actions, dependency graphs and historical runtime checks are **simulations**. Node really resolves files, checks signatures and reads and writes a temporary cache. The recorded historical outcomes below come from the December clearance review. These tests exercise the comparisons and cannot establish the state of a publisher, an installed historical package or a hosted runner.
 
@@ -23,7 +23,7 @@ The configured host loads a named plugin from its own dependency tree in the mod
 |---|---|---|
 | Accessibility Standards #247 and UI Design Brain #230 | Changes required | The modeled host loaded GitHub 12.0.11 against 13.0.0. Both accepted the expected repository and rejected the wrong one. |
 | UI Design Brain #232 and Accessibility Standards #248 | Changes required | The host loaded npm 13.2.0 against 14.0.0. Both prepared a private package offline, suppressed publication and rejected a missing manifest. |
-| Accessibility Standards #258 | Changes required | The candidate engine excludes consumer Node 24.14.0 but permits publisher Node 26.15.1. Local signature verification rejected a different run and a damaged signature. This exercises a synthetic envelope without the original Sigstore publication. |
+| Accessibility Standards #258 | Changes required | The candidate engine excludes consumer Node 24.14.0 but permits publisher Node 26.15.1. The publication-run check rejected a validly signed envelope for a different run, and local signature verification rejected an altered signature. This exercises a synthetic envelope without the original Sigstore publication. |
 | UI Design Brain #235 | Unchanged | Notes kept visible work and suppressed marked commits. |
 | Accessibility Standards #256 | Unchanged | Host 25 and the host 26 model with a separate core loader handled fixes, features, breaking and mixed histories with frozen tags. |
 | Accessibility Standards #249 | Unchanged | The pinned setup-python fixtures selected a complete cached tool and refused an incomplete one. |
@@ -53,6 +53,10 @@ Keep Brain’s knowledge and viewer checks. Brain UI publishes npm from main sep
 ## What Harper can share
 
 Share the misleading direct import, the host observation that exposed it, the successful correction and the negative control. Apply this lesson wherever a tool resolves dependencies on behalf of a consumer. Agents can choose another method that demonstrates the same behavior.
+
+If test selection omits an expected file, case or revision, coverage is missing. If an interruption prevents either run from finishing, the comparison stays inconclusive until the cause is known.
+
+Check both revisions in the same environment. An unavailable tool or a sandbox denial that prevents both runs from starting points to an environment problem. If the base passes and only the candidate repeatedly fails to install or load, investigate a possible compatibility regression, such as a higher minimum Node version. A repeatable, unexpected candidate failure at the intended assertion (such as `loaded plugin differs from project pin`) with a passing base and the expected control results demonstrates a regression in the tested scenario.
 
 Missing coverage calls for a relevant test. Environment failures belong with IT. A reproduced defect goes to the PM for an authorized repair. For a future supplemental comparison, retain the original stop and bind identical fixture inputs, exact file and case results, both revisions, worker and independent review to the current candidate. A simulation alone cannot clear a major upgrade.
 
