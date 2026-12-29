@@ -3,6 +3,7 @@ import type { Store } from '../../store/store';
 import { activeEffectId } from '../harness/effect';
 import { assertCheckoutOwner, CheckoutHold, currentCheckoutOwner, recordCheckoutHold, type CheckoutSource } from '../candidate/checkout-ownership';
 import { priorMove } from './board-write';
+import { retirePreparedStopComment } from './comment';
 
 /** Preserve sent Effects for observation. A reservation after Block retires the unsent comment for this stop. */
 export function holdStoppedCard(store: Store, job: TicketJob, error: CheckoutHold) {
@@ -12,9 +13,11 @@ export function holdStoppedCard(store: Store, job: TicketJob, error: CheckoutHol
     const block = priorMove(store, job, card, false);
     const note = store.getEffect(activeEffectId(store, `harness:${job.id}:stopped-card:${card.id}:comment`));
     if (error.competing && block?.dispatchedAt && !note?.dispatchedAt && ['pending', 'moved'].includes(card.phase)) {
-        card.commentWithheld = true;
-        if (block.status === 'verified') card.phase = 'commented';
-        store.save();
+        store.transaction(() => {
+            retirePreparedStopComment(store, job, card, error.message);
+            card.commentWithheld = true;
+            if (block.status === 'verified') card.phase = 'commented';
+        });
     }
     return [block, note, priorMove(store, job, card, true)].some(e => e?.dispatchedAt && ['uncertain', 'dispatching'].includes(e.status));
 }

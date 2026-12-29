@@ -36,16 +36,23 @@ export async function assertCheckoutOwner(store: Store, execute: Execute, job: C
     if (!ordinaryCheckout(job)) return;
     const binding = () => [store.project.repo, job.key, job.branch, job.pr, job.existingPR, job.featureBinding];
     const observed = binding();
+    const unavailable = () => new CheckoutHold(`The checkout inventory for ${job.key} could not be verified.`);
+    const gitHold = await checkCompetingCheckout(execute, store.project.repo, job).then(
+        () => undefined,
+        (error: unknown) => error instanceof CompetingCheckout ? new CheckoutHold(error.message, true) : unavailable(),
+    );
+    if (binding().some((v, i) => v !== observed[i]))
+        throw new CheckoutHold('The delivery changed during the checkout read.');
+    if (gitHold?.competing) throw gitHold;
+
+    // A current session can confirm competition even when Git could not verify its inventory.
     try {
-        await checkCompetingCheckout(execute, store.project.repo, job);
-        if (binding().some((v, i) => v !== observed[i]))
-            throw new CheckoutHold('The delivery changed during the checkout read.');
         assertCheckoutSession(store, job, current);
     } catch (error) {
-        if (error instanceof CheckoutHold) throw error;
-        if (error instanceof CompetingCheckout) throw new CheckoutHold(error.message, true);
-        throw new CheckoutHold(`The checkout inventory for ${job.key} could not be verified.`);
+        if (error instanceof CheckoutHold && error.competing) throw error;
+        throw gitHold ?? (error instanceof CheckoutHold ? error : unavailable());
     }
+    if (gitHold) throw gitHold;
 }
 
 export function recordCheckoutHold(store: Store, key: TicketJob['key'], hold: CheckoutHold) {

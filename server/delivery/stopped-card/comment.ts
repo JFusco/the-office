@@ -20,8 +20,8 @@ function stopCommentIdentity(store: Store, job: TicketJob, card: StoppedCard) {
     return { key, id: activeEffectId(store, `harness:${job.id}:${key}`), issuePath, target: `https://github.com/${issuePath}` };
 }
 
-/** Retire the exact unsent comment for a card whose missing-link stop has been resolved. */
-export function retirePreparedStopComment(store: Store, job: TicketJob, card: StoppedCard) {
+/** Retire only the exact unsent comment for the saved card. */
+export function retirePreparedStopComment(store: Store, job: TicketJob, card: StoppedCard, reason = refusal) {
     if (job.stoppedCard !== card || card.repository !== store.project.repository) return;
     const { key, id, target } = stopCommentIdentity(store, job, card);
     const matches = (note: EffectIntent) => note.id === id && !note.dispatchedAt &&
@@ -33,7 +33,7 @@ export function retirePreparedStopComment(store: Store, job: TicketJob, card: St
     store.updateEffect(id, 'prepared', current => {
         if (!matches(current)) return;
         current.status = 'rejected';
-        current.error = refusal;
+        current.error = reason;
     });
 }
 

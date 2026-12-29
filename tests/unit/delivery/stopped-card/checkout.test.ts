@@ -4,6 +4,7 @@ import { admissionCursor } from '../../../../server/store/admission-journal';
 import { SessionBridge } from '../../../../server/workers/session-bridge';
 import type { Coordinator } from '../../../../server/scheduling/coordination';
 import { runStoppedCardRequest } from '../../../../server/delivery/stopped-card/reconcile';
+import { settledOriginalBoard, settledWrites } from '../../../../server/delivery/recovery/owner-completion/settled-writes';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import { withAssignment } from '../../../../server/workers/assignment-context';
 import type { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
@@ -112,6 +113,64 @@ async function expectGuardedReturn(delivery: GitHubDelivery, f: ReturnType<typeo
     expect(job.stoppedCard?.phase).toBe('released');
 }
 
+test('a withheld comment settles only with the verified original Block receipt', async () => {
+    const f = stopped();
+    await f.schedule();
+    f.inventory.before = () => { if (f.state.cards[0].status === 'block') f.reserve(); };
+    await run(f.delivery);
+    const card = f.job.stoppedCard!;
+    const base = `harness:${f.job.id}:stopped-card:${card.id}`;
+    const verify = () => settledOriginalBoard(f.store, f.job, f.issueUrl);
+    const missing = 'Missing settled board move and comment';
+    expect(card).toMatchObject({ phase: 'commented', commentWithheld: true });
+    expect(f.store.getEffect(base + ':comment')).toBeUndefined();
+    expect(verify).not.toThrow();
+    expect(() => settledOriginalBoard(f.store, f.job, f.issueUrl.replace(/5$/, '55'))).toThrow(missing);
+
+    delete card.commentWithheld;
+    expect(verify).toThrow(missing);
+    card.commentWithheld = true;
+    const block = f.store.getEffect(base + ':block')!;
+    f.store.putEffect({ ...block, status: 'uncertain' });
+    expect(verify).toThrow(missing);
+    f.store.db.prepare('DELETE FROM effects WHERE id = ?').run(block.id);
+    expect(verify).toThrow(missing);
+});
+
+test('a checkout found after restart retires the original prepared comment with the card', async () => {
+    const f = stopped();
+    await f.schedule();
+    f.inventory.before = () => { f.inventory.unavailable = f.state.cards[0].status === 'block'; };
+    await run(f.delivery);
+    const card = f.job.stoppedCard!, key = `stopped-card:${card.id}:comment`, id = `harness:${f.job.id}:${key}`;
+    expect(card.phase).toBe('moved');
+    expect(f.store.getEffect(`harness:${f.job.id}:stopped-card:${card.id}:block`)?.status).toBe('verified');
+    f.store.putEffect({ id, work: { projectId: f.store.project.id, kind: 'delivery', id: f.job.id }, attemptId: f.job.id,
+        operation: 'github-issue-comment', target: f.issueUrl, authorization: 'office-harness', expectedState: { key },
+        payload: { body: 'Prepared stop comment' }, status: 'prepared', createdAt: f.store.clock.now().toISOString(),
+        dispatchedAt: '', verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+    const writes = structuredClone(f.state.mutations);
+    f.inventory.before = () => {};
+    f.inventory.unavailable = false;
+    f.reserve();
+    const { store, delivery } = f.reopen();
+    delivery.execute = f.execute;
+    delivery.sessionBridge = f.bridge;
+    const job = delivery.jobs.find(row => row.id === f.job.id)!;
+    expect(() => settledWrites(store, job)).toThrow(`Missing settled Effect ${id}`);
+    await scheduleStoppedCards(store, delivery);
+
+    const saved = f.reopen();
+    const savedJob = saved.delivery.jobs.find(row => row.id === f.job.id)!;
+    expect(savedJob.stoppedCard).toMatchObject({ id: card.id, phase: 'commented', commentWithheld: true });
+    const retired = saved.store.getEffect(id);
+    expect(retired).toMatchObject({ id, status: 'rejected', dispatchedAt: '',
+        error: expect.stringContaining('Another checkout is reserved for GH-5') });
+    expect(settledWrites(saved.store, savedJob)).toContainEqual(retired);
+    expect(f.state.mutations).toEqual(writes);
+    expect(f.state.comments).toEqual([]);
+});
+
 test.each(['session unavailable', 'session uncertain', 'expired session', 'Git failure'])(
     'a %s after Block delays the comment until ownership can be read', async failure => {
         const f = stopped();
@@ -137,6 +196,33 @@ test.each(['session unavailable', 'session uncertain', 'expired session', 'Git f
         expect(f.state.mutations.filter(m => m.method === 'GRAPHQL')).toHaveLength(1);
         expect(f.state.comments).toHaveLength(1);
     });
+
+test('a session owner confirmed during a Git failure permanently withholds the comment after Block', async () => {
+    const f = stopped();
+    await f.schedule();
+    f.inventory.before = () => {
+        if (f.state.cards[0].status !== 'block') return;
+        f.inventory.unavailable = true;
+        f.inventory.session = 'owned';
+    };
+    await run(f.delivery);
+    expect(f.job.stoppedCard).toMatchObject({ phase: 'commented', commentWithheld: true });
+    expect(f.store.state.events).toContainEqual(expect.objectContaining({
+        kind: 'checkout-held', message: expect.stringContaining('Another session owns GH-5'),
+    }));
+    const { store, delivery } = f.reopen();
+    delivery.execute = f.execute;
+    delivery.sessionBridge = f.bridge;
+    f.inventory.before = () => {};
+    f.inventory.unavailable = false;
+    f.inventory.session = 'clear';
+    await scheduleStoppedCards(store, delivery);
+    expect(delivery.jobs.find(row => row.id === f.job.id)?.stoppedCard)
+        .toMatchObject({ phase: 'commented', commentWithheld: true });
+    expect(store.state.coordination!.requests![0].status).toBe('completed');
+    expect(f.state.mutations.map(m => m.method)).toEqual(['GRAPHQL']);
+    expect(f.state.comments).toEqual([]);
+});
 
 test.each(['another owner', 'own writer via handler', 'own writer via request'])(
     'stopped-card checkout ownership uses the delivery job identity: %s', async subject => {
@@ -191,7 +277,13 @@ test.each(['block', 'comment'])('a lost %s response is read under its original i
     f.state.loseResponse = (_, args) => operation === 'block' ? args[1] === 'graphql' : args.includes('POST');
     await expect(run(f.delivery)).rejects.toThrow();
     const id = 'harness:' + f.job.id + ':stopped-card:' + f.job.stoppedCard!.id + ':' + operation;
-    expect(f.store.getEffect(id)?.status).toBe('uncertain');
+    const uncertain = f.store.getEffect(id);
+    expect(uncertain?.status).toBe('uncertain');
+    if (operation === 'comment') {
+        const stoppedCard = { ...f.job.stoppedCard!, phase: 'commented', commentWithheld: true } as const;
+        expect(() => settledOriginalBoard(f.store, { ...f.job, stoppedCard }, f.issueUrl))
+            .toThrow('Missing settled board move and comment');
+    }
     f.state.loseResponse = () => false;
     const writes = structuredClone(f.state.mutations);
     f.reserve();
@@ -200,6 +292,7 @@ test.each(['block', 'comment'])('a lost %s response is read under its original i
     delivery.execute = f.execute;
     delivery.sessionBridge = f.bridge;
     expect(store.state.coordination!.requests![0].status).toBe('queued');
+    expect(store.getEffect(id)).toEqual(uncertain);
     await run(delivery);
     expect(store.getEffect(id)?.status).toBe('verified');
     for (let n = 0; n < 3; ++n) await scheduleStoppedCards(store, delivery);
