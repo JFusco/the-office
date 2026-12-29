@@ -54,6 +54,26 @@ test('failed or missing merge Actions block closeout before any write', async ()
     expect(f.state.issue.state).toBe('open');
     expect(f.state.comments).toHaveLength(0);
 });
+test.each(['missing branch', 'repeated attempt', 'unreadable conclusion'])(
+    'merge Actions with a %s block closeout before any write', async fault => {
+        const { f, job } = merged();
+        Object.assign(f.state.runs[0], { id: 1, run_attempt: 1 });
+        const run = { ...f.state.runs[0] };
+        if (fault === 'missing branch') {
+            run.id++;
+            delete run.head_branch;
+        }
+        if (fault === 'unreadable conclusion') {
+            run.id++;
+            run.conclusion = null;
+        }
+        f.state.runs.push(run);
+        await expect(claimedDelivery(f.store, job, () => harnessCloseout(f.delivery, job, f.artifactRoot(job))))
+            .rejects.toThrow('Merge Actions pagination is incomplete');
+        expect(f.state.issue.state).toBe('open');
+        expect(f.state.comments).toHaveLength(0);
+        expect(f.state.mutations).toEqual([]);
+    });
 test('a completed CI repair chain stands in for the failed original merge run', async () => {
     const { f, job } = merged();
     f.state.runs[0].conclusion = 'failure';

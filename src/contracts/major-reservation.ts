@@ -12,6 +12,10 @@ export interface ReservationObservation {
     pull: 'open' | 'merged' | 'closed' | 'unknown' | 'conflict';
     head?: string;
     merge?: string;
+    landing?: import('../../server/delivery/intake/dependency-bots/owner-landing').LandingVerdict;
+    /** Affirmative integration evidence retained separately from the current poll's verdict. */
+    integrationConflict?: NonNullable<import('../../server/delivery/intake/dependency-bots/owner-landing').LandingVerdict['proof']>;
+    failedPush?: { merge: string; runs: import('../../server/delivery/closeout/target-push').PushEvidence['runs'] };
     tracker?: 'open' | 'closed' | 'unknown' | 'conflict';
     reason: 'wait' | 'evidence' | 'decision';
     detail: string;

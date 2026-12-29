@@ -11,7 +11,7 @@ import { harnessStageResult, receipt } from '../harness/stage-result';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { StageResult, TicketJob } from '../../../src/shared';
 
-const PASSING = ['success', 'skipped', 'neutral'];
+import { targetPush } from './target-push';
 
 /** Verifies merge-commit Actions, or the completed CI repair chain, before any closeout write. */
 export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJob): Promise<string> {
@@ -29,13 +29,12 @@ export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJo
             throw new Error(`CI repair ${job.ciFollowupKey} has not completed with a verified merge`);
         return `Original merge Actions failed; repair ${job.ciFollowupKey} merged at ${repair.mergeCommit.slice(0, 7)} and passed.`;
     }
-    const runs = await delivery.api(`actions/runs?head_sha=${encodeURIComponent(job.mergeCommit!)}&per_page=100`);
-    if (runs.total_count > 100)
+    const { status, runs } = await targetPush(delivery, job.mergeCommit!);
+    if (status === 'incomplete')
         throw new Error('Merge Actions pagination is incomplete');
-    const actual = (runs.workflow_runs || []).filter((run: any) => run.head_sha === job.mergeCommit && run.event === 'push' && run.head_branch === delivery.store.project.target);
-    if (!actual.length || actual.some((run: any) => run.status !== 'completed' || !PASSING.includes(run.conclusion)))
+    if (status !== 'passed')
         throw new Error('Merge-commit Actions are missing, running or failed');
-    return `Merge Actions passed: ${actual.map((run: any) => run.name).join(', ')}.`;
+    return `Merge Actions passed: ${runs.map(run => run.name).join(', ')}.`;
 }
 
 /** Model-free `closeout`: verify, close the issue if still open, one marker comment, card to Done. */
