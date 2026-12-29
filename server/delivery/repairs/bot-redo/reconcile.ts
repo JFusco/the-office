@@ -3,12 +3,13 @@ import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { LinkObservationConflict, waitForLink } from './link-wait';
+import { LinkObservationConflict, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
 import { automationMergePolicy } from '../../readiness/automation-merge';
 import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
 import { nativeLinked } from './recovery-reader';
 import { reportStop, UNAVAILABLE, waitingDetail, waitOnBot } from './report';
+import { stoppedAt } from '../../stopped-card/eligible';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { BotRedo, DependabotAdoption, TicketJob } from '../../../../src/shared';
 
@@ -114,20 +115,31 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
         !p.merged_at && !p.merged && p.head?.sha === pr.head.sha && p.head.ref === pr.head.ref &&
         p.head.repo?.full_name === pr.head.repo?.full_name && p.base?.ref === store.project.target && p.base.repo?.full_name === store.project.repository;
     const current = await delivery.verifyPR(job, true);
-    if (!sameCandidate(current) || !nativeLinked(current) || !sameCandidate(await delivery.api(`pulls/${job.pr}`))) return true;
+    const stillLinked = nativeLinked(current);
+    if (!sameCandidate(current) || !stillLinked && last.bot !== 'pin-courier') return true;
+    if (stillLinked && !sameCandidate(await delivery.api(`pulls/${job.pr}`))) return true;
     if (executorActive(delivery, job.pr)) return true;
     if (adoptionFor(store, job) !== record || !delivery.jobs.includes(job) || bot !== last.bot ||
         open.some(r => r.settled || r.closed || r.branch !== pr.head.ref || r.bot !== bot || !record.redos?.includes(r)))
         throw new LinkObservationConflict('Bot redo binding changed while its replacement was qualified');
     if (open.some(r => r.effectId && store.getEffect(r.effectId)?.status === 'dispatching')) return true;
+    if (!stillLinked) {
+        waitForLink(store, job, record, last, current);
+        return true;
+    }
     const at = store.clock.now().toISOString();
     store.transition('bot-redo-settled', `${job.key}: ${bot} replaced PR #${job.pr} with ${short(pr.head.sha)}; it is checked and merged on that head.`, () => {
         for (const redo of open) {
             const effect = redo.effectId ? store.getEffect<RedoPayload>(redo.effectId) : undefined;
             retirePreparation(store, record, redo, effect, 'Redo preparation retired: head replaced before dispatch');
+            const card = job.stoppedCard;
+            const linkStopCard = card?.stage === 'merge' && card.repository === store.project.repository &&
+                missingNativeLink(card.reason) && card.stop === stoppedAt(job) && lostLinkStop(job) && redo.linkWait &&
+                verifiedLinkRedo(store, record, job, redo) ? card.id : undefined;
             delete redo.linkWait;
             redo.settled = { effectId: redo.effectId || '', project: store.project.id, repository: store.project.repository, pr: job.pr, adoption: record.id, bot, sha: redo.sha,
-                replacement: pr.head.sha, at, evidence: `${bot} qualification passed and the native link to #${record.issue} read back at ${pr.head.sha}`, cause: effect?.status === 'verified' ? 'attributed' : 'unknown' };
+                replacement: pr.head.sha, at, evidence: `${bot} qualification passed and the native link to #${record.issue} read back at ${pr.head.sha}`, cause: effect?.status === 'verified' ? 'attributed' : 'unknown',
+                ...(linkStopCard ? { linkStopCard } : {}) };
         }
     }, 'pm', job.key);
     return false;

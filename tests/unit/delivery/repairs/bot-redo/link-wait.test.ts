@@ -61,7 +61,9 @@ test('a restart midway through the wait preserves its deadline and one ordinary 
     expect(redo.settled).toBeUndefined();
 });
 
-test.each(['queued', 'block', 'comment'])('a %s operation admitted before recognition may only read back its original attempt', async operation => {
+test.each([
+    ['queued', H2], ['block', H2], ['comment', H2], ['block', H3],
+])('a %s operation admitted before recognition only checks its original attempt when %s restores the link', async (operation, restored) => {
     const f = await pinReplacement();
     await f.observe();
     const wait = f.redo.linkWait;
@@ -85,6 +87,23 @@ test.each(['queued', 'block', 'comment'])('a %s operation admitted before recogn
     expect(request.status).toBe('completed');
     expect(f.state.mutations).toEqual(writes);
     if (operation !== 'queued') expect(f.store.getEffect(effect)?.status).toBe('verified');
+    if (restored === H3) {
+        f.publish(H3, { checks: 'pass' });
+        f.state.nativeLinks[f.job.pr] = true;
+    }
+    await f.poll();
+    await f.observe();
+    expect(f.redo.linkWait).toBeUndefined();
+    expect(f.redo.settled?.replacement).toBe(restored);
+    scheduleStoppedCards(f.store);
+    expect(request.status).toBe('queued');
+    await run(f.delivery);
+    expect(f.state.cards[0].status).toBe('review');
+    expect(f.state.comments).toHaveLength(operation === 'comment' ? 1 : 0);
+    if (operation !== 'queued') {
+        expect(f.store.getEffect(effect)?.status).toBe('verified');
+        expect(f.job.stoppedCard?.phase).toBe('released');
+    }
 });
 
 test('a changed binding or stop never borrows the delay and a different replacement cannot reset it', async () => {

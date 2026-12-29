@@ -3,7 +3,7 @@ import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { createHash } from 'node:crypto';
 import { holdReason } from '../../../office/project-holds';
-import { harnessEffect } from '../../harness/effect';
+import { activeEffectId, harnessEffect } from '../../harness/effect';
 import { readBackOrThrow } from '../../harness/read-retry';
 import { projectGraphql, type Execute } from '../../board/project-graphql';
 import { PIN_COURIER_PR_QUERY } from './pin-courier-read';
@@ -16,20 +16,34 @@ import type { Store } from '../../../store/store';
 import { workKey, type DependabotAdoption, type EffectIntent, type TicketJob } from '../../../../src/shared';
 
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+type LinkEffect = EffectIntent<{ issue: number }> & { intendedBodySha256?: string };
+type LinkReceipt = { head?: string; issue?: number; bodySha256?: string; kind?: string; historicalHead?: string };
+const linkHead = (effect: EffectIntent) => /^pr-body:\d+:([a-f0-9]{40})(?::|$)/.exec(String((effect.expectedState as any)?.key))?.[1];
+const linkPrefix = (record: DependabotAdoption) => `harness:${record.id}:pr-body:${record.pr}:`;
+const adoptionKey = (store: Store, record: DependabotAdoption) => workKey({ projectId: store.project.id, kind: 'delivery', id: record.id });
 export class LinkIdentityConflict extends Error {}
 export class LinkSnapshotChanged extends Error {}
 export const editorMatches = (editor: any) => editor?.__typename === 'Bot' && editor.login === 'pin-courier' && editor.databaseId === 351979519;
 
-export function outstandingBodyEdit(store: Store, record: DependabotAdoption, editor?: string) {
-    const key = workKey({ projectId: store.project.id, kind: 'delivery', id: record.id });
-    const rows = store.db.prepare("SELECT id FROM effects WHERE work_key=? AND status IN ('dispatching','uncertain')").all(key);
+export function outstandingBodyEdit(store: Store, record: DependabotAdoption) {
+    const rows = store.db.prepare("SELECT id FROM effects WHERE work_key=? AND status IN ('dispatching','uncertain')").all(adoptionKey(store, record));
+    return rows.some(row => String(row.id).startsWith(linkPrefix(record)));
+}
+
+/** A matching Office edit can keep waiting for the native association. It grants no new write. */
+export function savedLinkBodyEdit(store: Store, record: DependabotAdoption, head: string, body: string, editor: string) {
+    const digest = sha(body);
+    const rows = store.db.prepare("SELECT body FROM effects WHERE work_key=? AND status IN ('dispatching','uncertain','verified')")
+        .all(adoptionKey(store, record));
     return rows.some(row => {
-        const id = String(row.id);
-        if (!id.startsWith(`harness:${record.id}:pr-body:${record.pr}:`)) return false;
-        if (editor === undefined) return true;
-        const effect = store.getEffect<{ issue: number }>(id);
-        return effect?.operation === 'github-pr-body' && effect.target === record.url && effect.payload?.issue === record.issue &&
-            savedAuthor(effect) === editor;
+        const effect = JSON.parse(String(row.body)) as LinkEffect;
+        if (!effect.id.startsWith(linkPrefix(record)) || !effect.dispatchedAt || effect.attemptId !== record.id ||
+            effect.authorization !== 'office-harness' || effect.operation !== 'github-pr-body' || effect.target !== record.url ||
+            effect.payload?.issue !== record.issue || linkHead(effect) !== head || savedAuthor(effect) !== editor) return false;
+        const receipt = effect.receipt as LinkReceipt | null;
+        return effect.status === 'verified'
+            ? receipt?.head === head && receipt.issue === record.issue && receipt.bodySha256 === digest
+            : effect.intendedBodySha256 === digest;
     });
 }
 
@@ -59,8 +73,8 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
         return p?.url === pr.url && p.state === 'OPEN' && p.headRefOid === head && !!nodes?.some(exactIssue) &&
             (!assertRedo || nodes.length === 1);
     };
-    const prior = () => (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(workKey({ projectId: store.project.id, kind: 'delivery', id: record.id })) as { body: string }[])
-        .map(row => JSON.parse(row.body) as EffectIntent<{ issue: number }>).filter(e => e.id.startsWith(`harness:${record.id}:pr-body:${pr.number}:`));
+    const prior = () => (store.db.prepare('SELECT body FROM effects WHERE work_key=?').all(adoptionKey(store, record)) as { body: string }[])
+        .map(row => JSON.parse(row.body) as LinkEffect).filter(e => e.id.startsWith(linkPrefix(record)));
     guard();
     const p = await read(); guard();
     if (!await findTrackingIssue(store, execute, pr.number, issue, 'pin-courier')) throw new LinkSnapshotChanged('Original tracking issue no longer matches');
@@ -69,10 +83,10 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
     for (const effect of prior()) {
         if (effect.operation !== 'github-pr-body' || effect.target !== pr.url || effect.payload?.issue !== issue)
             throw new LinkIdentityConflict('Prior PR link intent identity changed');
-        const head = /^pr-body:\d+:([a-f0-9]{40})(?::|$)/.exec(String((effect.expectedState as any)?.key))?.[1];
-        const saved = effect.receipt as { kind?: string; historicalHead?: string } | null;
+        const head = linkHead(effect);
+        const saved = effect.receipt as LinkReceipt | null;
         if (head && effect.status === 'verified' && saved?.kind === 'historical-body-edit' && saved.historicalHead === head) continue;
-        if (!head || effect.status === 'verified' && (effect.receipt as any)?.head !== head) throw new LinkIdentityConflict('Prior PR link receipt/head changed');
+        if (!head || effect.status === 'verified' && saved?.head !== head) throw new LinkIdentityConflict('Prior PR link receipt/head changed');
         if (['dispatching', 'uncertain'].includes(effect.status)) {
             if (!await reconcileGitHubWrite<unknown>(store, effect.id, async intent => {
                 guard();
@@ -80,7 +94,9 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
                     return { verified: false, receipt: null };
                 if (head === pr.head) {
                     if (readOnly && !job) return { verified: false, receipt: null };
-                    return { verified: true, receipt: { head } };
+                    const bodySha256 = effect.intendedBodySha256;
+                    const receipt = typeof p.body === 'string' && bodySha256 === sha(p.body) ? { head, issue, bodySha256 } : { head };
+                    return { verified: true, receipt };
                 }
                 const branch = job ? job.branch : readOnly ? pr.branch : undefined;
                 if (!branch || (job && job.head !== pr.head)) return { verified: false, receipt: null };
@@ -112,19 +128,32 @@ export async function relinkPinCourier(store: Store, execute: Execute, record: D
     const snapshot = sha(p), body = `Closes #${issue}\n\n${p.body}`;
     if (body.length > 65_000) throw new Error('PR body is too long to restore its issue link');
     const key = `pr-body:${pr.number}:${pr.head}:body-${sha({ id: p.id, body: p.body, editedAt: p.lastEditedAt, editor: p.editor })}`;
+    const base = `harness:${record.id}:${key}`;
+    const bodySha256 = sha(body);
     const receipt = async () => {
         const current = await read();
-        return linked(current, pr.head) && current.body === body ? { head: pr.head, issue, bodySha256: sha(body) } : null;
+        return linked(current, pr.head) && current.body === body ? { head: pr.head, issue, bodySha256 } : null;
     };
     await harnessEffect(store, record, {
-        key, operation: 'github-pr-body', target: pr.url, payload: { issue }, assertCurrent: guard,
+        key, operation: 'github-pr-body', target: pr.url, payload: { issue },
+        assertCurrent: () => {
+            // Admission has no intent yet. A prepared dispatch uses the refusal below.
+            if (!store.getEffect(activeEffectId(store, base))) guard();
+        },
+        claim: () => {
+            try { guard(); }
+            catch (error) { return String(error); }
+        },
         guard: async () => {
             guard(); await headGuard(); await pending?.verifyCard(); guard();
             if (!await findTrackingIssue(store, execute, pr.number, issue, 'pin-courier')) throw new LinkSnapshotChanged('Original tracking issue no longer matches');
             const current = await read(); guard();
             if (!editorMatches(current?.editor) || sha(current) !== snapshot) throw new LinkSnapshotChanged('PR body/head/editor/link changed before link repair');
         },
-        dispatch: async () => {
+        dispatch: async id => {
+            // Persist the exact intended body without changing the saved payload used by historical readers.
+            if (!store.updateEffect(id, 'dispatching', (intent: LinkEffect) => { intent.intendedBodySha256 = bodySha256; }))
+                throw new Error('The original PR link intent changed before dispatch');
             // A dispatched body write, even one whose outcome is unknown, leaves the poll's shared open-PR rows stale.
             try { await execute('gh', ['api', `repos/${store.project.repository}/pulls/${pr.number}`, '-X', 'PATCH', '-f', `body=${body}`], { cwd: store.project.repo, timeout: 60000 }); }
             finally { inventory?.invalidate(); }

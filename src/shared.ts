@@ -540,7 +540,9 @@ export interface BotRedo {
     linkWait?: { job: string; adoption: string; effect: string; pr: number; issue: number; branch: string; sha: string;
         replacement: string; firstSeenAt: string; deadline: string; conflict?: boolean; restored?: boolean };
     /** A qualified, linked replacement head; binds the exact request Effect it settles. */
-    settled?: { effectId: string; project: string; repository: string; pr: number; adoption: string; bot: string; sha: string; replacement: string; at: string; evidence: string; cause: 'attributed' | 'unknown' };
+    settled?: { effectId: string; project: string; repository: string; pr: number; adoption: string; bot: string; sha: string; replacement: string; at: string; evidence: string; cause: 'attributed' | 'unknown';
+        /** The recovered missing-link card still owns its lane return and any previously dispatched comment. */
+        linkStopCard?: string };
     /** The last stop reported for this head; an event is emitted only when it changes. */
     stop?: string;
 }

@@ -6,8 +6,9 @@ import { pinCourierAccount } from '../../intake/dependency-bots/pin-courier-acco
 export const MISSING_NATIVE_LINK = 'Error: PR is not natively linked to this exact project issue';
 export class LinkObservationConflict extends Error {}
 const WINDOW_MS = 3 * 60_000;
+export const missingNativeLink = (detail: string) => [MISSING_NATIVE_LINK, 'PR observation unavailable: ' + MISSING_NATIVE_LINK].includes(detail);
 export const lostLinkStop = (job: TicketJob) => job.stage === 'merge' && job.status === 'blocked' &&
-    [MISSING_NATIVE_LINK, 'PR observation unavailable: ' + MISSING_NATIVE_LINK].includes(job.detail);
+    missingNativeLink(job.detail);
 
 function matchesWait(record: DependabotAdoption, job: TicketJob, redo: BotRedo) {
     const wait = redo.linkWait;

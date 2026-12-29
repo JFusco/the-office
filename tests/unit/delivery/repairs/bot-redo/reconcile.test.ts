@@ -17,6 +17,37 @@ function clock(f: Fixture) {
 }
 const stops = (f: Fixture) => f.store.state.events.filter(e => e.kind === 'bot-redo-stopped').length;
 
+test.each([false, true])('a link lost during replacement qualification records the stop (prior wait=%s)', async hadWait => {
+    const f = await pinReplacement();
+    if (hadWait) {
+        await f.observe();
+        f.advance(130);
+        await f.poll();
+        expect(f.redo.linkWait?.restored).toBe(true);
+        f.advance(50);
+    } else {
+        f.state.nativeLinks[200] = true;
+    }
+    const original = structuredClone(f.redo.linkWait), writes = structuredClone(f.state.mutations);
+    f.state.fail = (_, args) => {
+        if (args[1]?.includes('/commits?')) f.state.nativeLinks[200] = false;
+        return false;
+    };
+    await f.observe();
+    expect(f.state.nativeLinks[200]).toBe(false);
+    expect(f.job).toMatchObject({ status: 'blocked', head: H1, stage: 'merge' });
+    expect(f.redo.settled).toBeUndefined();
+    expect(f.redo.linkWait).toMatchObject({ replacement: H2 });
+    expect(f.redo.linkWait?.restored).toBeUndefined();
+    if (hadWait) expect(f.redo.linkWait?.deadline).toBe(original?.deadline);
+    else expect(f.redo.linkWait?.firstSeenAt).toBe(f.store.clock.now().toISOString());
+    scheduleStoppedCards(f.store);
+    const actions = currentOutbox(f.store).filter(a => a.status === 'open' && a.ticket === f.job.key);
+    expect(actions.map(a => a.id)).toEqual(hadWait ? ['ticket-job:' + f.job.id] : []);
+    expect(f.job.stoppedCard?.phase).toBe(hadWait ? 'pending' : undefined);
+    expect(f.state.mutations).toEqual(writes);
+});
+
 test.each<[Bot, number]>([['dependabot', 24], ['pin-courier', 13]])('%s: a verified request with no result is reported once after %i hours, then observation continues', async (bot, hours) => {
     const f = fakeBotPR(bot), advance = clock(f);
     await f.observe(); await f.step();

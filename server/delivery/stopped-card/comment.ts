@@ -13,6 +13,10 @@ import type { StoppedCard } from '../../../src/contracts/stopped-card';
 export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void) {
     const key = `stopped-card:${card.id}:comment`, id = activeEffectId(store, `harness:${job.id}:${key}`);
     if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
+    const resolvedLink = () => !store.getEffect(id)?.dispatchedAt && store.state.coordination?.adoptions?.some(record =>
+        record.pr === job.pr && job.key === `GH-${record.issue}` && record.redos?.some(redo => redo.settled?.linkStopCard === card.id));
+    // Finish the comment phase so the card can use its normal guarded return.
+    if (resolvedLink()) return true;
     const assertCurrent = () => {
         guard();
         if (linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
@@ -23,7 +27,13 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
     const body = commentMarkdown({ headline: 'Delivery stopped', paragraphs: [`The Office moved this issue to Blocked during ${card.stage}.`, card.reason],
         needed: 'Joe can review the stop in the Office and choose the recovery shown for this ticket.', reference: `Office stop ${card.id}` });
     const read = () => readStopComment(store, execute, target, body, expectedAuthor(store, id, 'github-issue-comment'));
-    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent, guard: async () => { guard(); await assertIssueOwner(store, execute, job); guard(); }, readBack: read,
+    const refusal = 'The native link was restored before a stop comment was sent.';
+    await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent,
+        claim: () => resolvedLink() ? refusal : undefined,
+        guard: async () => {
+            guard(); await assertIssueOwner(store, execute, job); guard();
+            if (resolvedLink()) throw new Error(refusal);
+        }, readBack: read,
         dispatch: async () => {
             await execute('gh', ['api', path, '--method', 'POST', '-f', `body=${body}`], { cwd: store.project.repo });
             return read();

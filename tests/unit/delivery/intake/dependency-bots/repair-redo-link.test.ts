@@ -44,19 +44,36 @@ test('the strict reader still refuses a blocked adoption until a fresh qualifica
     expect(f.redo.linkWait).toBeUndefined();
 });
 
-test('stale inventory and transiently mixed commits are read again before downgrading the adoption', async () => {
+test.each([1, 2, 4])('stale inventory and %i mixed reads retain the original wait', async mixedReads => {
     const f = await pinReplacement();
+    await f.observe();
+    const wait = structuredClone(f.redo.linkWait);
     const old = structuredClone(f.pr);
     old.head.sha = H3;
     let reads = 0;
     f.state.fail = (_, args) => {
-        if (args[1]?.includes('/commits?')) (f.state.prCommits[200][0] as any).sha = ++reads === 1 ? H1 : H2;
+        if (args[1]?.includes('/commits?')) (f.state.prCommits[200][0] as any).sha = ++reads <= mixedReads ? H1 : H2;
         return false;
     };
     const inventory = { read: async () => [old], invalidate: vi.fn() };
     await f.poll(inventory);
     expect(inventory.invalidate).toHaveBeenCalled();
     expect(f.adoption.status).toBe('adopted');
+    expect(f.redo.linkWait?.deadline).toBe(wait?.deadline);
+    if (mixedReads > 1) {
+        expect(f.redo.linkWait).toEqual(wait);
+        expect(patches(f)).toHaveLength(1);
+        expectNoEscalation(f);
+        if (mixedReads === 4) {
+            f.advance(180);
+            await f.poll(inventory);
+            expect(actions(f).map(a => a.id)).toEqual(['ticket-job:' + f.job.id]);
+            expect(patches(f)).toHaveLength(1);
+        }
+        f.state.fail = () => false;
+        (f.state.prCommits[200][0] as any).sha = H2;
+        await f.poll(inventory);
+    }
     expect(f.adoption.relinkError).toBeUndefined();
     expect(patches(f)).toHaveLength(2);
     expect(f.job).toMatchObject({ head: H1, status: 'blocked', detail: MISSING_NATIVE_LINK });
@@ -134,6 +151,33 @@ test('a pre-dispatch hold sends nothing and a later poll can use the original gu
     expect(f.job.status).toBe('blocked');
 });
 
+test('a hold at the synchronous dispatch claim rejects only the prepared attempt', async () => {
+    const f = await pinReplacement();
+    await f.observe();
+    const wait = structuredClone(f.redo.linkWait);
+    const get = f.store.getEffect.bind(f.store);
+    let prepared = '';
+    const atClaim = vi.spyOn(f.store, 'getEffect').mockImplementation(id => {
+        const effect = get(id);
+        if (f.store.db.isTransaction && effect?.status === 'prepared' && id.startsWith(`harness:${f.adoption.id}:pr-body:200:${H2}:`)) {
+            prepared = id;
+            f.store.state.draining = true;
+        }
+        return effect;
+    });
+    await f.poll();
+    atClaim.mockRestore();
+    expect(prepared).toBeTruthy();
+    expect(get(prepared)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
+    expect(f.redo.linkWait).toEqual(wait);
+    expect(patches(f)).toHaveLength(1);
+    f.store.state.draining = false;
+    await f.poll();
+    expect(get(prepared + ':retry-1')?.status).toBe('verified');
+    expect(patches(f)).toHaveLength(2);
+    expect(f.redo.linkWait?.deadline).toBe(wait?.deadline);
+});
+
 test('an uncertain PATCH stays on the original body intent through another revision and native restoration', async () => {
     const f = await pinReplacement();
     await f.observe();
@@ -164,6 +208,30 @@ test('a changed original wait cannot fall through to ordinary relinking or renew
     expect(patches(f)).toHaveLength(1);
     expect(f.adoption.status).toBe('blocked');
     expect(actions(f).length).toBeGreaterThan(0);
+    expect(blockedEvents(f)).toHaveLength(1);
+    expect(f.adoption.at).toBe(f.store.clock.now().toISOString());
+    await f.poll();
+    expect(blockedEvents(f)).toHaveLength(1);
+});
+
+test('a cancelled original job releases the wait without transferring its delay or spent request', async () => {
+    const f = await pinReplacement();
+    await f.observe();
+    const effect = f.store.getEffect(f.redo.effectId!);
+    f.job.status = 'cancelled';
+    const successor = f.candidate({ existingPR: true, pr: 200, prUrl: f.pr.html_url, stage: 'merge',
+        status: 'watching', head: H1, branch: f.job.branch, worktree: '' });
+    expect(successor.id).not.toBe(f.job.id);
+    await f.poll();
+    expect(f.adoption.status).toBe('adopted');
+    expect(f.redo.linkWait).toBeUndefined();
+    expect(f.store.getEffect(f.redo.effectId!)).toEqual(effect);
+    expect(patches(f)).toHaveLength(1);
+    f.state.nativeLinks[200] = true;
+    await f.observe();
+    expect(f.redo.settled?.replacement).toBe(H2);
+    expect(f.redo.linkWait).toBeUndefined();
+    expect(successor.head).toBe(H2);
 });
 
 test('a quota-deferred blocked adoption yields one ordinary escalation when its original deadline passes', async () => {
@@ -176,7 +244,7 @@ test('a quota-deferred blocked adoption yields one ordinary escalation when its 
     expect(actions(f).map(a => a.id)).toEqual(['ticket-job:' + f.job.id]);
 });
 
-test.each(['JFusco', 'human'])('a delayed native link distinguishes the saved Office writer from %s', async editor => {
+test.each(['unchanged', 'other editor', 'same editor, different body'])('a delayed native link with %s checks the saved edit', async change => {
     const f = await pinReplacement();
     await f.observe();
     const wait = structuredClone(f.redo.linkWait);
@@ -191,13 +259,16 @@ test.each(['JFusco', 'human'])('a delayed native link distinguishes the saved Of
     const outstanding = () => f.store.db.prepare("SELECT id FROM effects WHERE status = 'uncertain'").all();
     const [effect] = outstanding();
     expect(effect?.id).toMatch(/^harness:adoption-200:pr-body:200:/);
-    f.pr.editor = { __typename: 'User', login: editor };
+    if (change === 'other editor') f.pr.editor = { __typename: 'User', login: 'human' };
+    if (change === 'same editor, different body') f.pr.body = 'Keep this manual edit.\n\nCloses #5';
+    const body = f.pr.body;
     f.advance(60);
     await f.poll();
     await f.observe();
     expect(patches(f)).toHaveLength(2);
+    expect(f.pr.body).toBe(body);
     expect(outstanding()).toEqual([effect]);
-    if (editor === 'human') {
+    if (change !== 'unchanged') {
         expect(f.adoption.status).toBe('blocked');
         expect(f.redo.linkWait?.conflict).toBe(true);
         expect(actions(f).map(a => a.id)).toContain('dependabot:200');
@@ -317,13 +388,14 @@ test('a successful original-head poll clears a transient error and allows the ne
     expect(blockedEvents(f)).toHaveLength(2);
 });
 
-test('a later GraphQL snapshot of a bot description change triggers a coherent reread before any downgrade', async () => {
+test.each([false, true])('a snapshot change followed by a mixed reread=%s defers without a conflict', async mixed => {
     const f = await pinReplacement();
     await f.observe();
     const wait = structuredClone(f.redo.linkWait);
-    let snapshots = 0;
+    let snapshots = 0, commits = 0;
     f.state.fail = (_, args) => {
         if (args[1] === 'graphql' && ++snapshots === 2) f.pr.body = 'A new Pin Courier description.';
+        if (mixed && args[1]?.includes('/commits?') && ++commits === 3) (f.state.prCommits[200][0] as any).sha = H1;
         return false;
     };
     const inventory = { read: async () => [structuredClone(f.pr)], invalidate: vi.fn() };
@@ -335,16 +407,18 @@ test('a later GraphQL snapshot of a bot description change triggers a coherent r
     expect(patches(f)).toHaveLength(1);
     expectNoEscalation(f);
     f.state.fail = () => false;
+    (f.state.prCommits[200][0] as any).sha = H2;
     await f.poll();
     expect(patches(f)).toHaveLength(2);
     await f.observe();
     expect(f.redo.settled?.replacement).toBe(H2);
 });
 
-test('a human edit confirmed before the first observation stays actionable', async () => {
+test.each(['human edit', 'wrong target'])('a %s confirmed before the first observation stays actionable', async change => {
     const f = await pinReplacement();
     expect(f.redo.linkWait).toBeUndefined();
-    f.pr.editor = { __typename: 'User', login: 'human' };
+    if (change === 'human edit') f.pr.editor = { __typename: 'User', login: 'human' };
+    else f.state.nativeIssueRefs[200] = [{ number: 6, url: f.issueUrl.replace(/5$/, '6') }];
     await f.poll();
     expect(f.adoption.status).toBe('blocked');
     expect(f.redo.linkWait).toMatchObject({ replacement: H2, conflict: true });
@@ -354,6 +428,49 @@ test('a human edit confirmed before the first observation stays actionable', asy
         expect(actions(f).map(a => a.id)).toContain('dependabot:200');
         expect(patches(f)).toHaveLength(1);
     }
+});
+
+test.each([
+    { source: 'relink', mismatch: '' },
+    { source: 'checkbox', mismatch: '' },
+    { source: 'relink', mismatch: 'body' },
+    { source: 'relink', mismatch: 'editor' },
+])('a verified $source edit with mismatch="$mismatch" is checked when its link drops', async ({ source, mismatch }) => {
+    const f = await pinReplacement();
+    await f.observe();
+    const wait = structuredClone(f.redo.linkWait);
+    if (source === 'checkbox') {
+        f.pr.editor = { __typename: 'User', login: 'JFusco' };
+        f.state.nativeLinks[200] = true;
+    } else {
+        f.state.loseResponse = (_, args) => {
+            if (args.includes('PATCH')) f.pr.editor = { __typename: 'User', login: 'JFusco' };
+            return false;
+        };
+    }
+    await f.poll();
+    expect(f.redo.linkWait?.restored).toBe(true);
+    const writes = patches(f).length;
+    f.state.nativeLinks[200] = false;
+    if (mismatch === 'body') f.pr.body += '\nAn intervening manual edit.';
+    if (mismatch === 'editor') f.pr.editor.login = 'human';
+    f.advance(130);
+    await f.observe();
+    await f.poll();
+    expect(patches(f)).toHaveLength(writes);
+    if (mismatch) {
+        expect(f.adoption.status).toBe('blocked');
+        expect(f.redo.linkWait?.conflict).toBe(true);
+        expect(actions(f).map(a => a.id)).toContain('dependabot:200');
+        return;
+    }
+    expect(f.adoption.status).toBe('adopted');
+    expect(f.redo.linkWait).toEqual(wait);
+    expectNoEscalation(f);
+    f.advance(50);
+    await f.poll();
+    expect(actions(f).map(a => a.id)).toEqual(['ticket-job:' + f.job.id]);
+    expect(patches(f)).toHaveLength(writes);
 });
 
 test.each(['delivery', 'adoption', 'cancelled delivery'])('the wait requires unique ownership with a second %s', async duplicate => {
