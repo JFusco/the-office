@@ -78,6 +78,7 @@ server/delivery/attempts/quota/reconcile.ts	process	6b61a70b82c77613	probe	quota
 server/delivery/attempts/restart-stopped-writers.ts	process	4fd75f540769990f	support	restart-stopped-writers	non-model	local-or-service-operation
 server/delivery/candidate/install-dependencies.ts	process	80c1d2b10e062fb3	delegated	install-dependencies	project-or-build-tool	external
 server/delivery/candidate/install-dependencies.ts	process	3af073980a144737	delegated	install-dependencies	project-or-build-tool	external
+server/delivery/candidate/remove-scratch.ts	process	dea2ba83a051de8a	support	remove-scratch	non-model	local-or-service-operation
 server/delivery/closeout/covered-alert/bounded-output.ts	process	ad9ae559389188a7	support	bounded-output	non-model	local-or-service-operation
 server/delivery/closeout/covered-alert/checkout-status.ts	process	3a7a7d10b8030a0a/6df4f631c88c90ed	support	checkout-status	non-model	local-or-service-operation
 server/delivery/closeout/covered-alert/fetch-history.ts	process	2b125e8a8c58c700/ebb6a865e889ced4	support	fetch-history	non-model	local-or-service-operation

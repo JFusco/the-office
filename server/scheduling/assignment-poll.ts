@@ -394,7 +394,7 @@ export async function poll(this: Coordinator, now = new Date(), trace = this.pol
             if (!this.store.state.paused && !this.store.state.draining)
                 await cleanupRetiredCheckouts(delivery, () => this.dependencyStores());
             if (!this.store.state.paused && !this.store.state.draining)
-                cleanupDeliveryScratch(this.store, delivery.observableJobs());
+                void cleanupDeliveryScratch(this.store, delivery.observableJobs());
             if (!this.store.state.paused && !this.store.state.draining && hasBackgroundAuthority(this.state))
                 purgeRemoved(this.execute, this.store.project.repo);
             if (attempt) attempt.publication = 'returned';
