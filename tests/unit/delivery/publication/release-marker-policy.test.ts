@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { readReleasePolicy } from '../../../../server/delivery/publication/release-marker-policy';
-import { cmsPolicy } from '../support/marker-repo';
+import { digest } from '../../../../server/store/readback-evidence';
+import { cmsPolicy, receiptAnalyzer } from '../support/marker-repo';
 
 const TARGET = 'a'.repeat(40);
 const reader = (files: Record<string, string>) => (async (args: string[]) => {
@@ -11,9 +12,13 @@ const reader = (files: Record<string, string>) => (async (args: string[]) => {
 const reason = (promise: Promise<unknown>) => promise.then(() => '', (error: any) => error.evidence?.diagnostic ?? String(error));
 
 test('CMS\'s committed wiring at 2c78305d is recognised from the target commit, as data', async () => {
-    const policy = await readReleasePolicy(reader(cmsPolicy()), TARGET);
+    const files = cmsPolicy();
+    const analyzerPath = 'scripts/semantic-release-analyzer.cjs';
+    const policy = await readReleasePolicy(reader(files), TARGET);
     expect(policy).toMatchObject({ marker: '[skip release]', target: TARGET });
     expect(Object.keys(policy.sha256).sort()).toEqual(['.releaserc.cjs', 'scripts/release-commits.cjs', 'scripts/semantic-release-analyzer.cjs']);
+    const withComment = { ...files, [analyzerPath]: files[analyzerPath] + '\n// RELEASE_ANALYSIS\n' };
+    expect(await readReleasePolicy(reader(withComment), TARGET)).toMatchObject({ marker: '[skip release]', target: TARGET });
 });
 
 test('the official analyzer selected directly, a case-changed marker or a missing file is unknown wiring', async () => {
@@ -64,4 +69,42 @@ test('an analyzer call left only in a comment, or a line break right after retur
     const inline = filter.replace(/return commits\.filter\(/, 'return /* the reviewed predicate */ commits.filter(');
     expect(await readReleasePolicy(reader({ ...files, 'scripts/release-commits.cjs': inline }), TARGET)).toMatchObject({ marker: '[skip release]' });
     expect(await readReleasePolicy(reader(files), TARGET)).toMatchObject({ marker: '[skip release]', sha256: { 'scripts/semantic-release-analyzer.cjs': expect.stringMatching(/^[a-f0-9]{64}$/) } });
+});
+
+test('the reviewed receipt analyzer preserves the target and all three source digests', async () => {
+    const files: Record<string, string> = { ...cmsPolicy(), 'scripts/semantic-release-analyzer.cjs': receiptAnalyzer() };
+    const paths = ['.releaserc.cjs', 'scripts/semantic-release-analyzer.cjs', 'scripts/release-commits.cjs'];
+    expect(await readReleasePolicy(reader(files), TARGET)).toEqual({
+        marker: '[skip release]', target: TARGET,
+        sha256: Object.fromEntries(paths.map(path => [path, digest(files[path])])),
+    });
+});
+
+test('receipt wiring rejects a bypass, modified result, extra writes, shadow exports and ambiguous selection', async () => {
+    const analyzer = receiptAnalyzer(), path = 'scripts/semantic-release-analyzer.cjs';
+    const files: Record<string, string> = { ...cmsPolicy(), [path]: analyzer };
+    await readReleasePolicy(reader(files), TARGET);
+    for (const changed of [
+        analyzer.replace('filterReleaseCommits(context.commits)', 'context.commits'),
+        analyzer.replace('return release;', 'return release || "patch";'),
+        analyzer.replace('return release;', 'return\n  release;'),
+        analyzer.replace('if (file)', 'if (file) return false; if (file)'),
+        analyzer.replace('return release;', 'save(context); return release;'),
+        analyzer.replace('RELEASE_ANALYSIS', 'OTHER_FILE'),
+        analyzer.replace('return release;', '/* return release; */'),
+        analyzer + '\nmodule.exports.analyzeCommits = other;',
+        analyzer + '\n' + cmsPolicy()[path],
+    ]) {
+        expect(changed).not.toBe(analyzer);
+        expect(await reason(readReleasePolicy(reader({ ...files, [path]: changed }), TARGET))).toContain('unknown release wiring');
+    }
+    for (const key of ['.releaserc.cjs', 'scripts/release-commits.cjs']) {
+        const changed = { ...files, [key]: files[key] + '\nmodule.exports = other;' };
+        await expect(readReleasePolicy(reader(changed), TARGET)).rejects.toMatchObject({
+            evidence: {
+                reason: 'indeterminate',
+                diagnostic: `unknown release wiring: receipt source digest mismatch at ${TARGET} in ${key}`,
+            },
+        });
+    }
 });

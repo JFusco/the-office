@@ -2,7 +2,7 @@ import { digest } from '../../store/readback-evidence';
 import { isSha, type Git } from './original-git';
 import { RELEASE_MARKER } from './release-marker-refusal';
 import { indeterminate } from './release-marker-stop';
-import { ANALYZER_FILTERS_COMMITS, FILTER_DROPS_MARKED, RELEASE_ANALYZER_PATH } from './release-wiring';
+import { ANALYZER_FILTERS_COMMITS, FILTER_DROPS_MARKED, RECEIPT_WIRING, RELEASE_ANALYZER_PATH } from './release-wiring';
 
 const CONFIG = '.releaserc.cjs', ANALYZER = 'scripts/semantic-release-analyzer.cjs', FILTER = 'scripts/release-commits.cjs';
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -44,15 +44,27 @@ export async function readReleasePolicy(git: Git, target: string): Promise<Relea
         catch { throw indeterminate(`unknown release wiring: ${path} is not committed at target ${target}`); }
     };
     const [config, analyzer, filter] = [await read(CONFIG), await read(ANALYZER), await read(FILTER)];
+    const sha256 = { [CONFIG]: digest(config), [ANALYZER]: digest(analyzer), [FILTER]: digest(filter) };
     if (!SELECTS_ANALYZER.test(config) || config.includes('@semantic-release/commit-analyzer'))
         throw indeterminate(`unknown release wiring: ${CONFIG} at ${target} does not select ${RELEASE_ANALYZER_PATH} as its analyzer`);
     // Only the active analyzer counts: a call left in a comment is not the one semantic-release runs.
     const applied = active(analyzer);
-    if (!IMPORTS_FILTER.test(applied) || !ACTIVE_ANALYZER.test(applied) || count(applied, /\bfunction\s+analyzeCommits\b/g) !== 1 ||
+    const matchesReceiptAnalyzer = sha256[ANALYZER] === RECEIPT_WIRING.analyzer;
+    const matchesReceiptConfig = sha256[CONFIG] === RECEIPT_WIRING.config;
+    const matchesReceiptFilter = sha256[FILTER] === RECEIPT_WIRING.filter;
+    const receipt = matchesReceiptAnalyzer && matchesReceiptConfig && matchesReceiptFilter;
+    if (matchesReceiptAnalyzer && !receipt) {
+        const mismatches = [];
+        if (!matchesReceiptConfig) mismatches.push(CONFIG);
+        if (!matchesReceiptFilter) mismatches.push(FILTER);
+        throw indeterminate(`unknown release wiring: receipt source digest mismatch at ${target} in ${mismatches.join(', ')}`);
+    }
+    const direct = ACTIVE_ANALYZER.test(applied);
+    if (!IMPORTS_FILTER.test(applied) || !(direct || receipt) || count(applied, /\bfunction\s+analyzeCommits\b/g) !== 1 ||
         count(applied, /\bfilterReleaseCommits\s*\(/g) !== 1 || !EXPORTS_ANALYZER.test(applied))
         throw indeterminate(`unknown release wiring: ${ANALYZER} at ${target} does not apply the committed filter to context.commits`);
     const code = active(filter);
     if (!ACTIVE_FILTER.test(code) || count(code, /\bfilterReleaseCommits\s*\(/g) !== 1 || !EXPORTS_FILTER.test(code))
         throw indeterminate(`unknown release wiring: ${FILTER} at ${target} does not drop the literal ${RELEASE_MARKER} from the full message`);
-    return { marker: RELEASE_MARKER, target, sha256: { [CONFIG]: digest(config), [ANALYZER]: digest(analyzer), [FILTER]: digest(filter) } };
+    return { marker: RELEASE_MARKER, target, sha256 };
 }
