@@ -935,9 +935,18 @@ entry or an unconfirmed move stays for inspection.
 
 GitHub delivery workers put disposable files and temporary screenshots in
 `ticket-work/<job>/.office-scratch`. Final screenshots, QA reports and other evidence stay
-outside that directory. After completion or cancellation, a regular poll removes only that
-private directory when the job has no pending cleanup, worker or claim and does not cite it.
-A linked directory or a reference to scratch preserves it. The next poll retries failed removals.
+outside that directory. After completion or cancellation, a regular poll considers up to 64 jobs
+in rotation. Immediately before moving a directory it checks the job and head, current authority,
+claims, workers, pending candidate cleanup and every reference to scratch on the job. A link in the
+path or a changed directory preserves the files. A pause or drain prevents a new move.
+
+The harness renames only the checked directory into the project’s private
+`.office-scratch-removals` folder, outside the worker’s evidence directory. A later worker may
+reuse the original path. A separate thread removes the moved directory, checking its filesystem
+identity and unlinking nested links without following them. Polls and shutdown do not wait. At most
+one removal runs per project and two across the service. A later poll can resume an interrupted
+removal by job and directory identity, including after restart. The Office records removal only after
+the thread succeeds and the moved directory is gone.
 
 The remote branch is deleted through the provider API, not by a push, so the repository's pre-push
 hook does not run on a delete. Deleting a merged branch a second time changes nothing more. When an attempted delete is still
