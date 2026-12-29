@@ -110,7 +110,7 @@ server/delivery/publication/pr-body.ts	process	15ff15edd27e086d	delegated	pr-bod
 server/delivery/publication/shipped-paths.ts	selector	1f44bb80d3c2e4fd	support	shipped-paths	non-model	local-or-service-operation
 server/delivery/readiness/major-upgrades/assignment.ts	worker	lead/github-major-review/read/e224119dfff294e2	worker	github-major-review/ordinary	codex	reader
 server/delivery/readiness/major-upgrades/assignment.ts	worker	qa/github-major-checks/read/a935676ddfe81ade	worker	github-major-checks/ordinary	codex	reader
-server/delivery/readiness/major-upgrades/paired-tests.ts	process	3f10aa04e5691864	delegated	paired-tests	project-or-build-tool	external
+server/delivery/readiness/major-upgrades/qa-command.ts	process	2e80b220877ec16b	delegated	qa-command	project-or-build-tool	external
 server/delivery/readiness/major-upgrades/sources.ts	process	a6795b9eb3e45eea	support	sources	non-model	local-or-service-operation
 server/delivery/readiness/major-upgrades/sources.ts	process	c2eec7b48e5fb295	support	sources	non-model	local-or-service-operation
 server/delivery/recovery/closeout/closeout-recovery.ts	worker	lead/closeout-original-readback/read/1b23224c5367acde	worker	closeout-original-readback/ordinary	codex	reader
@@ -256,7 +256,7 @@ server/workers/lifecycle/group-inventory.ts	transport	import	transport	group-inv
 server/workers/lifecycle/group-inventory.ts	process	dcf0ae39e5774cba	support	group-inventory	non-model	local-or-service-operation
 server/workers/live-reach.ts	transport	import	transport	live-reach	child_process	import
 server/workers/live-reach.ts	process	c4957a291c6cb00f	support	live-reach	non-model	local-or-service-operation
-server/workers/process.ts	policy	692f3be4db08fa99	policy	process	codex|claude	by-stage-and-access
+server/workers/process.ts	policy	f5c06d3228c0964a	policy	process	codex|claude	by-stage-and-access
 server/workers/process.ts	process	6cb5f56fa832754c	dispatch	process	caller-selected	forwarded
 server/workers/quota/account.ts	policy	d78817b1eeb1f554	policy	account	codex|claude	by-stage-and-access
 server/workers/quota/account.ts	process	326d201b8e2ab38f	probe	quota-login	claude	auth-status
@@ -278,7 +278,7 @@ server/workers/session-context-lines.ts	process	40bf07021c86f075	support	session
 server/workers/session-context-lines.ts	process	40bf07021c86f075	support	session-context-lines	non-model	local-or-service-operation
 server/workers/session-inventory-worker.ts	process	35d115612c34d0f7	support	session-inventory-worker	non-model	local-or-service-operation
 server/workers/slack-desktop-tools.ts	policy	2c3770060816438a	policy	slack-desktop-tools	codex|claude	by-stage-and-access
-server/workers/spawn-command.ts	policy	d294369612742c95	policy	spawn-command	codex|claude	by-stage-and-access
+server/workers/spawn-command.ts	policy	a85e7b9d205a9382	policy	spawn-command	codex|claude	by-stage-and-access
 server/workers/spawn-command.ts	transport	import	transport	spawn-command	child_process	import
 server/workers/spawn-command.ts	process	cfd6ec5ad9239fc1	dispatch	spawn-command	caller-selected	forwarded
 server/workers/worker-profiles.ts	policy	f4e21de24be1783b	policy	worker-profiles	codex|claude	by-stage-and-access

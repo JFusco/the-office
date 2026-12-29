@@ -34,6 +34,8 @@ export class CommandFailure extends Error {
     declare timedOut?: true;
     /** Nonzero exit observed without a signal, runner stop, or surviving process group. */
     declare nativeExitCode?: number;
+    /** The message incorporates command output that the runner had already clipped. */
+    declare messageFromOutput?: true;
     /** Only from a terminal provider protocol refusal at a clean nonzero exit. */
     declare schemaRefused?: true;
     declare contractId?: string;

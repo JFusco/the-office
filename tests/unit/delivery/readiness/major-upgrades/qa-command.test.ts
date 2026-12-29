@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from 'vitest';
-import { readFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CommandFailure } from '../../../../../server/workers/process';
 import { lifecycleRecorder } from '../../../../../server/workers/lifecycle/recorder';
 import { EffectUncertainError } from '../../../../../server/store/effects';
+import type { EffectIntent } from '../../../../../src/shared';
 import { cleanupFakes } from '../../support/fake-github';
 import { majorFixture } from './fixture';
 afterEach(cleanupFakes);
@@ -72,39 +73,61 @@ test.each([
     expect(f.job.steps).toHaveLength(0);
 });
 
-test('both passing receipts retain selected TAP cases beyond the diagnostic budget', async () => {
+test.each([false, true])('paired reports retain selected TAP lines beyond the receipt cutoff (failing after sibling %s)', async fails => {
     const f = majorFixture(), original = f.delivery.execute;
-    const prefix = Array.from({ length: 3500 }, (_, index) => 'ok ' + (index + 1) + ' - earlier case\n').join('');
-    const selected = 'ok 3501 - supports usage\nok 3502 - rejects invalid\n';
-    expect(prefix.length).toBeGreaterThan(64 * 1024);
+    const prefix = '# earlier test output\n'.repeat(51000);
+    const selected = 'ok 1 - supports usage\nok 2 - rejects invalid\n';
+    expect(prefix.length).toBeGreaterThan(1024 * 1024);
     f.delivery.execute = async (program, args, options) => {
         if (!args.includes('--test')) return original(program, args, options);
+        const report = prefix + selected + (fails && options!.cwd!.endsWith('/after') ? 'not ok 3 - sibling\n' : '');
         options!.onOutput!('stdout', 'apiKey=fixture');
-        options!.onOutput!('stdout', 'PrivateValue\n' + prefix);
-        options!.onOutput!('stdout', selected);
-        return 'apiKey=fixturePrivateValue\n' + prefix + selected;
+        options!.onOutput!('stdout', 'PrivateValue\n' + report);
+        return 'apiKey=fixturePrivateValue\n' + report;
     };
     await f.gate();
-    await f.step();
-    expect(f.job.stage).toBe('lead-pr');
-    const root = f.job.steps[0].major!.root;
-    for (const side of ['before', 'after']) {
+    if (fails) {
+        await expect(f.step()).rejects.toMatchObject({ evidence: { side: 'after', outcome: 'failed', exit: 0 } });
+        expect(f.job.steps).toHaveLength(0);
+    } else {
+        await f.step();
+        expect(f.job.stage).toBe('lead-pr');
+    }
+    const parent = resolve(f.store.dataRoot, 'ticket-work', f.job.id);
+    const root = resolve(parent, readdirSync(parent).find(name => name.startsWith('major-checks-'))!);
+    expect(existsSync(resolve(root, 'after.json'))).toBe(!fails);
+    for (const side of fails ? ['before'] : ['before', 'after']) {
         const { output } = JSON.parse(readFileSync(resolve(root, side + '.json'), 'utf8'));
-        expect(output).toContain(selected);
+        expect(output.split('\n')).toEqual(expect.arrayContaining(selected.trimEnd().split('\n')));
         expect(output).toContain('[redacted]');
+        expect(output).toContain('[output truncated]');
         expect(output).not.toContain('fixturePrivateValue');
+        expect(output.length).toBeLessThanOrEqual(1024 * 1024);
         const { stdout } = JSON.parse(readFileSync(resolve(root, 'diagnostics', side + '-test.json'), 'utf8'));
         expect(stdout.length).toBeLessThanOrEqual(64 * 1024);
     }
 });
 
 test('an unresolved provider operation keeps its own identity', async () => {
-    const f = majorFixture(), original = f.delivery.execute;
-    const error = new EffectUncertainError('original', 'read back original operation');
-    f.delivery.execute = async (program, args, options) => {
-        if (args.includes('--test')) throw error;
+    const f = majorFixture(), { store, job, delivery } = f, original = delivery.execute;
+    const error = new EffectUncertainError('original', 'read back original operation', true);
+    const at = store.clock.now().toISOString();
+    const effect: EffectIntent = {
+        id: 'original', work: { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
+        operation: 'github-pr-comment', target: job.prUrl, authorization: 'office-harness', payload: {}, expectedState: {},
+        status: 'uncertain', createdAt: at, dispatchedAt: at, verifiedAt: '', receipt: { commentId: 42 },
+        error: error.message, elapsedMs: 1, firstVerification: 'returned-false',
+    };
+    delivery.execute = async (program, args, options) => {
+        if (args.includes('--test')) {
+            store.putEffect(effect);
+            throw error;
+        }
         return original(program, args, options);
     };
     await f.gate();
-    await expect(f.step()).rejects.toBe(error);
+    const thrown = await f.step().catch((failure: unknown) => failure);
+    expect(thrown).toBe(error);
+    expect(thrown).toMatchObject({ intentId: effect.id, verificationReturnedFalse: true });
+    expect(store.getEffect(effect.id)).toEqual(effect);
 });

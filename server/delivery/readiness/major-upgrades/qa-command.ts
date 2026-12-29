@@ -5,7 +5,7 @@ import { CommandFailure } from '../../../workers/process';
 import type { Execute } from '../../board/project-graphql';
 import type { Candidate } from './candidate';
 import { qaProcess, type PairedControl } from './qa-process';
-import { qaTestReceipt, qaTranscript, saveQACommand } from './qa-diagnostics';
+import { passingCaseLines, qaTestReceipt, qaTranscript, saveQACommand } from './qa-diagnostics';
 
 interface Check extends Candidate {
     cases: { id: string; title: string; file: string }[];
@@ -13,18 +13,17 @@ interface Check extends Candidate {
     executable: string; packageManager: string; command: string[];
 }
 
-function verifyCases(output: string, cases: Check['cases']) {
+function verifyCases(output: string, titles: string[]) {
     const lines = output.split('\n');
     if (lines.some(line => /^\s*not ok \d+\b/.test(line) && !/ # todo(?:\s|$)/i.test(line))) return 'failed';
-    return cases.every(c => lines.some(line => /^\s*ok \d+ - /.test(line) &&
-        !/ # (skip|todo)/i.test(line) && line.trimEnd().replace(/ # time=\d+(?:\.\d+)?ms$/, '').endsWith(' - ' + c.title)))
-        ? 'passed' : 'incomplete';
+    return passingCaseLines(lines, titles).every(index => index >= 0) ? 'passed' : 'incomplete';
 }
 
 /** Restrict the local disposition to this sandbox invocation. No provider call or write inherits it. */
 export async function qaCommand(execute: Execute, control: PairedControl, root: string, check: Check,
     sandbox: { profile: string; cwd: string; replaceEnv: Record<string, string> }) {
     let pid: number | undefined, life: LifecycleDiagnostic | undefined, failure: unknown, output = '', receipt = '', passed = false;
+    let failureMessage: string | undefined;
     const transcript = qaTranscript();
     try {
         output = await execute('/usr/bin/sandbox-exec', ['-p', sandbox.profile, check.executable, ...check.command], {
@@ -41,17 +40,21 @@ export async function qaCommand(execute: Execute, control: PairedControl, root: 
             else if (error.category === 'uncertain-effect' && !error.nativeExitCode) throw error;
         }
         failure = error;
+        // The captured streams retain the context that clipped exit messages can lose.
+        if (!(error instanceof CommandFailure && error.messageFromOutput))
+            failureMessage = error instanceof Error ? error.message : String(error);
     }
     const process = qaProcess(pid, life, failure, passed);
     if (process.outcome === 'passed' && check.step === 'test') {
-        process.outcome = verifyCases(output, check.cases);
+        const titles = check.cases.map(c => c.title);
+        process.outcome = verifyCases(output, titles);
         // The independently reviewed receipt must still show the selected leaves after redaction and truncation.
         if (process.outcome === 'passed') {
-            receipt = qaTestReceipt(output);
+            receipt = qaTestReceipt(output, titles);
             if (check.cases.some(c => redactEvidence(c.file) !== c.file || redactEvidence(c.title) !== c.title) ||
-                verifyCases(receipt, check.cases) !== 'passed') process.outcome = 'incomplete';
+                verifyCases(receipt, titles) !== 'passed') process.outcome = 'incomplete';
         }
     }
-    saveQACommand(root, { ...check, ...process, ...transcript.output(output) });
+    saveQACommand(root, { ...check, ...process, ...transcript.output(output), failureMessage });
     return receipt;
 }

@@ -241,9 +241,12 @@ export async function spawnCommand(program: string, args: string[], options: Com
             if (stragglersTerminated && !failure && child.pid)
                 try { options.onStragglersTerminated?.(child.pid); } catch { }
             const finalFailure = failure || (code === 0 ? undefined : exitFailure(program, workerFailure(program, code, out, err), !!options.readOnly));
-            if (!failure && !survivors && signal === null && code !== null && code > 0 && finalFailure instanceof CommandFailure) {
-                finalFailure.nativeExitCode = code;
-                if (schemaRefusal(program, out)) finalFailure.schemaRefused = true;
+            if (!failure && finalFailure instanceof CommandFailure) {
+                finalFailure.messageFromOutput = true;
+                if (!survivors && signal === null && code !== null && code > 0) {
+                    finalFailure.nativeExitCode = code;
+                    if (schemaRefusal(program, out)) finalFailure.schemaRefused = true;
+                }
             }
             try {
                 const diagnostic = await lifecycle?.finish(finalFailure instanceof CommandFailure ? finalFailure.category : finalFailure ? 'other' : undefined);

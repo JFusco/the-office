@@ -1,12 +1,13 @@
 import { consumeValidationBinding, verifyValidationDispatch } from './validation-return';
 import { materializePair } from './sources';
-import { assertAutomationEffects } from '../automation-effects';
+import { assertAutomationEffects, automationEffectsRefusal, UnresolvedAutomationWrites } from '../automation-effects';
 import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import { requirePreviousTermination } from './qa-process';
 import { previousQA } from './qa-diagnostics';
 import { pairedTests } from './paired-tests';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { EffectUncertainError } from '../../../store/effects';
 import { ownedPath } from '../../../store/readback-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { ResultSchema } from '../../../workers/agents';
@@ -63,13 +64,13 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         job.steps.push({ stage: stage + '-refused', result, workerId: workers[0]?.id });
         assertAutomationEffects(store, job);
     }
-    if (result.receipts.length)
-        throw Error(review ? 'Major review is incomplete or has unresolved findings' : 'Major QA case selection is incomplete: expected no receipts');
     if (workers.length !== 1 || result.outcome !== 'passed') {
         job.status = 'blocked';
         job.detail = 'Major upgrade needs attention. ' + (result.blocker || result.summary);
         return;
     }
+    if (result.receipts.length)
+        throw Error(review ? 'Major review is incomplete or has unresolved findings' : 'Major QA case selection is incomplete: expected no receipts');
     if (!review) {
         const guard = () => {
             assertDeliveryMayMutate(store, jobs, job, input.head);
@@ -77,10 +78,13 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         };
         try {
             await pairedTests(delivery, job, scratch, root, input, result, guard);
-        } finally {
+        } catch (error) {
+            if (error instanceof EffectUncertainError) throw error;
             // A concurrent unresolved operation still owns its read-back, even if a local test failed.
-            assertAutomationEffects(store, job);
+            const refusal = automationEffectsRefusal(store, job);
+            throw refusal instanceof UnresolvedAutomationWrites ? refusal : error;
         }
+        assertAutomationEffects(store, job);
     }
     const current = await majorCandidate(delivery, job, await delivery.verifyPR(job, true));
     assertDeliveryMayMutate(store, jobs, job, input.head);

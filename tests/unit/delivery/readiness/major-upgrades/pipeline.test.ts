@@ -1,11 +1,12 @@
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CommandFailure } from '../../../../../server/workers/process';
+import { lifecycleRecorder } from '../../../../../server/workers/lifecycle/recorder';
 import { stoppedDeliveryTitle } from '../../../../../server/conversations/stopped-delivery-title';
 import { deliveryRetryDecision } from '../../../../../server/delivery/attempts/delivery-retry';
 import { requeuePRReview } from '../../../../../server/scheduling/review-transitions';
 import { sha } from '../../../../../server/store/readback-evidence';
-import type { StageResult } from '../../../../../src/shared';
+import type { EffectIntent, StageResult } from '../../../../../src/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes } from '../../support/fake-github';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
@@ -50,21 +51,24 @@ test('a signed green major visits QA and Lead via the scheduled stages before an
 });
 
 test.each([
-    ['lead', 'read release notes', false, 'unclassified', 'Major review is incomplete'],
-    ['qa', 'inspect files', false, 'unclassified', 'Major QA case selection is incomplete'],
-    ['qa', 'inspect files', true, 'uncertain-effect', 'Unresolved external writes require readback'],
-    ['qa', 'edit pull request', false, 'uncertain-effect', 'Unresolved external writes require readback'],
-] as const)('%s reports %s with uncertainty %s', async (role, action, uncertain, kind, detail) => {
-    const { store, job, delivery, engine } = await scheduledMajor();
+    ['lead', 'read release notes', false, false, 'unclassified', 'Major review is incomplete'],
+    ['qa', 'inspect files', false, false, 'unclassified', 'Major QA case selection is incomplete'],
+    ['lead', 'read release notes', true, false, undefined, 'Migration required'],
+    ['qa', 'inspect files', true, false, undefined, 'Migration required'],
+    ['qa', 'inspect files', true, true, 'uncertain-effect', 'Unresolved external writes require readback'],
+    ['qa', 'edit pull request', false, false, 'uncertain-effect', 'Unresolved external writes require readback'],
+] as const)('%s reports %s with blocked result %s and uncertainty %s', async (role, action, blocked, uncertain, kind, detail) => {
+    const { store, job, delivery, engine, live } = await scheduledMajor();
     const step = () => claimedDelivery(store, job, () => delivery.step(job));
     if (role === 'lead') await step();
+    live.refuse = blocked;
     const original = delivery.execute;
     const sandbox = vi.fn();
     delivery.execute = async (program, args, options) => {
         if (program === '/usr/bin/sandbox-exec') sandbox();
         return original(program, args, options);
     };
-    const receipt = { id: 'reported', action, target: 'fixture', verified: false, uncertain, detail: 'Worker observation' };
+    const receipt = { id: 'reported', action, target: 'fixture', verified: blocked, uncertain, detail: 'Worker observation' };
     const run = engine.agents.run;
     const worker = vi.spyOn(engine.agents, 'run').mockImplementationOnce(async (...args) => {
         expect(args[0]).toBe(role);
@@ -80,7 +84,8 @@ test.each([
         return result;
     });
     await step();
-    expect(job).toMatchObject({ status: 'blocked', stop: { kind } });
+    expect(job.status).toBe('blocked');
+    expect(job.stop?.kind).toBe(kind);
     expect(job.detail).toContain(detail);
     expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
     expect(sandbox).not.toHaveBeenCalled();
@@ -90,11 +95,35 @@ test.each([
         expect(job.steps[0].result).toEqual(await worker.mock.results[0].value);
     } else if (role === 'lead') {
         expect(job.steps.map(s => s.stage)).toEqual(['major-checks']);
-        expect(requeuePRReview(store, job)).toContain('Read-only PR reassessment queued');
-        expect(job.status).toBe('queued');
+        if (!blocked) {
+            expect(requeuePRReview(store, job)).toContain('Read-only PR reassessment queued');
+            expect(job.status).toBe('queued');
+        }
     } else {
         expect(job.steps).toHaveLength(0);
     }
+});
+
+test.each([
+    ['read diff', false, 'unclassified'],
+    ['read diff', true, 'uncertain-effect'],
+    ['edit pull request', false, 'uncertain-effect'],
+] as const)('a saved lead-pr receipt for %s with uncertainty %s blocks dispatch', async (action, uncertain, kind) => {
+    const { store, job, delivery, engine } = await scheduledMajor();
+    const step = () => claimedDelivery(store, job, () => delivery.step(job));
+    await step();
+    expect(job.stage).toBe('lead-pr');
+    const receipt = { id: 'saved', action, target: 'fixture', verified: false, uncertain, detail: 'Worker observation' };
+    job.steps.push({ stage: 'lead-pr', result: { ...job.steps[0].result, receipts: [{ ...receipt }] } });
+    store.save();
+    const worker = vi.spyOn(engine.agents, 'run');
+    await step();
+    expect(job).toMatchObject({ stage: 'lead-pr', status: 'blocked', stop: { kind } });
+    expect(job.detail).toContain('Unresolved external writes');
+    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
+    expect(worker).not.toHaveBeenCalled();
+    expect(job.steps).toHaveLength(2);
+    expect(job.steps[1].result.receipts).toEqual([receipt]);
 });
 
 test.each(['before', 'after'] as const)('a stdout-only %s failure is saved and passed to the next authorized worker', async side => {
@@ -104,11 +133,13 @@ test.each(['before', 'after'] as const)('a stdout-only %s failure is saved and p
     delivery.execute = async (program, args, options) => {
         if (args.includes('--test') && options?.cwd?.endsWith('/' + side)) {
             options.onSpawn!(999999);
-            options.onOutput!('stdout', '# earlier completed test output\n'.repeat(2500));
+            options.onOutput!('stdout', '# earlier completed test output\n'.repeat(1500));
             options.onOutput!('stdout', 'ok 1 - supports usage\nok 2 - rejects invalid\nnot ok 3 - unrelated sibling\n');
-            options.onOutput!('stdout', '  message: expected a valid result\n  apiKey=fixture');
-            options.onOutput!('stdout', 'PrivateValue\n');
-            throw Object.assign(new CommandFailure('no provider diagnostic', 'uncertain-effect', true), { nativeExitCode: 1 });
+            options.onOutput!('stdout', '  ---\n  message: expected a valid result\n  apiKey=fixture');
+            options.onOutput!('stdout', 'PrivateValue\n  ...\n');
+            options.onOutput!('stdout', '# later completed test output\n'.repeat(1500));
+            throw Object.assign(new CommandFailure('clippedPrivateValue', 'uncertain-effect', true),
+                { nativeExitCode: 1, messageFromOutput: true });
         }
         return original(program, args, options);
     };
@@ -126,12 +157,14 @@ test.each(['before', 'after'] as const)('a stdout-only %s failure is saved and p
     expect(record).toMatchObject({ step: 'test', side, exit: 1, signal: null, group: 999999, terminated: true,
         sha: side === 'before' ? live.base : pr.merge_commit_sha, head: job.head, candidate: expect.stringMatching(/^[a-f0-9]{64}$/),
         executable: expect.stringContaining('node'), packageManager: 'pnpm@12.29.0', runtime: process.version,
-        command: ['--test', '--test-reporter=tap', 'usage.test.ts'], stdout: expect.stringContaining('not ok 3'), stderr: '',
+        command: ['--test', '--test-reporter=tap', 'usage.test.ts'], stderr: '',
         cases: [{ id: 'positive', title: 'supports usage' }, { id: 'negative', title: 'rejects invalid' }] });
+    expect(record.stdout.includes('not ok 3 - unrelated sibling\n'), 'saved stdout includes the failing TAP point').toBe(true);
     expect(record.stdout).toContain('expected a valid result');
     expect(record.stdout).toContain('[output truncated]');
     expect(record.stdout).toContain('apiKey=[redacted]');
     expect(record.stdout).not.toContain('fixturePrivateValue');
+    expect(record.failureMessage).toBeUndefined();
     expect(record.stdout.length).toBeLessThanOrEqual(64 * 1024);
     delivery.execute = original;
     job.status = 'queued';
@@ -140,21 +173,77 @@ test.each(['before', 'after'] as const)('a stdout-only %s failure is saved and p
     expect(job.stage, job.detail).toBe('lead-pr');
 });
 
-test('an unresolved write still owns the stop when the local test fails during the same stage', async () => {
+test.each([
+    ['spawn /usr/bin/sandbox-exec ENOENT', 'unavailable', null, 'Dependency installation failed to start'],
+    ['Worker output limit exceeded', 'interrupted', 'SIGTERM', 'Dependency installation interrupted (SIGTERM)'],
+] as const)('the runner error %s is kept in the private diagnostic', async (message, outcome, signal, summary) => {
     const { store, job, delivery } = await scheduledMajor();
     const original = delivery.execute;
     delivery.execute = async (program, args, options) => {
+        if (program !== '/usr/bin/sandbox-exec') return original(program, args, options);
+        const failure = message + ' apiKey=fixturePrivateValue';
+        if (!signal) throw new Error(failure);
+        const recorder = lifecycleRecorder(999999, async () => '');
+        options!.onSpawn!(999999);
+        recorder.signal('term', () => {});
+        recorder.exit(null, signal);
+        recorder.close(null, signal);
+        recorder.probe({ state: 'absent', errno: 'ESRCH' });
+        const error = new CommandFailure(failure, 'uncertain-effect', true);
+        options!.onLifecycle!((await recorder.finish(error.category))!);
+        throw error;
+    };
+    await claimedDelivery(store, job, () => delivery.step(job));
+    expect(job).toMatchObject({ status: 'blocked', stop: { kind: 'local-qa', localQA: { outcome, signal } } });
+    const path = resolve(store.dataRoot, 'ticket-work', job.id, job.stop!.localQA!.diagnostic);
+    expect(path).toMatch(/\/diagnostics\/before-install\.json$/);
+    const diagnostic = JSON.parse(readFileSync(path, 'utf8'));
+    expect(diagnostic).toMatchObject({ failureMessage: message + ' apiKey=[redacted]', stdout: '', stderr: '', terminated: true });
+    expect(job.detail).toContain(summary);
+    expect(job.detail).not.toContain(message);
+    expect(stoppedDeliveryTitle(job)).toBe(job.key + ' · ' + summary + ' before the major upgrade');
+});
+
+function pendingEffect({ store, job }: ReturnType<typeof majorFixture>, status: 'prepared' | 'uncertain'): EffectIntent {
+    return {
+        id: status === 'uncertain' ? 'original' : 'preparation',
+        work: { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
+        operation: 'github-pr-comment', target: job.prUrl, authorization: 'office-harness', payload: {}, expectedState: {},
+        status, createdAt: '', dispatchedAt: status === 'prepared' ? '' : store.clock.now().toISOString(),
+        verifiedAt: '', receipt: null, error: '', elapsedMs: null,
+    };
+}
+
+test.each([
+    ['an unsent preparation', ['prepared'], 'unclassified'],
+    ['an unsent preparation followed by a dispatched write', ['prepared', 'uncertain'], 'uncertain-effect'],
+    ['a dispatched write followed by an unsent preparation', ['uncertain', 'prepared'], 'uncertain-effect'],
+] as const)('%s blocks before launching paired QA', async (_label, statuses, kind) => {
+    const f = await scheduledMajor(), { store, job, delivery } = f;
+    const effects = statuses.map(status => pendingEffect(f, status));
+    for (const effect of effects) store.putEffect(effect);
+    const execute = vi.spyOn(delivery, 'execute');
+    await claimedDelivery(store, job, () => delivery.step(job));
+    expect(job).toMatchObject({ stage: 'validate', status: 'blocked', stop: { kind } });
+    expect(execute.mock.calls.some(([program]) => program === '/usr/bin/sandbox-exec')).toBe(false);
+    expect(job.detail).toContain(kind === 'unclassified' ? 'prepared but never dispatched' : 'Unresolved external writes require readback');
+    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
+    for (const effect of effects) expect(store.getEffect(effect.id)).toEqual(effect);
+});
+
+test.each(['prepared', 'uncertain'] as const)('a concurrent %s operation is retained when the local test fails', async status => {
+    const f = await scheduledMajor(), { store, job, delivery } = f;
+    const original = delivery.execute, effect = pendingEffect(f, status);
+    delivery.execute = async (program, args, options) => {
         if (args.includes('--test')) {
-            store.putEffect({ id: 'original', work: { projectId: store.project.id, kind: 'delivery', id: job.id }, attemptId: job.id,
-                operation: 'github-pr-comment', target: job.prUrl, authorization: 'office-harness', payload: {}, expectedState: {},
-                status: 'uncertain', createdAt: '', dispatchedAt: store.clock.now().toISOString(), verifiedAt: '', receipt: null, error: '', elapsedMs: null });
+            store.putEffect(effect);
             throw Object.assign(new CommandFailure('local exit', 'uncertain-effect', true), { nativeExitCode: 1 });
         }
         return original(program, args, options);
     };
     await claimedDelivery(store, job, () => delivery.step(job));
-    expect(job.stop?.kind).toBe('uncertain-effect');
-    expect(stoppedDeliveryTitle(job)).toBe('Read back ' + job.key + ' delivery');
-    expect(store.getEffect('original')).toMatchObject({ operation: 'github-pr-comment', status: 'uncertain' });
+    expect(job.stop?.kind).toBe(status === 'uncertain' ? 'uncertain-effect' : 'local-qa');
+    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(status === 'uncertain');
+    expect(store.getEffect(effect.id)).toEqual(effect);
     expect(job.steps).toHaveLength(0);
 });
