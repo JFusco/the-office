@@ -581,6 +581,8 @@ export interface Coordination {
     time?: TimeLedgerState;
     pickup?: PickupPolicy;
     jobs?: TicketJob[];
+    /** The first saved setup revision for an active delivery claim. */
+    deliverySetupVisits?: Record<string, string>;
     enabled: boolean;
     activatedAt: string;
     lastTickAt: string;

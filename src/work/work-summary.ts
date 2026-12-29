@@ -1,7 +1,7 @@
 import { LESSON_DIGEST } from '../conversations/lesson-digest';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { deliveryRepairProjection } from './delivery-repair-projection';
-import type { OfficeSnapshot, TicketJob, MaintenanceRun } from '../shared';
+import type { OfficeSnapshot, PickupPolicy, TicketJob, MaintenanceRun } from '../shared';
 // A URL may hold balanced parentheses; it never swallows wrapping quotes, backticks, brackets or trailing punctuation.
 const URL_BODY = String.raw`https?:\/\/(?:\([^\s()]*\)|[^\s()<>"'\x60\[\]])*(?:\([^\s()]*\)|[^\s()<>"'\x60\[\].,;:!?])`;
 const MD_LINK = new RegExp(String.raw`!?\[([^\]]+)\]\(\s*<?` + URL_BODY + String.raw`>?(?:\s+"[^"]*")?\s*\)`, 'g');
@@ -81,6 +81,11 @@ export function deliveryLabel(job: TicketJob) {
 export function parkedProviderWait(job: TicketJob): boolean {
     return job.status === 'blocked' && !!job.parked?.published &&
         job.steps?.filter(step => step.stage === job.parked!.stage).at(-1)?.result.resolution?.kind === 'provider-wait';
+}
+export function publishedParkAction(job: TicketJob, pickup?: PickupPolicy): string {
+    const park = job.parked;
+    if (!park?.published) return '';
+    return park.instruction || (pickup?.enabled && pickup.status ? `Move the card back to ${pickup.status} to resume ${park.stage}.` : '');
 }
 export function readinessNeedsFollowup(job: TicketJob) {
     if (job.status !== 'watching' || job.mergeCommit || job.mergeApprovalRequired || job.dependsOnPR)

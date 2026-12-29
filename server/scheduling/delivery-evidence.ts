@@ -5,6 +5,8 @@ import { bindingChanged } from '../delivery/attempts/retry-binding';
 import { resolveDeliveryWork } from '../delivery/harness/delivery-subject';
 import { readerStage } from '../delivery/recovery/qa-case/reader';
 import { diagnosisReaderStage } from '../delivery/recovery/repair-diagnosis/reserved-reader';
+import { blockedBoardId } from '../delivery/recovery/board-block-history';
+import { stoppedAt } from '../delivery/stopped-card/eligible';
 import { digest } from '../store/readback-evidence';
 import type { Store } from '../store/store';
 import { completedResult } from '../workers/worker-completion';
@@ -36,9 +38,47 @@ const recoveryStages: Record<string, TicketJob['stage'][]> = {
     'reconcile-scope-repair': ['scope-repair'],
     'reconcile-closeout': ['closeout'],
     'reconcile-review': ['review', 'lead-pr'],
+    'reconcile-activation': ['scope-repair', 'review'],
 };
 
+const savedResultStages = new Map<string, TicketJob['stage']>([
+    ['reconcile-preparation', 'prepare-pr'], ['reconcile-review', 'lead-pr'],
+    ['reconcile-base-update', 'update-base'], ['reconcile-closeout', 'closeout'],
+]);
+
+function stopped(job: TicketJob) {
+    return job.status === 'blocked' || job.status === 'interrupted';
+}
+
+function savedResultJob(store: Store, request: HarnessRequest, stage: TicketJob['stage']) {
+    const sameKey = store.state.coordination?.jobs?.filter(job => job.key === request.key) ?? [];
+    const live = sameKey.filter(job => job.status !== 'cancelled');
+    const [job] = live;
+    if (live.length !== 1 || job.stage !== stage || !stopped(job)) return;
+    if (stage === 'prepare-pr' && job.status !== 'blocked') return;
+    // The legacy closeout handler selects the first same-key closeout, including cancelled records.
+    if (stage === 'closeout' && sameKey.find(candidate => candidate.stage === stage) !== job) return;
+    if (stage === 'update-base' && (blockedBoardId(job) || job.baseRefreshResume?.publisherDecision)) return;
+    return job;
+}
+
+function activationContext(job: TicketJob, request: HarnessRequest, original?: WorkTime) {
+    if (!stopped(job)) return false;
+    const continuation = job.implementationContinuation;
+    const reservation = continuation?.sourceConfig?.reservation;
+    if (reservation)
+        return reservation.head === job.head && reservation.phase === continuation.phase &&
+            (job.stage === 'scope-repair' && reservation.phase === 'repair' ||
+                job.stage === 'review' && reservation.phase === 'technical-review') &&
+            (original ? original.claimId === reservation.claimId : request.head === reservation.claimId);
+    return job.stage === 'scope-repair' && continuation?.phase === 'activation' &&
+        !job.pr && !job.existingPR && !job.mergeAttempt && !job.mergeIntentId &&
+        original?.role === 'developer' && original.status === 'failed';
+}
+
 function originalJob(store: Store, request: HarnessRequest) {
+    const savedStage = !request.head && savedResultStages.get(request.action);
+    if (savedStage) return savedResultJob(store, request, savedStage);
     const subject = resolveDeliveryWork(store, { projectId: store.project.id, kind: 'reconciliation', id: request.id });
     if (subject.kind !== 'job' || subject.request !== request) return;
     const job = subject.job, stagesForRequest = recoveryStages[request.action];
@@ -47,8 +87,17 @@ function originalJob(store: Store, request: HarnessRequest) {
     // The native resolver already checks card, metadata, revision and source-config subjects.
     if (request.action === 'reconcile-pr-metadata')
         return request.prMetadataRecovery?.parkAt === job.parked?.at ? job : undefined;
+    if (request.action === 'reconcile-base-update') {
+        if (request.publisherBase)
+            return !request.publisherBase.decision && job.status === 'blocked' && ['lead-pr', 'merge'].includes(job.stage) &&
+                job.stoppedCard?.stage === job.stage && job.stoppedCard.stop === stoppedAt(job) ? job : undefined;
+        // An ordinary uncertain move has its own admission, even without a stopped-board episode.
+        const episode = blockedBoardId(job);
+        if (job.stage !== 'update-base' || !stopped(job) || episode && episode !== request.boardPreflightId) return;
+    }
     const workers = store.state.workLog || [];
     const original = workers.find(w => w.id === request.head && w.requestId === job.id && w.ticket === job.key);
+    if (request.action === 'reconcile-activation' && !activationContext(job, request, original)) return;
     if (!original) return job;
     const stages = request.action === 'reconcile-validation' ? ['github-validate', 'github-major-checks', 'harness-validate'] :
         ['github-' + job.stage, 'harness-' + job.stage];
@@ -63,7 +112,8 @@ function originalJob(store: Store, request: HarnessRequest) {
 export function bindDeliveryRequest(store: Store, request: HarnessRequest) {
     if (!request.key || !(request.action.startsWith('reconcile-') || request.action === 'resume-discovery')) return;
     const job = originalJob(store, request);
-    if (job) request.deliveryVisit = { visit: deliveryVisit(store.project.id, job), id: request.id, action: request.action, head: request.head };
+    if (job) request.deliveryVisit = { visit: deliveryVisit(store.project.id, job), id: request.id, action: request.action, head: request.head,
+        ...(request.boardPreflightId && { boardPreflightId: request.boardPreflightId }) };
 }
 
 function metadataWorker(job: TicketJob, run: WorkTime, claim: WorkClaim) {
@@ -114,18 +164,15 @@ function recoveryStage(job: TicketJob, request: HarnessRequest, run: WorkTime, c
 
 function matchesClaim(store: Store, project: string, job: TicketJob, stop: string | undefined, visit: string, claim: WorkClaim, worker?: WorkTime) {
     if (!claim.deliveryVisit) return false;
-    // Setup may save the first base before the writer starts. Older jobs can omit the base entirely.
-    const initialSetup = (candidate: TicketJob) => candidate.stage === 'implement' && !!(candidate.head || candidate.candidateBase) &&
-        ['', undefined].some(candidateBase => claim.deliveryVisit === deliveryVisit(project, { ...candidate, head: '', candidateBase }, stop));
-    if (claim.deliveryVisit === visit || initialSetup(job)) return true;
+    const boundVisit = store.state.coordination?.deliverySetupVisits?.[claim.id] ?? claim.deliveryVisit;
+    if (boundVisit === visit) return true;
     if (!worker) return false;
     // While the claim is still held, credit only the one result just appended by its completed worker.
     const step = job.steps?.at(-1);
     if (worker.status !== 'completed' || !worker.endedAt || step?.stage !== job.stage) return false;
     const prior = job.steps.slice(0, -1);
     const original = { ...job, steps: prior };
-    if (claim.deliverySteps !== digest(prior) ||
-        claim.deliveryVisit !== deliveryVisit(project, original, stop) && !initialSetup(original)) return false;
+    if (claim.deliverySteps !== digest(prior) || boundVisit !== deliveryVisit(project, original, stop)) return false;
     if (step.workerId) return step.workerId === worker.id;
     // Ordinary closeout can append the native result without a worker ID on the step.
     const receipt = completedResult(store, worker);
@@ -147,6 +194,11 @@ function verifiedBoard(job: TicketJob, stop: string | undefined) {
             saved.item === update.item && saved.field === update.field && saved.option === update.option && saved.at === update.at)));
 }
 
+// These admissions already retain their own exact revision and stopped-card or park identity.
+function hasNativeVisit(request: HarnessRequest) {
+    return request.action === 'reconcile-pr-metadata' || request.action === 'reconcile-base-update' && !!request.publisherBase;
+}
+
 /** Correlate a worker to the claim that actually admitted it, including the original stop on entry. */
 export function deliveryEvidence(store: Store) {
     const project = store.project.id;
@@ -154,7 +206,7 @@ export function deliveryEvidence(store: Store) {
     const workers = new Map((store.state.workLog || []).filter(w => w.claimId).map(w => [w.claimId, w]));
     const requests = new Map<string, HarnessRequest[]>();
     for (const request of store.state.coordination?.requests || []) {
-        if (!request.deliveryVisit && request.action !== 'reconcile-pr-metadata') continue;
+        if (!request.deliveryVisit && !hasNativeVisit(request)) continue;
         const siblings = requests.get(request.key);
         if (siblings) siblings.push(request);
         else requests.set(request.key, [request]);
@@ -171,9 +223,8 @@ export function deliveryEvidence(store: Store) {
         const matches = (requests.get(job.key) ?? []).filter(request => {
             const binding = request.deliveryVisit;
             const exact = binding && binding.visit === visit && request.id === binding.id &&
-                request.action === binding.action && request.head === binding.head;
-            // Metadata admission has its own persisted original worker, revision and park lease.
-            return (exact || !binding && request.action === 'reconcile-pr-metadata') && originalJob(store, request) === job;
+                request.action === binding.action && request.head === binding.head && request.boardPreflightId === binding.boardPreflightId;
+            return (exact || !binding && hasNativeVisit(request)) && originalJob(store, request) === job;
         });
         const workerOn = (claim?: WorkClaim) => {
             const run = claim && workers.get(claim.id);
