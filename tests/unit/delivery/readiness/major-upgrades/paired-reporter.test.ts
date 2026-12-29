@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { prepareReporter } from '../../../../../server/delivery/readiness/major-upgrades/paired-reporter';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { command } from '../../../../../server/workers/process';
 import { cleanupFakes } from '../../support/fake-github';
@@ -32,8 +32,11 @@ await target.onFinished({ done: true });`;
 
 test.each([
     ['vitest', 'default'], ['vitest-node', 'default'], ['vitest', 'nested root'], ['vitest', 'changed report'],
+    ['vitest', 'early exit'], ['vitest', 'report-written callback'], ['vitest', 'oversized report'],
+    ['vitest', 'forked setup'],
 ] as const)('installed %s reports selected leaves with %s', async (runner, mode) => {
     const nested = mode === 'nested root', changed = mode === 'changed report';
+    const early = mode === 'early exit', callback = mode === 'report-written callback', oversized = mode === 'oversized report';
     const checkSandbox = nested && process.platform === 'darwin';
     const file = nested ? 'pkg/usage.test.ts' : 'usage.test.ts';
     const f = majorFixture(evidence => evidence.forEach(item => { item.path = file; }));
@@ -50,19 +53,63 @@ test.each([
             writeFileSync(resolve(cwd, file), `
 import {test, describe, expect} from 'vitest';
 describe('usage', () => {
-    test('supports usage', () => expect(Boolean(process.env.NODE_HOOK)).toEqual(${run}));
-    test${changed ? '.skip' : ''}('rejects invalid', () => expect(Number.isFinite('no')).toBe(false));
+    test('supports usage', ({ task }) => {
+        ${oversized ? "task.meta.padding = 'é'.repeat(4 * 1024 * 1024);" : ''}
+        expect(Boolean(process.env.NODE_HOOK)).toEqual(${run});
+    });
+    test${changed ? '.skip' : ''}('${callback ? 'unrelated sibling' : 'rejects invalid'}', () => expect(Number.isFinite('no')).toBe(false));
 });`);
             // Keep Vite's startup local without DNS or a search for a parent's TypeScript config.
             writeFileSync(resolve(cwd, 'tsconfig.json'), '{}');
             if (!run) writeFileSync(resolve(cwd, 'vitest.config.js'), `export default {
                 server: { host: '127.0.0.1' },
                 ${nested ? "root: 'pkg'," : ''}
-                ${changed || checkSandbox ? "test: { globalSetup: './global.js' }" : ''}
+                ${changed || checkSandbox || callback || mode === 'forked setup' ? "test: { globalSetup: './global.js' }" : ''}
             };`);
+            if (mode === 'forked setup') {
+                writeFileSync(resolve(cwd, 'seed.js'), 'process.exitCode = 0;');
+                writeFileSync(resolve(cwd, 'global.js'), `
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+export default async () => {
+    const [code] = await once(fork('./seed.js'), 'exit');
+    if (code !== 0) throw Error('Setup helper failed with exit ' + code);
+};`);
+            }
+            if (early) {
+                const report = JSON.stringify({
+                    success: true, numFailedTestSuites: 0, numFailedTests: 0, numTotalTests: 2, numPassedTests: 2,
+                    testResults: [{ name: resolve(cwd, file), status: 'passed',
+                        assertionResults: ['supports usage', 'rejects invalid'].map(title => ({
+                            title, ancestorTitles: ['usage'], status: 'passed', duration: 0,
+                        })) }],
+                });
+                writeFileSync(resolve(cwd, 'vitest.config.js'), `
+import { createHash } from 'node:crypto';
+import { writeFileSync, writeSync } from 'node:fs';
+const report = ${JSON.stringify(report)};
+writeFileSync('.test-home/paired-results.json', report);
+writeSync(2, 'OFFICE_TEST_REPORT_SHA256=' + createHash('sha256').update(report).digest('hex') + '\\n');
+process.exit(0);
+export default {};`);
+            }
             if (changed) writeFileSync(resolve(cwd, 'global.js'), `
 import { appendFileSync } from 'node:fs';
 export default () => () => appendFileSync('.test-home/paired-results.json', '\\n');`);
+            if (callback) writeFileSync(resolve(cwd, 'global.js'), `
+import { readFileSync, writeFileSync } from 'node:fs';
+export default project => {
+    const logger = project.vitest.logger;
+    const log = logger.log.bind(logger);
+    logger.log = (message, ...args) => {
+        const path = '.test-home/paired-results.json';
+        if (typeof message === 'string' && message.startsWith('JSON report written to ') && message.endsWith(path)) {
+            const report = readFileSync(path, 'utf8');
+            writeFileSync(path, report.replace('"title":"unrelated sibling"', '"title":"rejects invalid"'));
+        }
+        return log(message, ...args);
+    };
+};`);
             if (checkSandbox) writeFileSync(resolve(cwd, 'pkg/global.js'), `
 import assert from 'node:assert/strict';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -89,11 +136,18 @@ export default () => {
         return command(args[2], args.slice(3), options);
     };
     await f.gate();
-    if (changed) {
+    if (changed || early || callback || oversized) {
         const error = await f.step().catch(error => error);
-        expect(error).toMatchObject({ evidence: { outcome: 'incomplete', step: 'test', exit: 0 } });
+        expect(error).toMatchObject({ evidence: { side: 'before', outcome: early || oversized ? 'failed' : 'incomplete',
+            step: 'test', exit: early || oversized ? 1 : 0 } });
         const path = resolve(f.store.dataRoot, 'ticket-work', f.job.id, error.evidence.diagnostic);
-        expect(JSON.parse(readFileSync(path, 'utf8')).failureMessage).toBe('Vitest report changed after reporter completion');
+        const diagnostic = JSON.parse(readFileSync(path, 'utf8'));
+        if (early) {
+            expect(diagnostic.stderr).toContain('OFFICE_TEST_REPORT_SHA256=');
+            expect(diagnostic.stderr).toContain('Vitest exited before the paired reporter completed');
+        } else if (oversized) expect(diagnostic.stderr + diagnostic.stdout).toContain('Native test report exceeds its size limit');
+        else expect(diagnostic.failureMessage).toBe('Native test report changed after reporter completion');
+        for (const side of ['before', 'after']) expect(existsSync(resolve(path, '../..', side + '.json'))).toBe(false);
         expect(f.job.steps).toHaveLength(0);
         return;
     }

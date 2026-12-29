@@ -25,6 +25,9 @@ test.each([
     f.delivery.execute = async (program, args, options) => {
         if (program === '/usr/bin/sandbox-exec' && args.includes('--reporter=tap')) {
             expect(args).toContain('node_modules/vitest/vitest.mjs');
+            const preload = resolve(options!.cwd!, '.test-home/vitest-completion.mjs');
+            expect(args.indexOf('--import=' + preload)).toBe(args.indexOf('node_modules/vitest/vitest.mjs') - 1);
+            expect(args[1]).toContain('(deny file-write* (literal ' + JSON.stringify(preload) + '))');
             expect(args.includes('--config=.test-home/paired.config.mjs')).toBe(runner === 'vitest-node');
             expect(args).toContain('--reporter=' + resolve(options!.cwd!, '.test-home/vitest-results.mjs'));
             const assertionResults = ['supports usage', 'rejects invalid'].map(title => ({
@@ -36,9 +39,9 @@ test.each([
             });
             writeFileSync(resolve(options!.cwd!, '.test-home/paired-results.json'), report);
             const stream = completion === 'stdout only' ? 'stdout' : 'stderr';
-            options!.onOutput!(stream, 'other output\nOFFICE_VITEST_REPORT_');
+            options!.onOutput!(stream, 'other output\nOFFICE_TEST_REPORT_');
             options!.onOutput!(stream, 'SHA256=' + sha(report) + '\n');
-            if (completion === 'conflicting') options!.onOutput!('stderr', 'OFFICE_VITEST_REPORT_SHA256=' + sha('other report') + '\n');
+            if (completion === 'conflicting') options!.onOutput!('stderr', 'OFFICE_TEST_REPORT_SHA256=' + sha('other report') + '\n');
             return ['ok 1 - usage.test.ts # time=1.73ms {', '    ok 1 - supports usage # time=0.90ms',
                 '    ok 2 - suite # time=0.16ms {', '        ok 1 - rejects invalid # time=0.09ms', '    }', '}'].join('\n');
         }

@@ -5,7 +5,7 @@ import { majorNext } from '../../../../../server/delivery/readiness/major-upgrad
 import { continuationWorkerProof } from '../../../../../server/delivery/recovery/implementation/continuation-evidence';
 import { artifact, digest, sha } from '../../../../../server/store/readback-evidence';
 import { cleanupFakes } from '../../support/fake-github';
-import { majorFixture } from './fixture';
+import { majorFixture, writeNativeReport } from './fixture';
 afterEach(cleanupFakes);
 
 test('an existing historical seal reopens with the original worker proof and still needs independent review', async () => {
@@ -50,6 +50,39 @@ test.each(['candidate', 'runner', 'side', 'case', 'hash', 'mixed', 'version', 'c
     if (field === 'transcript') data.output += 'changed';
     writeFileSync(file, JSON.stringify(data));
     await expect(f.gate(true)).rejects.toThrow();
+});
+
+test.each([
+    ['node', 'line'], ['node', 'column'], ['node', 'nesting'],
+    ['vitest', 'ancestorTitles'], ['vitest-node', 'ancestorTitles'],
+] as const)('%s refuses a change in %s before recording the QA step', async (runner, field) => {
+    const f = majorFixture(), execute = f.delivery.execute;
+    f.live.runner = runner;
+    f.delivery.execute = async (program, args, options) => {
+        if (program !== '/usr/bin/sandbox-exec') return execute(program, args, options);
+        const cwd = options!.cwd!, after = cwd.endsWith('/after');
+        if (field !== 'ancestorTitles' && after && args.includes('--test')) {
+            const output = await execute(program, args, { ...options, onOutput: () => {} });
+            const records = JSON.parse(readFileSync(resolve(cwd, '.test-home/paired-results.json'), 'utf8'));
+            records[1].data[field]++;
+            writeNativeReport(options!, JSON.stringify(records));
+            return output;
+        }
+        if (field === 'ancestorTitles' && args.includes('--reporter=tap')) {
+            const assertionResults = ['supports usage', 'rejects invalid'].map((title, index) => ({
+                title, ancestorTitles: [after && index === 1 ? 'other suite' : 'suite'], status: 'passed', duration: 0,
+            }));
+            writeNativeReport(options!, JSON.stringify({
+                success: true, numFailedTestSuites: 0, numFailedTests: 0, numTotalTests: 2, numPassedTests: 2,
+                testResults: [{ name: resolve(cwd, 'usage.test.ts'), status: 'passed', assertionResults }],
+            }));
+            return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        }
+        return execute(program, args, options);
+    };
+    await f.gate();
+    await expect(f.step()).rejects.toThrow('Paired regression case metadata changed between revisions');
+    expect(f.job.steps).toHaveLength(0);
 });
 
 test.each(['source', 'install', 'test'])('changed test bytes at %s cannot supply a receipt', async timing => {

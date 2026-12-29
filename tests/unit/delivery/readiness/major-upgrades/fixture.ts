@@ -7,9 +7,15 @@ import { currentAssignment } from '../../../../../server/workers/assignment-cont
 import { workerProfile } from '../../../../../server/workers/worker-profiles';
 import { sha } from '../../../../../server/store/readback-evidence';
 import { majorGate, routeMajor } from '../../../../../server/delivery/readiness/major-upgrades/gate';
+import type { Execute } from '../../../../../server/delivery/board/project-graphql';
 import type { StageResult, WorkTime } from '../../../../../src/shared';
 
 afterEach(() => vi.unstubAllEnvs());
+
+export function writeNativeReport(options: NonNullable<Parameters<Execute>[2]>, report: string) {
+    writeFileSync(resolve(options.cwd!, '.test-home/paired-results.json'), report);
+    options.onOutput!('stderr', 'OFFICE_TEST_REPORT_SHA256=' + sha(report) + '\n');
+}
 
 export function majorFixture(select?: (evidence: StageResult['evidence']) => void) {
     const f = fakeGitHub(), { store, delivery, engine } = f, { repository, id: project } = store.project;
@@ -47,7 +53,7 @@ export function majorFixture(select?: (evidence: StageResult['evidence']) => voi
                     name, file: resolve(cwd, 'usage.test.ts'), details: { type: 'test' }, line: index + 1, column: 1, nesting: 0,
                 } }));
                 const counts = { tests: 2, passed: 2, failed: 0, cancelled: 0 };
-                writeFileSync(resolve(cwd, '.test-home/paired-results.json'), JSON.stringify([...records, { type: 'test:summary', data: { success: true, counts } }]));
+                writeNativeReport(options!, JSON.stringify([...records, { type: 'test:summary', data: { success: true, counts } }]));
             }
             return 'ok 1 - supports usage\nok 2 - rejects invalid';
         }

@@ -32,6 +32,8 @@ export function pairedEvidence(store: Store, root: string, result: StageResult, 
                 !isDeepStrictEqual(log.inputs, receipts[0].log.inputs)) throw Error('Paired assignment or test inputs changed');
             verifiedCases(selection, log.observed);
         }
+        if (!isDeepStrictEqual(receipts[0].log.observed, receipts[1].log.observed))
+            throw Error('Paired regression case metadata changed between revisions');
     }
     return receipts.map(row => row.file);
 }
