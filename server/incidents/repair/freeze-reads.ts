@@ -21,9 +21,13 @@ export interface FreezeReads {
  * which gates, so such a record is never frozen.
  */
 export function freezeReads(store: Pick<Store, 'db' | 'project' | 'state'>, now: Date): FreezeReads {
-    const stores = new Map([[store.project.id, store]]) as unknown as DependencyStores;
     return {
         unsettled: () => unsettledEffects(store),
-        gated: (work, prerequisites) => !!validatePrerequisites(prerequisites, work, stores) || !!dependencyEligibility(prerequisites, stores, now),
+        gated: freezePrerequisites(store, now),
     };
+}
+
+export function freezePrerequisites(store: Pick<Store, 'project' | 'state'>, now: Date): FreezeReads['gated'] {
+    const stores = new Map([[store.project.id, store]]) as unknown as DependencyStores;
+    return (work, prerequisites) => !!validatePrerequisites(prerequisites, work, stores) || !!dependencyEligibility(prerequisites, stores, now);
 }

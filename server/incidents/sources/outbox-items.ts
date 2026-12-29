@@ -5,6 +5,7 @@ import { touchesUnsettled } from '../../operations/stale-records';
 import { boundedEvidence } from '../bounded-evidence';
 import { normalizeCause } from '../normalize-cause';
 import type { IncidentCollector } from '../observation';
+import { freezePrerequisites } from '../repair/freeze-reads';
 import { stoppedCoverage } from '../stopped-coverage';
 import { outboxCoverage } from './outbox-coverage';
 import { stoppedRecord } from './stopped-record';
@@ -36,10 +37,17 @@ function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string
  * record: its saved stop, head and last run, which it takes in, and the record's unsettled writes.
  */
 export const outboxItems: IncidentCollector = observation => {
-    const { projectId, provider, state, unsettled, now } = observation;
+    const { projectId, provider, state, unsettled, now, progression, retry } = observation;
     // Read directly, the collector reads stopped work itself; the sync supplies what stopped work reported this pass.
     const covered = observation.covered ?? stoppedCoverage(observation, stoppedWork(observation), [], new Set());
-    return projectOutbox(state, now, { unsettled: () => unsettled })
+    const reads = { unsettled: () => unsettled };
+    const deliveryStops = state.project?.id === projectId && retry
+        ? { reads: { ...reads, gated: freezePrerequisites({ state, project: state.project }, now) }, retries: retry }
+        : null;
+    return projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, {
+        activeWork: () => progression.filter(item => item.eligibility.state === 'running').map(item => item.work),
+        deliveryStops,
+    })
         .filter(item => {
             const kind = item.id.split(':')[0];
             if (item.status !== 'open') return false;
