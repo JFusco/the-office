@@ -1,12 +1,13 @@
 import { afterEach, expect, test } from 'vitest';
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CommandFailure } from '../../../../../server/workers/process';
 import { lifecycleRecorder } from '../../../../../server/workers/lifecycle/recorder';
 import { EffectUncertainError } from '../../../../../server/store/effects';
+import { sha } from '../../../../../server/store/readback-evidence';
 import type { EffectIntent } from '../../../../../src/shared';
 import { cleanupFakes } from '../../support/fake-github';
-import { majorFixture } from './fixture';
+import { majorFixture, writeNativeReport } from './fixture';
 afterEach(cleanupFakes);
 
 test.each(['failed', 'timeout', 'interrupted', 'surviving-helpers', 'unavailable'] as const)('a local install that reports %s stops before the tests', async outcome => {
@@ -77,16 +78,28 @@ test.each([
     expect(f.job.steps).toHaveLength(0);
 });
 
-test.each(['duplicate', 'missing', 'malformed'])('a %s native report leaves a private reason with passing TAP', async mode => {
+test.each([
+    ['duplicate', 'Expected one passing leaf for usage.test.ts titled "rejects invalid"'],
+    ['missing report', 'Native test report is missing or empty'],
+    ['malformed', 'Native test report is malformed JSON'],
+    ['missing digest', 'Expected one complete test reporter digest'],
+    ['conflicting digests', 'Expected one complete test reporter digest'],
+])('a %s native report leaves a private reason with passing TAP', async (mode, reason) => {
     const f = majorFixture(), execute = f.delivery.execute;
     f.delivery.execute = async (program, args, options) => {
         if (!args.includes('--test')) return execute(program, args, options);
-        if (mode === 'missing') return 'ok 1 - supports usage\nok 2 - rejects invalid';
-        const output = await execute(program, args, options);
+        if (mode === 'missing report') return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        if (mode === 'conflicting digests') {
+            const output = await execute(program, args, options);
+            options!.onOutput!('stderr', 'OFFICE_TEST_REPORT_SHA256=' + sha('another report') + '\n');
+            return output;
+        }
+        const output = await execute(program, args, { ...options, onOutput: () => {} });
+        if (mode === 'missing digest') return output;
         const path = resolve(options!.cwd!, '.test-home/paired-results.json');
         const [positive, negative, summary] = JSON.parse(readFileSync(path, 'utf8'));
         summary.data.counts.tests = summary.data.counts.passed = 3;
-        writeFileSync(path, mode === 'duplicate' ? JSON.stringify([positive, negative, negative, summary]) : '{"apiKey":"fixtureValue"');
+        writeNativeReport(options!, mode === 'duplicate' ? JSON.stringify([positive, negative, negative, summary]) : '{"apiKey":"fixtureValue"');
         return output;
     };
     await f.gate();
@@ -96,9 +109,7 @@ test.each(['duplicate', 'missing', 'malformed'])('a %s native report leaves a pr
     const path = resolve(parent, diagnostic);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readFileSync(path, 'utf8')).not.toContain('fixtureValue');
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ outcome: 'incomplete', exit: 0,
-        failureMessage: mode === 'duplicate' ? 'Expected one passing leaf for usage.test.ts titled "rejects invalid"'
-            : mode === 'missing' ? 'Native test report is missing or empty' : 'Native test report is malformed JSON' });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ outcome: 'incomplete', exit: 0, failureMessage: reason });
     expect(existsSync(resolve(path, '../..', 'before.json'))).toBe(false);
     expect(f.job.steps).toHaveLength(0);
 });
