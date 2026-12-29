@@ -15,7 +15,6 @@
   "110": "snapshot-stores.ts",
   "120": "merge-wiki-sync.cjs",
   "129": "audit-plan-candidates.cjs",
-  "137": "session-context-client.ts",
   "141": "session-bridge.ts",
   "143": "time-scope.ts",
   "144": "cost-ledger.ts",
