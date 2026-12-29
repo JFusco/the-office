@@ -1,4 +1,5 @@
 import { DELIVERY_STAGE_NAMES } from '../../src/work/work-summary';
+import { pairedQASummary } from '../delivery/readiness/major-upgrades/qa-stop';
 import { stopCause } from '../scheduling/stop-cause';
 import type { TicketJob } from '../../src/shared';
 
@@ -11,5 +12,6 @@ export function stoppedDeliveryTitle(job: Pick<TicketJob, 'key' | 'stage' | 'par
     const cause = stopCause(job);
     if (cause === 'unconfirmed') return `Read back ${job.key} delivery`;
     if (cause === 'needs-decision') return `${job.key} needs your decision`;
+    if (job.stop?.kind === 'local-qa' && job.stop.localQA) return `${job.key} · ${pairedQASummary(job.stop.localQA)}`;
     return `${job.key} delivery stopped at ${DELIVERY_STAGE_NAMES[job.stage] || job.stage}`;
 }
