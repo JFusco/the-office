@@ -18,7 +18,7 @@ export async function qaCommand(execute: Execute, control: PairedControl, root: 
     sandbox: { profile: string; cwd: string; replaceEnv: Record<string, string> }, report?: {
         readCases: () => ReturnType<typeof observedCases>;
         onOutput?: (stream: 'stdout' | 'stderr', chunk: string) => void;
-    }) {
+    }, remember?: (name: string, bytes: string) => void) {
     let pid: number | undefined, life: LifecycleDiagnostic | undefined, failure: unknown, output = '', receipt = '', passed = false;
     let failureMessage: string | undefined;
     const transcript = qaTranscript();
@@ -57,6 +57,6 @@ export async function qaCommand(execute: Execute, control: PairedControl, root: 
             else receipt = qaTestReceipt(output, check.cases.map(c => c.title));
         }
     }
-    saveQACommand(root, { ...check, ...process, ...transcript.output(output), failureMessage });
+    saveQACommand(root, { ...check, ...process, ...transcript.output(output), failureMessage }, remember);
     return { output: receipt, observed };
 }

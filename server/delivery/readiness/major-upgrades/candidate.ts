@@ -9,7 +9,7 @@ import { candidateProof } from './candidate-proof';
 export function needsMajorReview(delivery: GitHubDelivery, job: TicketJob, pr?: any) {
     return majorBranch(job.branch) || majorBranch(pr?.head?.ref) ||
         !!delivery.store.state.coordination?.adoptions?.some(a => a.pr === job.pr && a.majorBranch) ||
-        job.steps.some(step => step.major);
+        job.steps.some(step => step.major || step.supplementalQA || step.supplementalRefusal);
 }
 
 /** A saved major never falls through to ordinary or green-only merge when the live identity changes. */
@@ -24,6 +24,20 @@ export function majorOwner(delivery: GitHubDelivery, job: TicketJob, pr: any, bo
 }
 
 export type Candidate = Awaited<ReturnType<typeof majorCandidate>>;
+
+/** A verified replacement goes back through observation before it can earn QA credit. */
+export function replacementHead(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+    const { repository, target } = delivery.store.project;
+    return pr.number === job.pr && pr.state === 'open' && pr.draft === false && !pr.merged_at &&
+        pr.head?.ref === job.branch && pr.head?.repo?.full_name === repository && pr.base?.ref === target &&
+        /^[a-f0-9]{40}$/.test(pr.head?.sha || '') && pr.head.sha !== job.head;
+}
+
+export function watchReplacement(job: TicketJob) {
+    job.stage = 'merge';
+    job.status = 'watching';
+    job.detail = 'The upgrade changed. The Office will check the new version before selecting tests.';
+}
 
 /** GitHub's historical pull base alone cannot prove what would land on the target now. */
 export async function majorCandidate(delivery: GitHubDelivery, job: TicketJob, pr: any) {
