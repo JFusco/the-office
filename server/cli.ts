@@ -39,14 +39,18 @@ try{
     if(cmd==='reply'&&!action)throw new Error('Outbox item not found; use pnpm office outbox for item IDs');
     const file=option('--file');const body=file?await readFile(file,'utf8'):await new Response(Readable.toWeb(process.stdin) as ReadableStream).text();
     const id=option('--id')||crypto.randomUUID();
-    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,role:'pm',ticket:action?.ticket||option('--ticket'),actionId:action?.id||'',body,recheck:args.includes('--recheck')})});
+    const recheck=args.includes('--recheck');
+    const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
+    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket:action?.ticket||option('--ticket'),actionId:action?.id||''};
+    const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
+    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision})});
     console.log(JSON.stringify(await r.json(),null,2));if(!r.ok)process.exitCode=1;
     else if(args.includes('--wait')){
       const deadline=Date.now()+45*60*1000;const seen=new Set<string>();let complete=false;
       while(Date.now()<deadline){await sleep(2000);const state=await(await fetch(`${base}${scoped("/api/office")}`)).json();
         for(const m of state.messages.filter((m:any)=>m.requestId===id&&m.from!=='human'))if(!seen.has(m.id)){seen.add(m.id);console.log(JSON.stringify(m,null,2));}
         const request=state.messages.find((m:any)=>m.id===id);
-        if(request&&['answered','failed','interrupted'].includes(request.status)){complete=true;console.log(JSON.stringify({id,status:request.status,error:request.error},null,2));if(request.status!=='answered')process.exitCode=1;break;}
+        if(request&&['answered','failed','interrupted'].includes(request.status)){complete=true;console.log(JSON.stringify({id,status:request.status,error:request.error,recheckNote:request.recheckNote},null,2));if(request.status!=='answered')process.exitCode=1;break;}
       }
       if(!complete){console.error(`Still waiting. Request ${id} is saved; do not resubmit with a new ID.`);process.exitCode=1;}
     }
@@ -111,6 +115,6 @@ try{
       }
     }
   }
-  else {console.log('The Office · add --project cms-field-vocabulary to select CMS\n\n  pnpm office projects\n  pnpm office maintenance --project cms-field-vocabulary --scheduled --wait\n  pnpm office status\n  pnpm office baseline [--json]\n  pnpm office release build [COMMIT] | current\n  pnpm office backup-preview\n  pnpm office backup-review\n  pnpm office backup-rotate --review FILE --approved-sha256 DIGEST\n  pnpm office backup-recover\n  pnpm office deploy COMMIT | status | resume OPERATION | end OPERATION | pin COMMIT\n  pnpm office app-trial check|run --project PROJECT --file PACKET.json\n  pnpm office incident status INCIDENT | start-repair INCIDENT --issue N --revision R | bind-fix INCIDENT COMMIT|PR --revision R (--bindings FILE | --no-route REASON)\n  pnpm office outbox\n  pnpm office audit-lessons [--project brain]\n  pnpm office time [PROJECT-123]\n  pnpm office chat --file message.txt [--ticket PROJECT-123] --wait\n  pnpm office reply ITEM_ID --file reply.txt --recheck --wait\n  pnpm office intake\n  pnpm office pilot PROJECT-123\n  pnpm office continue PROJECT-123\n  pnpm office pause | resume | azure\n\nStart the service first: pnpm start');process.exitCode=cmd?1:0;}
+  else {console.log('The Office · add --project cms-field-vocabulary to select CMS\n\n  pnpm office projects\n  pnpm office maintenance --project cms-field-vocabulary --scheduled --wait\n  pnpm office status\n  pnpm office baseline [--json]\n  pnpm office release build [COMMIT] | current\n  pnpm office backup-preview\n  pnpm office backup-review\n  pnpm office backup-rotate --review FILE --approved-sha256 DIGEST\n  pnpm office backup-recover\n  pnpm office deploy COMMIT | status | resume OPERATION | end OPERATION | pin COMMIT\n  pnpm office app-trial check|run --project PROJECT --file PACKET.json\n  pnpm office incident status INCIDENT | start-repair INCIDENT --issue N --revision R | bind-fix INCIDENT COMMIT|PR --revision R (--bindings FILE | --no-route REASON)\n  pnpm office outbox\n  pnpm office audit-lessons [--project brain]\n  pnpm office time [PROJECT-123]\n  pnpm office chat --file message.txt [--ticket PROJECT-123] --wait\n  pnpm office reply ITEM_ID --file reply.txt [--recheck] --wait\n  pnpm office intake\n  pnpm office pilot PROJECT-123\n  pnpm office continue PROJECT-123\n  pnpm office pause | resume | azure\n\nStart the service first: pnpm start');process.exitCode=cmd?1:0;}
 }catch(e){console.error(`Office request failed at ${base}: ${String(e)}`);process.exitCode=1;}
 }

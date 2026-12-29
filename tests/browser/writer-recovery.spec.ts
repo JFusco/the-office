@@ -52,7 +52,7 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
     const next = 'Next: Alex · ' + recheck;
     await expect(waitCard.getByText(next, { exact: true })).toHaveCount(1);
     expect((await waitCard.innerText()).split(recheck)).toHaveLength(2);
-    await expect(waitCard).toContainText('Read-back is queued or running.');
+    await expect(waitCard).not.toContainText('Team handling:');
     await waitCard.click();
     const detail = page.locator('[data-outbox-detail]');
     await expect(detail.getByText(next, { exact: true })).toHaveCount(1);

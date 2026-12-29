@@ -72,7 +72,7 @@ test('the older exact checkpoint keeps the same Outbox guidance after its only w
       expect(detail).not.toContain(`Error: ${stop}`);
       expect(detail).toContain('<textarea');
       expect(detail).toContain('Send reply');
-      expect(detail).toContain('Send &amp; recheck');
+      expect(detail).not.toContain('Send &amp; recheck');
       expect(current.state.coordination?.checkpoints).toEqual(checkpoints);
       expect(current.state.outbox.find(item => item.id === action.id)).toEqual(savedAlert);
       return { row, detail };

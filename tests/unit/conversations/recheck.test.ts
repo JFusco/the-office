@@ -1,0 +1,214 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { afterEach, expect, test, vi } from 'vitest';
+import { Conversations } from '../../../server/conversations/conversations';
+import { currentOutbox } from '../../../server/conversations/current-outbox';
+import { projectById } from '../../../server/office/projects';
+import { coordination, type Coordinator } from '../../../server/scheduling/coordination';
+import { Engine } from '../../../server/scheduling/engine';
+import { enqueueRequest, executeRequest } from '../../../server/scheduling/requests';
+import { Store } from '../../../server/store/store';
+import { withAssignment } from '../../../server/workers/assignment-context';
+import { conversationRecheck } from '../../../src/conversations/recheck';
+import { resumablePilots } from '../../../server/conversations/recheck';
+import type { Ticket } from '../../../src/shared';
+import { supersessionFixture } from './slack/fixture';
+
+const cleanup: (() => void)[] = [];
+afterEach(() => { for (const close of cleanup.splice(0)) close(); });
+const reply = { handoffProject: '', pickupChange: null, reply: 'Here is the status.', notifyRoles: [], question: '',
+    goalChanges: [], slackRequests: [], notes: [], receipts: [] };
+const request = (actionId: string, ticket = '') => ({ id: crypto.randomUUID(), role: 'pm' as const, ticket, actionId, body: 'What happened?', recheck: true });
+
+function fixture(project = 'brain') {
+    const root = mkdtempSync(resolve(tmpdir(), 'office-recheck-'));
+    const store = new Store(':memory:', projectById(project), root);
+    cleanup.push(() => { store.close(); rmSync(root, { recursive: true, force: true }); });
+    const engine = new Engine(store), chat = new Conversations(store, engine, root);
+    const followup = vi.spyOn(engine.agents, 'followup').mockResolvedValue(reply);
+    const state = store.state;
+    state.coordination = coordination();
+    if (project === 'brain') {
+        state.github = { status: 'blocked', observedAt: '2026-10-05T10:00:00Z', error: 'Inventory failed', issues: [], prs: [], runs: [] };
+        state.tickets = [{ key: 'GH-12', stage: 'mailbox', status: 'open', results: {} } as Ticket];
+        state.coordination.jobs = [{ id: 'stopped', key: 'GH-12', status: 'blocked', stage: 'implement', detail: 'Missing access',
+            requestedAt: '', steps: [], head: '', pr: 0, prUrl: '', branch: '', worktree: '' }];
+        state.coordination.time = { enabled: true, activatedAt: '', githubField: true, entries: [
+            { id: 'hours', key: 'GH-12', status: 'uncertain', detail: 'Hours differ', seconds: 60, sourceIds: [], date: '', url: '' },
+        ] };
+    } else {
+        state.tickets = [{ key: 'CEC-12', stage: 'qa', runId: 'pilot', activity: 'blocked', pilot: true, blocker: 'QA stopped', results: {} } as Ticket];
+        Object.assign(state.intake, { status: 'blocked', error: 'Mailbox failed' });
+    }
+    state.outbox = currentOutbox(store);
+    return { store, state, engine, chat, followup };
+}
+
+test.each(['ticket-job:stopped', 'time:hours', ''])('an old tab cannot request a check for "%s", but a queued old question remains readable', async action => {
+    const { state, chat, followup } = fixture();
+    const input = request(action, 'GH-12');
+    if (action) expect(state.outbox.some(item => item.id === action && item.status === 'open')).toBe(true);
+    expect(() => chat.enqueue(input)).toThrow('No check is available');
+    expect(state.messages).toHaveLength(0);
+    const legacy = chat.enqueue({ ...input, recheck: false });
+    legacy.recheck = true;
+    expect(chat.enqueue(input)).toBe(legacy);
+    expect(() => chat.enqueue({ ...input, recheck: false })).toThrow('different request');
+    await chat.pump();
+    expect(followup).toHaveBeenCalledOnce();
+    expect(legacy).toMatchObject({ status: 'answered', recheck: true, recheckNote: expect.stringContaining('No check was queued') });
+    expect(state.coordination?.requests ?? []).toEqual([]);
+    expect(state.deliveryQueue ?? []).toEqual([]);
+    expect(state.pendingMail).toBeUndefined();
+});
+
+test('a claimed GitHub inventory check admits one observation with the final answer, never a second message or request', async () => {
+    const { state, store, chat, engine, followup } = fixture();
+    const input = request('github');
+    const data = { ...input, recheckRevision: conversationRecheck(state, input)!.revision };
+    expect(() => chat.enqueue({ ...data, role: 'qa' })).toThrow('No check');
+    const item = state.outbox.find(row => row.id === 'github')!;
+    const before = item.updatedAt;
+    item.updatedAt = 'changed';
+    expect(() => chat.enqueue(data)).toThrow('No check');
+    item.updatedAt = before;
+    const message = chat.enqueue(data);
+    expect(chat.enqueue(data)).toBe(message);
+    expect(() => chat.enqueue({ ...data, id: crypto.randomUUID() })).toThrow('No check');
+    for (const change of [{ role: 'it' }, { body: 'Other' }, { actionId: 'intake' }, { recheckRevision: 'different' }, { recheck: false }])
+        expect(() => chat.enqueue({ ...data, ...change })).toThrow('different request');
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'conversation', id: message.id }, 'test', 'conversation:pm')!;
+    const commits: boolean[] = [];
+    store.listeners.add(event => { if (event.kind === 'message-answered') commits.push(state.coordination?.requests?.length === 1); });
+    await withAssignment(claim, 'delivery', () => chat.pump(message.id));
+    store.finishClaim(claim.id, 'completed');
+    expect(commits).toEqual([true]);
+    expect(state.coordination?.requests).toMatchObject([{ action: 'refresh', lane: 'operations', key: '' }]);
+    const read = vi.spyOn(engine, 'observe').mockResolvedValue(undefined);
+    await executeRequest(store, engine, {} as Coordinator, state.coordination!.requests![0]);
+    expect(read).toHaveBeenCalledOnce();
+    state.github!.status = 'idle';
+    expect(chat.enqueue(data)).toBe(message);
+    await chat.pump();
+    expect(followup).toHaveBeenCalledOnce();
+    expect(state.coordination?.requests).toHaveLength(1);
+});
+
+test.each(['pause', 'newer observation', 'another request', 'lost claim'] as const)('a %s while answering cannot dispatch a stale check', async change => {
+    const { store, state, chat, followup } = fixture();
+    const message = chat.enqueue(request('github'));
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'conversation', id: message.id }, 'test', 'conversation:pm')!;
+    followup.mockImplementation(async () => {
+        if (change === 'pause') state.paused = true;
+        if (change === 'newer observation') state.github!.observedAt = '2026-10-05T11:00:00Z';
+        if (change === 'another request') enqueueRequest(store, 'refresh');
+        if (change === 'lost claim') store.finishClaim(claim.id, 'interrupted');
+        return reply;
+    });
+    await withAssignment(claim, 'delivery', () => chat.pump());
+    expect(message).toMatchObject({ status: 'answered', recheckNote: expect.stringContaining('No check was queued') });
+    state.paused = false;
+    await chat.pump();
+    expect(state.coordination?.requests ?? []).toHaveLength(change === 'another request' ? 1 : 0);
+    expect(followup).toHaveBeenCalledOnce();
+});
+
+test('an interrupted answer can never enqueue a late refresh or replay the model', async () => {
+    const { store, state, chat, followup } = fixture();
+    const data = request('github'), message = chat.enqueue(data);
+    message.status = 'working';
+    chat.record({ ...message, id: crypto.randomUUID(), status: 'answered', from: 'pm', recheck: false, body: reply.reply });
+    store.recover();
+    expect(chat.enqueue(data).status).toBe('interrupted');
+    await chat.pump();
+    expect(followup).not.toHaveBeenCalled();
+    expect(state.coordination?.requests ?? []).toEqual([]);
+});
+
+test('mailbox intake uses the mailbox queue once, with no inventory or delivery fallback', async () => {
+    const { engine, state, chat } = fixture('cec');
+    const mail = vi.spyOn(engine, 'checkMail').mockResolvedValue(undefined);
+    chat.enqueue(request('intake'));
+    await chat.pump();
+    expect(state.pendingMail).toMatchObject({ scheduled: false });
+    await engine.drainMail();
+    expect(mail).toHaveBeenCalledOnce();
+    expect(state.coordination?.requests ?? []).toEqual([]);
+    expect(state.deliveryQueue ?? []).toEqual([]);
+});
+
+test('a pilot resume stays with its own stage, authority, candidate, and outstanding work', async () => {
+    const { chat, state, followup } = fixture('cec');
+    const topic = { ...request('ticket:CEC-12:qa', 'CEC-12'), role: 'qa' as const };
+    const data = { ...topic, recheckRevision: conversationRecheck(state, topic)!.revision };
+    state.tickets[0].runId = 'new pilot';
+    expect(() => chat.enqueue(data)).toThrow('No check');
+    state.tickets[0].runId = 'pilot';
+    expect(() => chat.enqueue({ ...topic, role: 'pm' })).toThrow('No check');
+    const message = chat.enqueue(data);
+    expect(() => chat.enqueue(request('', topic.ticket))).toThrow('No check');
+    followup.mockImplementation(async () => { state.tickets[0].commit = 'next candidate'; return reply; });
+    await chat.pump();
+    expect(message.recheckNote).toContain('No check was queued');
+    expect(state.deliveryQueue ?? []).toEqual([]);
+});
+
+test('two redacted messages with different text cannot share a submission', () => {
+    const { chat } = fixture();
+    const data = { ...request('github'), body: 'Check Bearer first-fixture' };
+    const saved = chat.enqueue(data);
+    expect(saved.body).not.toContain('first-fixture');
+    expect(chat.enqueue(data)).toBe(saved);
+    expect(() => chat.enqueue({ ...data, body: 'Check Bearer other-fixture' })).toThrow('different request');
+});
+
+test('fresh GitHub data cancels the extra check while the original question still gets an answer', async () => {
+    const { chat, state, followup } = fixture();
+    const m = chat.enqueue(request('github'));
+    state.github!.observedAt = '2026-10-05T10:01:00Z';
+    await chat.pump();
+    expect(m.status).toBe('answered');
+    expect(followup).toHaveBeenCalledOnce();
+    expect(m.recheckNote).toContain('No check was queued');
+    expect(state.coordination?.requests ?? []).toHaveLength(0);
+});
+
+test('a current pilot queues one resume under the claimed role and a pending decision or handoff prevents it', async () => {
+    const { chat, store, state } = fixture('cec');
+    const topic = { ...request('ticket:CEC-12:qa', 'CEC-12'), role: 'qa' as const };
+    const ticket = state.tickets[0];
+    const available = () => conversationRecheck({ ...state, pilotResumes: resumablePilots(store) }, topic);
+    const revision = available()!.revision;
+    expect(conversationRecheck({ ...state, pilotResumes: {} }, topic)).toBeUndefined();
+    ticket.parked = { published: true } as never;
+    expect(available()).toBeUndefined();
+    delete ticket.parked;
+    state.deliveryQueue = [{ key: topic.ticket, status: 'blocked', officeQAHandoff: { commit: ticket.commit } } as never];
+    expect(available()).toBeUndefined();
+    state.deliveryQueue = [];
+    const m = chat.enqueue({ ...topic, recheckRevision: revision });
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'conversation', id: m.id }, 'check', 'conversation:qa')!;
+    await withAssignment(claim, 'delivery', () => chat.pump(m.id));
+    expect(m.status, m.error).toBe('answered');
+    expect(state.deliveryQueue).toMatchObject([{ key: topic.ticket, action: 'resume-ticket' }]);
+    expect(state.coordination?.requests ?? []).toHaveLength(0);
+});
+
+test('Slack verification only checks the original saved delivery, even if it refers to a GitHub ticket', async () => {
+    const { store, delivery, root, close } = supersessionFixture();
+    cleanup.push(close);
+    const engine = new Engine(store), chat = new Conversations(store, engine, root);
+    const verify = vi.spyOn(engine.agents, 'verifySlack').mockResolvedValue({ found: true, targetId: delivery.targetId,
+        workspaceId: delivery.workspaceId, text: delivery.text, channelId: 'D123', messageTs: '1794104400.000000',
+        permalink: 'https://fixture.slack.com/archives/D123/p1794104400000000' } as never);
+    const followup = vi.spyOn(engine.agents, 'followup').mockRejectedValue(new Error('No discussion or send'));
+    const data = request('message:notice', 'GH-350');
+    const message = chat.enqueue(data);
+    await chat.pump(message.id);
+    expect(message.status, message.error).toBe('answered');
+    expect(verify).toHaveBeenCalledExactlyOnceWith(delivery);
+    expect(delivery.status).toBe('confirmed');
+    expect(followup).not.toHaveBeenCalled();
+    expect(store.state.coordination?.requests ?? []).toEqual([]);
+});

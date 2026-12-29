@@ -3,6 +3,7 @@ import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
 import { settledSlackReadback } from './slack/settled-readback';
+import { digest } from '../store/readback-evidence';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
@@ -65,12 +66,19 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
-        if (old) {
-            if (old.detail !== detail || old.title !== title || old.status !== 'open' || old.nextAction !== nextAction || !sameOwnerSteps(old.ownerSteps, ownerSteps))
-                Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction }, ownerSteps && { ownerSteps });
-        }
+        if (old && old.detail === detail && old.title === title && old.status === 'open' &&
+            old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
+        // Reads can surface checkable items before any save. Bind the revision to the projected evidence
+        // and the saved version it came from so independent reads produce the same revision.
+        const projectedRevision = id === 'intake' || id === 'github' || /^(maintenance|ticket|question|message):/.test(id)
+            ? { updatedAt: now, value: digest([old?.status, old?.updatedAt, title, detail, role, ticket, url, ownerSteps, nextAction]) }
+            : undefined;
+        if (old)
+            Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction },
+                ownerSteps && { ownerSteps }, projectedRevision && { projectedRevision });
         else
-            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now, ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
+            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now,
+                ...(projectedRevision && { projectedRevision }), ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
     }
     // A follow-up with steps only the owner can do is its own item; the others stay joined below.
     const { items: onlyYou, rest: itFollowUps } = ownerStepItems(state.it?.reports.at(-1)?.followUps.filter(f => f.owner === 'You') || []);
@@ -83,9 +91,12 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         item(decision.id, decision.title, decision.detail, 'knowledge');
     if (state.coordination?.listener.error && !teamOwnsIT('assignment-listener'))
         item('assignment-listener', 'Restore assignment listening', state.coordination.listener.error, 'pm');
-    // A notice whose delivery is unconfirmed has that delivery's own read-back item below; it is not listed twice.
+    // One owner for message:<request>. Projecting a failed conversation first would change the
+    // same item's revision twice on every read, even while its Slack evidence is unchanged.
+    const slackWarnings = (state.slackDeliveries ?? []).filter(d => d.status === 'uncertain' && !supersedingDelivery(state, d));
+    const awaitingSlack = new Set(slackWarnings.map(d => d.requestId));
     for (const n of state.coordination?.notices?.entries || []) {
-        if (!slackRequestSettled(state, n.id) && ['blocked', 'uncertain'].includes(n.status) && !state.slackDeliveries?.some(d => d.requestId === n.id && d.status === 'uncertain' && !supersedingDelivery(state, d)))
+        if (!slackRequestSettled(state, n.id) && ['blocked', 'uncertain'].includes(n.status) && !awaitingSlack.has(n.id))
             item(`merge-notice:${n.id}`, n.kind === 'goal' ? `Resolve “${n.goalTitle}” completion DM` : n.kind === 'maintenance' ? 'Resolve maintenance completion DM' : `Resolve ${n.key} Slack notice`, n.detail, 'pm', n.key, n.prUrl);
     }
     for (const t of state.coordination?.time?.entries || [])
@@ -190,7 +201,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
         // A question about a ticket that has since been closed has nothing left to decide.
         if (m.question && !trackedItQuestion(state, m) && !state.tickets.some(t => t.key === m.ticket && t.status === 'closed') && !deferredPickup(state, m.ticket, state.project ? defaultPickupStatus(state.project) : undefined) && !state.messages.some(reply => reply.from === 'human' && reply.actionId === `question:${m.id}` && reply.status === 'answered'))
             item(`question:${m.id}`, `${m.from === 'human' ? 'Morgan' : ROLE_NAMES[m.from]} has a question`, m.question, m.from === 'human' ? 'pm' : m.from, m.ticket);
-        if (m.from === 'human' && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
+        if (m.from === 'human' && !awaitingSlack.has(m.id) && !conversationResolved(state, m) && !reconciledSlackReadback && !vendorHistory?.(m) && ['failed', 'interrupted'].includes(m.status)) {
             const morganAnswer = legacyItAnswer(state, m);
             if (morganAnswer) {
                 const handoff = itHandoffStanding(state, morganAnswer);
@@ -206,9 +217,8 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
             item(`message:${m.id}`, ctoInput ? 'Avery’s reply needs Office recovery' : 'Follow up on an interrupted conversation', ctoInput ? 'Your message is saved. Avery’s Office context exceeded the input limit; open this item to recover the original request safely.' : vendorReadbackAction(state, m.actionId, m.id) ? 'This request could not confirm the original maintenance or an independent effect.' : m.error || 'The team could not complete this reply.', ctoInput ? 'cto' : 'pm', m.ticket);
         }
     }
-    for (const d of state.slackDeliveries || [])
-        if (d.status === 'uncertain' && !supersedingDelivery(state, d))
-            item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
+    for (const d of slackWarnings)
+        item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';

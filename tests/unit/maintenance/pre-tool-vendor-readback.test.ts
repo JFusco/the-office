@@ -20,6 +20,7 @@ import { reconcilePreToolVendorReview } from '../../../server/maintenance/pre-to
 import { requiresVendorReadback, vendorReadbackAction } from '../../../server/maintenance/vendor-readback-action';
 import { type ITInvestigation } from '../../../src/contracts/it-investigations';
 import { VENDOR_READBACK_DONE, VENDOR_READBACK_PENDING, VENDOR_REJECTION_DIAGNOSTIC, vendorRejectionWorker } from '../../../src/contracts/vendor-review-readback';
+import { conversationRecheck } from '../../../src/conversations/recheck';
 import { fingerprint } from '../../../server/incidents/fingerprint';
 import { normalizeCause } from '../../../server/incidents/normalize-cause';
 import { stoppedWork } from '../../../server/incidents/sources/stopped-work';
@@ -247,6 +248,36 @@ test.each([
     expect(currentOutbox(f.store).find(row => row.id === message.actionId)?.status).toBe('open');
 });
 
+test.each([
+    ['run', 'running'], ['run', 'stopping'], ['checkpoint', 'running'], ['checkpoint', 'stopping'],
+] as const)('an unclaimed %s-keyed %s worker blocks vendor check admission and dispatch', async (key, status) => {
+    const f = fixture(), { store } = f, run = f.currentRun();
+    const agents = { active: new Map(), followup: vi.fn(), run: vi.fn() };
+    const maintenance = new GitHubMaintenance(store, agents as never, f.execute as typeof process.command);
+    const reconcile = vi.spyOn(maintenance, 'reconcileVendorMessage');
+    const engine = { agents, ctoAgents: { active: new Set() }, busy: false, maintenance } as unknown as Engine;
+    const chat = new Conversations(store, engine, store.dataRoot);
+    const topic = { role: 'pm' as const, ticket: '', actionId: `maintenance:${run.id}` };
+    const offer = () => conversationRecheck({ ...store.state, outbox: currentOutbox(store) }, topic);
+    const input = { ...topic, id: crypto.randomUUID(), recheck: true, body: 'Verify', recheckRevision: offer()!.revision };
+    const reader = { ...f.vendor.worker, id: 'competing-reader', requestId: key === 'run' ? run.id : run.checkpointId!,
+        stage: 'maintenance-readback', claimId: undefined, endedAt: '', status } as const;
+    const workLog = store.state.workLog!;
+    workLog.push(reader);
+    expect(offer()).toBeUndefined();
+    expect(() => chat.enqueue(input)).toThrow('No check is available');
+    workLog.pop();
+    expect(offer()?.revision).toBe(input.recheckRevision);
+    const message = chat.enqueue(input);
+    workLog.push(reader);
+    await f.owned(message, () => chat.pump(message.id));
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(agents.followup).not.toHaveBeenCalled();
+    workLog.pop();
+    expect(offer()?.kind).toBe('maintenance');
+});
+
 test.each(['cto', 'it', 'knowledge'] as const)('the %s pump processes its exact ordinary claim even with a scoped alias at the head of the array', async role => {
     const f = fixture(), run = f.currentRun(), alias = f.request('queued'), ordinary = f.request('queued');
     alias.to = ordinary.to = role;
@@ -425,8 +456,12 @@ test.each([
     await expect(maintenance.reconcile(run.id)).rejects.toThrow('original vendor review worker is unavailable');
     const engine = { agents, ctoAgents: { active: new Set() }, busy: false, maintenance } as unknown as Engine;
     const client = new Conversations(f.store, engine, f.store.dataRoot);
-    const message = client.enqueue({ id: 'f0f3834c-b8b3-4d06-99f5-eb53dddb2840', role: 'pm', actionId: action.id,
-        body: 'Read back this maintenance run.', recheck });
+    const input = { id: 'f0f3834c-b8b3-4d06-99f5-eb53dddb2840', role: 'pm', actionId: action.id,
+        body: 'Read back this maintenance run.', recheck };
+    if (recheck) expect(() => client.enqueue(input)).toThrow('No check is available');
+    const message = client.enqueue({ ...input, recheck: false });
+    // A legacy queued recheck still receives the local explanation without dispatch.
+    message.recheck = recheck;
     await f.owned(message, () => client.pump(message.id));
     expect(message.status).toBe('answered');
     expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)

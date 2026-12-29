@@ -6,20 +6,22 @@ import { Offices } from '../../../server/scheduling/offices';
 import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
 import { Conversations } from '../../../server/conversations/conversations';
+import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { Coordinator, coordination } from '../../../server/scheduling/coordination';
 import { SessionBridge } from '../../../server/workers/session-bridge';
 import { officeCapacity, projectById } from '../../../server/office/projects';
+import { conversationRecheck } from '../../../src/conversations/recheck';
 
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 /** An Office of two projects with what a snapshot reads: no control store, preferences or sessions of its own. */
-function office() {
+function office(ids = ['brain', 'cms-field-vocabulary']) {
     const value = Object.create(Offices.prototype) as Offices;
     value.capacity = officeCapacity(1); value.entries = new Map(); value.serviceInstanceId = crypto.randomUUID(); value.snapshotSequence = 0;
     value.control = { summaries: () => [], knowledge: () => undefined } as never;
     value.preferences = { read: () => ({}) } as never;
     value.sessions = new SessionBridge(() => [...value.entries.values()].map(entry => entry.store));
-    for (const id of ['brain', 'cms-field-vocabulary']) {
+    for (const id of ids) {
         const root = mkdtempSync(resolve(tmpdir(), 'office-snapshot-')); roots.push(root);
         const store = new Store(':memory:', projectById(id), root); stores.push(store);
         store.state.coordination = { ...coordination(), enabled: true };
@@ -28,6 +30,55 @@ function office() {
     }
     return value;
 }
+
+test('a competing delivery claim removes the pilot offer from the current snapshot', () => {
+    const value = office(['cec']), store = value.get('cec').store;
+    store.state.tickets = [{ key: 'CEC-12', stage: 'qa', pilot: true, runId: 'pilot', activity: 'blocked',
+        blocker: 'Inspect QA', results: {} } as never];
+    expect(value.snapshot('cec').pilotResumes).toHaveProperty('CEC-12');
+    const claim = store.claimWork({ projectId: 'cec', kind: 'delivery', id: 'ticket:CEC-12' }, 'active', 'qa')!;
+    expect(value.snapshot('cec').pilotResumes).not.toHaveProperty('CEC-12');
+    store.finishClaim(claim.id, 'completed');
+    expect(value.snapshot('cec').pilotResumes).toHaveProperty('CEC-12');
+});
+
+test.each([false, true])('the first mailbox alert can be checked across snapshots (saved before submit: %s)', async persist => {
+    const value = office(['brain']);
+    const { store, engine, conversations } = value.get('brain');
+    vi.spyOn(engine.agents, 'followup').mockResolvedValue({
+        reply: 'The mailbox is unavailable.', handoffProject: '', pickupChange: null, question: '', notifyRoles: [],
+        goalChanges: [], slackRequests: [], notes: [], receipts: [],
+    });
+    let now = Date.parse('2026-11-22T10:00:00Z');
+    vi.spyOn(store.clock, 'now').mockImplementation(() => new Date(now));
+    const alert = { status: 'blocked', error: 'Mailbox unavailable', lastChecked: new Date(now).toISOString() };
+    Object.assign(store.state.intake, alert);
+    const topic = { role: 'pm' as const, ticket: '', actionId: 'intake' };
+    const revision = () => conversationRecheck(value.snapshot('brain'), topic)?.revision;
+    const input = { ...topic, recheck: true, recheckRevision: revision(), id: crypto.randomUUID(), body: 'Check the mailbox again.' };
+    expect(input.recheckRevision).toBeDefined();
+    expect(store.state.outbox).not.toContainEqual(expect.objectContaining({ id: 'intake' }));
+    now += 60_000;
+    expect(revision()).toBe(input.recheckRevision);
+    store.state.intake.error = 'Different mailbox failure';
+    expect(() => conversations.enqueue(input)).toThrow('No check is available');
+    Object.assign(store.state.intake, alert);
+    if (persist) {
+        store.state.outbox = currentOutbox(store);
+        expect(revision()).toBe(input.recheckRevision);
+        const item = store.state.outbox.find(row => row.id === 'intake')!;
+        const savedAt = item.updatedAt;
+        item.updatedAt = new Date(now + 1).toISOString();
+        expect(() => conversations.enqueue(input)).toThrow('No check is available');
+        item.updatedAt = savedAt;
+    }
+    const saved = conversations.enqueue(input);
+    expect(saved.recheckTarget?.kind).toBe('intake');
+    expect(conversations.enqueue(input)).toBe(saved);
+    await conversations.pump(saved.id);
+    expect(saved.status, saved.error).toBe('answered');
+    expect(store.state.pendingMail).toMatchObject({ scheduled: false });
+});
 
 const job = (id: string, key: string) => ({ id, key, requestedAt: '2026-11-22T10:00:00Z', status: 'queued', stage: 'implement', detail: 'Queued', head: 'a'.repeat(40), worktree: '', branch: '', pr: 0, prUrl: '', steps: [] }) as never;
 

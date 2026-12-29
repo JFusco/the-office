@@ -22,6 +22,7 @@ import type { command } from '../../../server/workers/process';
 import { itHandoffId, itHandoffRecovered, itHandoffReplyId, itHandoffStanding } from '../../../src/conversations/it-handoff';
 import { Conversation } from '../../../src/conversations/Conversation';
 import { Outbox } from '../../../src/conversations/Outbox';
+import { conversationRecheck } from '../../../src/conversations/recheck';
 import type { EffectIntent, TeamMessage, WorkTime } from '../../../src/shared';
 import type { z } from 'zod';
 import { supersessionFixture } from './slack/fixture';
@@ -311,14 +312,19 @@ test('an unresolved Slack warning retains its PM read-back action on the same hi
         expect(f.store.state.outbox.find(item => item.id === actionId)?.role).toBe('pm');
         const html = renderToStaticMarkup(createElement(Outbox, { snapshot: f.store.state, initialId: actionId, sendMessage: async () => {} }));
         expect(html).toContain('Read back a Slack delivery');
+        expect(html).toContain('Verify original Slack delivery');
         expect(html).toContain('<textarea');
         const input = { id: crypto.randomUUID(), actionId, body: 'Read back the existing delivery.' };
-        expect(f.conversations.enqueue(input)).toMatchObject({ to: 'pm', actionId, status: 'queued' });
+        const reader = f.conversations.enqueue(input);
+        expect(reader).toMatchObject({ to: 'pm', actionId, status: 'queued', recheckTarget: { kind: 'slack' } });
+        expect(f.conversations.enqueue(input)).toBe(reader);
+        expect(() => f.conversations.enqueue({ ...input, role: 'it' })).toThrow('different request');
+        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('No check');
         expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' })).toThrow('exact-message Ellis recovery');
     } finally { slack.close(); }
 });
 
-test('two admitted Slack read-backs confirm once without reopening Morgan’s saved request', async () => {
+test.each(['current', 'historical'] as const)('%s Slack readers confirm once without reopening Morgan’s saved request', async kind => {
     const f = historical(), slack = supersessionFixture(), id = f.request.id, actionId = `message:${id}`;
     try {
         const delivery = { ...slack.delivery, requestId: id };
@@ -328,9 +334,22 @@ test('two admitted Slack read-backs confirm once without reopening Morgan’s sa
             found: true, channelId, messageTs, permalink, targetId: delivery.targetId, workspaceId: delivery.workspaceId,
             text: delivery.text, preview: '', detail: 'Verified exact delivery',
         });
-        const input = { actionId, body: 'Read back the existing delivery.' };
-        const first = f.conversations.enqueue({ ...input, id: crypto.randomUUID() });
-        const second = f.conversations.enqueue({ ...input, id: crypto.randomUUID() });
+        const state = f.store.state, original = structuredClone(f.request), savedAnswer = structuredClone(f.answer);
+        state.outbox = projectOutbox(state, new Date('2026-11-08T04:00:00Z'));
+        const topic = { actionId, ticket: '', role: 'pm' as const };
+        const revision = conversationRecheck(state, topic)!.revision;
+        state.outbox = projectOutbox(state, new Date('2026-11-08T04:01:00Z'));
+        expect(conversationRecheck(state, topic)?.revision).toBe(revision);
+        const input = { ...topic, body: 'Read back the existing delivery.', id: crypto.randomUUID(), recheck: true, recheckRevision: revision };
+        function historicalReader() {
+            const id = crypto.randomUUID();
+            const row: TeamMessage = { ...f.request, id, requestId: id, actionId, body: input.body, error: '', status: 'queued' };
+            state.messages.push(row);
+            return row;
+        }
+        // Historical readers were admitted before an outstanding lookup prevented a second request.
+        const first = kind === 'current' ? f.conversations.enqueue(input) : historicalReader();
+        const second = kind === 'current' ? f.conversations.enqueue(input) : historicalReader();
         await f.tick('delivery');
         await f.tick('delivery');
         expect([first.status, second.status]).toEqual(['answered', 'answered']);
@@ -338,6 +357,11 @@ test('two admitted Slack read-backs confirm once without reopening Morgan’s sa
         expect(f.store.state.slackDeliveries).toEqual([expect.objectContaining({ id: delivery.id, status: 'confirmed' })]);
         expect(f.seen).toEqual([]);
         expect(f.child()).toBeUndefined();
+        expect(f.request).toEqual(original);
+        expect(f.answer).toEqual(savedAnswer);
+        expect(state.outbox.filter(item => item.id === actionId)).toMatchObject([{ role: 'it', status: 'open' }]);
+        if (kind === 'current') expect(f.conversations.enqueue(input)).toBe(first);
+        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('exact-message Ellis recovery');
         expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
     } finally { slack.close(); }
 });
@@ -482,8 +506,10 @@ test.each(['current', 'historical', 'historical outbox'])('an exact answer retir
     await ask({ reply: 'The listener restarted.', receipts: [{ ...proof, target: direct.id }] });
     expect(tray()).toEqual([]);
     expect(f.store.state.outbox.find(row => row.id === actionId)?.status).toBe('resolved');
+    direct.recheckNote = 'Ellis answered from the saved report. No new IT check finished.';
     const html = render();
     expect(html).toContain('Verified answer');
+    expect(html).toContain(direct.recheckNote);
     expect(html).toContain(reply.body);
     expect(html).toContain(proof.detail);
     expect(html).not.toContain('Needs your reply');

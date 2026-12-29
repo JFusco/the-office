@@ -6,9 +6,9 @@ import { finishVendorReadbackAlias } from '../maintenance/pre-tool-vendor-readba
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { harperHandoff } from '../knowledge/blocker-followups';
-import { finishSupersededReadback } from './slack/finish-superseded-readback';
+import { readbackRequest } from './slack/readback-request';
 import { assertConversationReadback } from './conversation-recovery';
-import { enqueueRequest } from '../scheduling/requests';
+import { dispatchRecheck, queueAnsweredRecheck } from './recheck';
 import { certainReceipts } from '../../src/conversations/it-handoff';
 import { deferredPickup } from '../../src/work/pickup-state';
 import { writeFileSync } from 'node:fs';
@@ -19,7 +19,6 @@ import { SlackMessages } from './slack';
 import { acceptedGoalReport, permitsGoalEvidenceReturn, queueCompletedGoalEvidenceReport } from '../leadership/goal-reporting';
 import { uncertainEvidenceNotice } from '../leadership/uncertain-evidence-notice';
 import { queueItHandoff } from './queue-it-handoff';
-import { finishLegacyItReadback } from './finish-legacy-it-readback';
 import type { Conversations } from './conversations';
 import { consultDeliveryTeam, validateDiscussionHelp } from './discussion-help';
 
@@ -38,26 +37,15 @@ export async function pump(this: Conversations, id?: string) {
     const heartbeat = setInterval(() => this.store.claim(this.owner), 20000);
     message.status = 'working';
     this.store.emit('message-started', `${ROLE_NAMES[message.to]} is reading your message.`, message.to, message.ticket);
-    let shouldRecheck = false;
     try {
-        if (finishSupersededReadback(this.store, message, reply => this.record(reply))) return;
+        const check = dispatchRecheck(this, message);
+        if (message.from === 'human' && !check && message.recheckTarget?.kind === 'slack')
+            throw new Error('This check is no longer available. Refresh the outbox to see the current item.');
         const slack = new SlackMessages(this.store, this.engine.agents);
-        const originalId = message.actionId.startsWith('message:') ? message.actionId.slice(8) : '';
-        const unresolved = (this.store.state.slackDeliveries || []).filter(d => d.requestId === originalId && d.status === 'uncertain');
-        // Outbox replies reconcile the original effect; they never enter the send path.
-        if (unresolved.length) {
-            for (const delivery of unresolved)
-                await slack.verify(delivery);
-            message.sessionId = this.store.state.agents.find(a => a.id === 'pm')?.sessionId || '';
-            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', body: 'I checked the original Slack delivery. It is confirmed; no additional message was sent.', status: 'answered', recheck: false, receipts: [{ id: crypto.randomUUID(), action: 'conversation-readback', target: originalId, verified: true, uncertain: false, detail: 'Original Slack message confirmed.' }, ...unresolved.map(d => ({ id: d.id, action: 'slack-send', target: d.permalink, verified: true, uncertain: false, detail: `Verified Slack delivery to ${d.targetName}` }))] });
-            message.status = 'answered';
-            this.store.emit('message-answered', 'Morgan confirmed the original Slack delivery.', 'pm');
-            return;
-        }
-        if (finishLegacyItReadback(this.store, message, originalId, reply => this.record(reply))) return;
+        if (message.actionId.startsWith('message:') && await readbackRequest(this, message, slack, check === 'slack')) return;
         const vendor = vendorReadbackAction(this.store.state, message.actionId, message.id);
         if (vendor) {
-            if (message.to === 'pm' && message.from === 'human' && message.recheck && !vendor.vendorReadback &&
+            if (check === 'maintenance' && !vendor.vendorReadback &&
                 message.actionId === `maintenance:${vendor.id}` && !message.slackReplacement) {
                 await this.engine.maintenance.reconcileVendorMessage(vendor, message);
             } else {
@@ -66,13 +54,16 @@ export async function pump(this: Conversations, id?: string) {
             return;
         }
         if (this.finishScopedVendorAlias(message)) return;
+        if (message.from === 'human' && !check && (message.recheckTarget?.kind === 'maintenance' ||
+            message.recheck && message.actionId.startsWith('maintenance:')))
+            throw new Error('The original maintenance check is no longer available. No work was repeated.');
         if (deferredPickup(this.store.state, message.ticket, defaultPickupStatus(this.store.project)) && /^(assignment:|question:)/.test(message.actionId)) {
             this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: `${message.ticket}'s earlier intake follow-up is deferred. No approval or new team work is due. It will wait for the configured pickup status or an explicit Start.`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: [], recheck: false, error: '', question: '' });
             message.status = 'answered';
             this.store.emit('message-deferred', `${message.ticket}: stale intake follow-up closed; backlog remains deferred.`, 'pm', message.ticket);
             return;
         }
-        if (message.to === 'pm' && message.recheck && message.actionId.startsWith('maintenance:')) {
+        if (check === 'maintenance') {
             // The read-back is the requested work. Do not spend a separate model
             // turn discussing it before dispatching the same reconciliation.
             const run = await this.engine.maintenance.reconcile(message.actionId.slice(12));
@@ -142,6 +133,7 @@ export async function pump(this: Conversations, id?: string) {
         }
         if (answer.recipients.some(role => role !== 'cto')) await consultDeliveryTeam(this, message, answer, reply);
         this.store.transaction(() => {
+            queueAnsweredRecheck(this, message);
             message.status = 'answered';
             if (goalReturn && answer.recipients.includes('cto')) queueCompletedGoalEvidenceReport(this.store, message.id);
             const queueEllis = notifyEllis && certainReceipts(answer);
@@ -152,7 +144,6 @@ export async function pump(this: Conversations, id?: string) {
             const followup = queueEllis ? ' and queued an operational follow-up for Ellis' : answer.recipients.length ? ' and informed the team' : '';
             this.store.emit('message-answered', `${ROLE_NAMES[message.to]} handled your message${followup}.`, message.to, message.ticket);
         });
-        shouldRecheck = message.recheck;
     }
     catch (e) {
         message.status = 'failed';
@@ -167,15 +158,5 @@ export async function pump(this: Conversations, id?: string) {
         this.running = false;
         this.archive(message.requestId);
         this.store.save();
-    }
-    if (shouldRecheck && !this.store.state.paused) {
-        if (message.ticket && this.store.state.tickets.find(t => t.key === message.ticket && t.pilot && t.activity === 'blocked'))
-            this.engine.requestDelivery(message.ticket, 'resume-ticket');
-        else if (message.actionId.startsWith('maintenance:'))
-            enqueueRequest(this.store, 'reconcile-maintenance', message.actionId.slice(12));
-        else if (message.actionId === 'intake')
-            this.engine.requestMail();
-        else
-            enqueueRequest(this.store, 'refresh');
     }
 }
