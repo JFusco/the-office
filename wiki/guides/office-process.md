@@ -4778,8 +4778,10 @@ to these reads and always gates. For a held record:
   outbox is saved or served it is projected as it reads now, at one time sampled from the
   project's clock and with the project's current reads (`server/conversations/current-outbox.ts`):
   on every event, at start-up recovery, after assignment polling, in the messages endpoint, the
-  project summaries and the snapshot. The incident ledger's own reading of the outbox is not given
-  those reads, so a held stop keeps its identity there.
+  project summaries and the snapshot. A held stop keeps its identity in the incident ledger.
+  When a major reservation also has an adoption stop, the ledger uses the served repair-wait
+  and retry rules to decide whether to fold that item into the delivery stop. It keeps the
+  adoption stop separate when it cannot establish delivery stop visibility.
 
 Nothing is reset, resumed or rewritten: recovery attempts, read-back counts, restart counts and
 investigation attempts are exactly what they were. When the wait ends or expires each path

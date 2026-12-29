@@ -19,19 +19,28 @@ test('a major waiting for its owner is an expected decision and a routine wait i
         reservationObservation: { project, repository, target, adoption: 'adoption', branch, pr: 41, issue: 42, at,
             job: { id: 'delivery', status: 'cancelled', head: 'h', retired: false },
             pull: 'closed', tracker: 'open', reason: 'decision', detail: trackerClosureDetail, next: 'Check the tracker.' } }];
-    const read = () => outboxItems(observe(s)).map(row => [row.subject.id, row.expected]);
+    const read = (progression: Parameters<typeof observe>[1] = []) =>
+        outboxItems(observe(s, progression)).map(row => [row.subject.id, row.expected]);
     expect(read()).toEqual([['major-reservation:41', 'decision']]);
     const add = s.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)');
     add.run('unrelated', `${project}:issue:43`, 'uncertain', '{}');
     expect(read()).toEqual([['major-reservation:41', 'decision']]);
-    for (const [key, status] of [[`${project}:delivery:adoption`, 'dispatching'],
-        [`${project}:delivery:delivery`, 'uncertain'], [`${project}:issue:42`, 'uncertain']]) {
-        add.run('relevant', key, status, '{}');
+    expect(read([item('delivery', 'unrelated', 'review', 'running', '')])).toEqual([['major-reservation:41', 'decision']]);
+    expect(read([item('delivery', 'delivery', 'review', 'running', '')])).toEqual([]);
+    for (const [key, status, attemptId] of [[`${project}:delivery:adoption`, 'dispatching'],
+        [`${project}:delivery:delivery`, 'uncertain'], [`${project}:issue:42`, 'uncertain'],
+        [`${project}:issue:43`, 'uncertain', 'delivery'], [`${project}:issue:43`, 'dispatching', 'adoption']]) {
+        add.run('relevant', key, status, JSON.stringify({ attemptId }));
         expect(read()).toEqual([]);
         s.db.prepare("DELETE FROM effects WHERE id = 'relevant'").run();
         expect(read()).toEqual([['major-reservation:41', 'decision']]);
     }
-    s.state.coordination!.adoptions[0].reservationObservation!.reason = 'wait';
+    const saved = s.state.coordination!.adoptions[0].reservationObservation!;
+    saved.reason = 'wait';
+    expect(read()).toEqual([]);
+    saved.reason = 'decision';
+    saved.pull = 'merged';
+    delete saved.target;
     expect(read()).toEqual([]);
 });
 
