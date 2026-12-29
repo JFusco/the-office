@@ -928,7 +928,9 @@ If that check fails at or after the original deadline, the Office shows the new 
 uses the usual stopped-card and Outbox rules for that failure. A timeout cannot
 revive an unsent move or comment for the missing link that GitHub already restored.
 If the link drops again before that observation qualifies the replacement, the original deadline
-still applies. A qualified replacement clears the wait. If an earlier Block move landed, its
+still applies. A qualified replacement clears the wait. Its verified commits must end at the
+observed head. If the delivery remains blocked at merge after that observation pass, the usual
+stopped-card and Outbox rules apply. If an earlier Block move landed, its
 normal guarded lane return can proceed without sending an obsolete stop comment. Settlement
 retires matching unsent moves and comments and preserves dispatched changes for verification.
 A later QA failure is a separate stop.

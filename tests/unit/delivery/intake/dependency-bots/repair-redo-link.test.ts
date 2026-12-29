@@ -214,6 +214,32 @@ test('a changed original wait cannot fall through to ordinary relinking or renew
     expect(blockedEvents(f)).toHaveLength(1);
 });
 
+test('a lagging commit list after the original job was cancelled defers adoption checks without escalating', async () => {
+    const f = await pinReplacement();
+    await f.observe();
+    f.job.status = 'cancelled';
+    const successor = f.candidate({ existingPR: true, pr: 200, prUrl: f.pr.html_url, stage: 'merge',
+        status: 'watching', head: H1, branch: f.job.branch, worktree: '' });
+    const before = patches(f).length;
+    (f.state.prCommits[200][0] as any).sha = H1;
+    await f.poll();
+    expect(f.adoption.status).toBe('adopted');
+    expect(f.adoption.relinkError).toContain('PR and commits do not agree');
+    expect(currentOutbox(f.store).some(a => a.id === 'dependabot:200' && a.status === 'open')).toBe(false);
+    expect(patches(f)).toHaveLength(before);
+    expect(f.redo.settled).toBeUndefined();
+    expect(successor.head).toBe(H1);
+    (f.state.prCommits[200][0] as any).sha = H2;
+    f.state.nativeLinks[200] = true;
+    await f.poll();
+    await f.observe();
+    expect(f.adoption.relinkError).toBeUndefined();
+    expect(f.adoption.status).toBe('adopted');
+    expect(f.redo.settled?.replacement).toBe(H2);
+    expect(successor.head).toBe(H2);
+    expect(patches(f)).toHaveLength(before);
+});
+
 test('a cancelled original job releases the wait without transferring its delay or spent request', async () => {
     const f = await pinReplacement();
     await f.observe();

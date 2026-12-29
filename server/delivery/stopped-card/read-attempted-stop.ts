@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { savedAuthor } from '../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
-import { verifyStoppedCardReceipts } from '../recovery/owner-completion/settled-writes';
+import { verifyStoppedCardBlockReceipt, verifyStoppedCardReceipts } from '../recovery/owner-completion/settled-writes';
 import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { Execute } from '../board/project-graphql';
@@ -58,6 +58,7 @@ export async function readAttemptedStop(store: Store, execute: Execute, job: Tic
     const read = async () => {
         const receipt = await readStopComment(store, execute, target, body, savedAuthor(note), note.receipt);
         assertEpisode();
+        if (receipt) verifyStoppedCardBlockReceipt(store, job, card);
         return { verified: !!receipt, receipt };
     };
     const verified = attempted ? await reconcileGitHubWrite(store, id, read) : (await read()).verified;

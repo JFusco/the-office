@@ -146,7 +146,7 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
                 retirePreparedLinkMove(store, job, linkStopCard);
                 retirePreparedStopComment(store, job, linkStopCard);
             }
-            // Ordinary observation still owns the blocked job and replaces this detail with its next result.
+            // Suppress the obsolete stop while ordinary observation checks the replacement in this pass.
             if (recoveredLink && lostLinkStop(job)) job.detail = LINK_RESTORED_AWAITING_OBSERVATION;
         }
     }, 'pm', job.key);

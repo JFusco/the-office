@@ -1,4 +1,4 @@
-import { LinkObservationConflict, linkRepairEpisode, MISSING_NATIVE_LINK } from '../repairs/bot-redo/link-wait';
+import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, linkRepairEpisode, MISSING_NATIVE_LINK } from '../repairs/bot-redo/link-wait';
 import { recheckMajorValidation } from '../readiness/major-upgrades/validation-recheck';
 import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
 import { runtimeOnly } from '../../triage/work-authority';
@@ -178,6 +178,8 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
             }
         }
         finally {
+            if (job.stage === 'merge' && job.status === 'blocked' && job.detail === LINK_RESTORED_AWAITING_OBSERVATION)
+                job.detail = 'Native issue link restored. The replacement is still blocked at merge.';
             // An applied result replaces the record. A discarded result leaves the prior evidence to withdraw here.
             if (priorDiagnosis && job.failedCheckDiagnosis === priorDiagnosis) {
                 if (priorDiagnosis.visible) job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };

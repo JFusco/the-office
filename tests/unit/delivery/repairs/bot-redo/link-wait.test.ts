@@ -3,6 +3,7 @@ import { currentOutbox } from '../../../../../server/conversations/current-outbo
 import { commentMarkdown } from '../../../../../server/comments/readable-comment';
 import { linkRepairPending, MISSING_NATIVE_LINK } from '../../../../../server/delivery/repairs/bot-redo/link-wait';
 import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
+import { statusRevision } from '../../../../../server/delivery/stopped-card/status-revision';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
 import { runStoppedCardRequest } from '../../../../../server/delivery/stopped-card/reconcile';
 import type { GitHubDelivery } from '../../../../../server/delivery/pipeline/github-delivery';
@@ -65,7 +66,75 @@ test.each([true, false])('H3 with native link=%s suppresses the original Block e
     expect(f.state.comments).toEqual([]);
 });
 
-test.each(['block', 'comment'] as const)('a link wait reads the original %s after the live stop changes', async operation => {
+test('a settled link repair exposes the replacement stop when merges are disabled', async () => {
+    const f = await pinReplacement();
+    await f.observe();
+    expect(f.redo.linkWait).toBeDefined();
+    const { pr, issue, bot, branch, issueUrl } = f.redo;
+    f.adoption.redos!.push({ sha: H2, pr, issue, bot, branch, issueUrl, firstSeenAt: f.store.clock.now().toISOString() });
+    f.pr.mergeable = false;
+    f.store.state.coordination!.merges!.enabled = false;
+    f.state.nativeLinks[pr] = true;
+    const writes = structuredClone(f.state.mutations);
+
+    for (let i = 0; i < 3; i++) {
+        await f.observe();
+        expect(f.redo.settled?.replacement).toBe(H2);
+        expect(f.redo.linkWait).toBeUndefined();
+        expect(f.job.status).toBe('blocked');
+        expect(f.job.mergeCommit).toBeFalsy();
+        expect(currentOutbox(f.store).filter(a => a.id === 'ticket-job:' + f.job.id && a.status === 'open')).toHaveLength(1);
+        scheduleStoppedCards(f.store);
+        expect(f.job.stoppedCard?.phase).toBe('pending');
+        expect(f.store.state.coordination!.requests).toHaveLength(1);
+        expect(f.store.state.coordination!.requests![0].head).toBe(f.job.stoppedCard?.id);
+    }
+    expect(f.state.mutations).toEqual(writes);
+});
+
+test('native link restoration waits for verified commits at the replacement head', async () => {
+    const f = await pinReplacement();
+    await f.observe();
+    const wait = structuredClone(f.redo.linkWait);
+    expect(wait).toBeDefined();
+    const pr = f.job.pr, [commit] = f.state.prCommits[pr] as Record<string, unknown>[];
+    f.state.nativeLinks[pr] = true;
+    f.state.prCommits[pr] = [{ ...commit, sha: H1 }];
+    const writes = structuredClone(f.state.mutations);
+
+    for (let i = 0; i < 2; i++) {
+        f.advance(65);
+        await f.poll();
+        await f.observe();
+        expect(f.redo.linkWait).toEqual(wait);
+        expect(f.redo.settled).toBeUndefined();
+        expect(f.job).toMatchObject({ status: 'blocked', head: H1 });
+    }
+    f.state.prCommits[pr] = [{ ...commit, author: { login: 'foreign' } }];
+    await f.observe();
+    expect(f.redo.settled).toBeUndefined();
+    expect(f.job).toMatchObject({ status: 'blocked', head: H1 });
+
+    f.state.prCommits[pr] = [commit];
+    await f.poll();
+    await f.observe();
+    expect(f.redo.linkWait).toBeUndefined();
+    expect(f.redo.settled?.replacement).toBe(H2);
+    expect(f.job).toMatchObject({ status: 'queued', head: H2 });
+    expect(f.state.mutations).toEqual(writes);
+});
+
+async function saveMoveReceipt(f: Awaited<ReturnType<typeof pinReplacement>>, id: string) {
+    const { item, field } = f.job.stoppedCard!.route!;
+    const receipt = { item, ...await statusRevision(f.store, f.execute, item, field) };
+    f.store.updateEffect(id, 'uncertain', effect => { effect.receipt = receipt; });
+    return receipt;
+}
+
+test.each([
+    ['block', 'receiptless'], ['block', 'saved receipt'], ['block', 'changed revision'],
+    ['comment', 'original route'], ['comment', 'missing route'], ['comment', 'changed item'], ['comment', 'changed field'],
+] as const)('a link wait reads the original %s after the live stop changes (%s)', async (operation, binding) => {
     const f = await pinReplacement();
     Object.assign(f.job, { status: 'blocked', detail: 'Earlier merge stop' });
     scheduleStoppedCards(f.store);
@@ -74,6 +143,7 @@ test.each(['block', 'comment'] as const)('a link wait reads the original %s afte
     f.state.loseResponse = (_, args) => operation === 'block' ? args[1] === 'graphql' : args.includes('POST');
     await expect(run(f.delivery)).rejects.toThrow('Synthetic lost response');
     f.state.loseResponse = () => false;
+    const receipt = binding === 'saved receipt' || binding === 'changed revision' ? await saveMoveReceipt(f, id) : undefined;
     const original = f.store.getEffect(id)!;
     expect(original.status).toBe('uncertain');
     expect(original.dispatchedAt).toBeTruthy();
@@ -87,14 +157,42 @@ test.each(['block', 'comment'] as const)('a link wait reads the original %s afte
     expect(linkRepairPending(f.store.state, f.job, f.store.clock.now())).toBe(true);
     scheduleStoppedCards(f.store);
     expect(request.status).toBe('queued');
+    if (binding === 'changed revision') {
+        f.state.cards[0].editedAt = f.store.clock.now().toISOString();
+        await expect(run(f.delivery)).rejects.toThrow('is unverified after read-back');
+        expect(f.store.getEffect(id)).toEqual(original);
+        expect(f.redo.linkWait).toEqual(wait);
+
+        f.state.nativeLinks[f.job.pr] = true;
+        await f.observe();
+        expect(f.redo.settled?.replacement).toBe(H2);
+        await expect(run(f.delivery)).rejects.toThrow('is unverified after read-back');
+        expect(f.store.getEffect(id)).toEqual(original);
+        expect(f.state.cards[0].status).toBe(card.route!.block);
+        expect(f.state.mutations).toEqual(writes);
+        return;
+    }
+    const route = card.route;
+    if (binding === 'missing route') delete card.route;
+    if (binding === 'changed item') card.route = { ...route!, item: 'other-item' };
+    if (binding === 'changed field') card.route = { ...route!, field: 'other-field' };
+    if (card.route !== route) {
+        await expect(run(f.delivery)).rejects.toThrow('Missing settled board move and comment for the original stopped card');
+        expect(f.store.getEffect(id)).toEqual(original);
+        expect(card.phase).toBe('moved');
+        expect(f.state.mutations).toEqual(writes);
+        card.route = route;
+    }
     await run(f.delivery);
     expect(f.store.getEffect(id)).toMatchObject({ status: 'verified', dispatchedAt: original.dispatchedAt,
         payload: original.payload, expectedState: original.expectedState });
+    if (receipt) expect(f.store.getEffect(id)?.receipt).toEqual(receipt);
+    if (operation === 'comment') expect(card.phase).toBe('commented');
     expect(f.state.mutations).toEqual(writes);
     expect(f.redo.linkWait).toEqual(wait);
 });
 
-test.each(['original', 'changed card', 'mismatched intent'] as const)('a link wait reads the saved lane return with %s', async binding => {
+test.each(['original', 'changed card', 'mismatched intent', 'saved receipt', 'changed revision'] as const)('a link wait reads the saved lane return with %s', async binding => {
     const f = await pinReplacement();
     Object.assign(f.job, { status: 'blocked', detail: 'Earlier merge stop' });
     scheduleStoppedCards(f.store);
@@ -109,6 +207,7 @@ test.each(['original', 'changed card', 'mismatched intent'] as const)('a link wa
     f.state.loseResponse = () => false;
     expect(f.state.cards[0].status).toBe(card.route!.source);
     const id = `harness:${f.job.id}:stopped-card:${card.id}:return`;
+    const receipt = binding === 'saved receipt' || binding === 'changed revision' ? await saveMoveReceipt(f, id) : undefined;
     const original = f.store.getEffect(id)!;
     expect(original).toMatchObject({ status: 'uncertain', target: `${card.route!.project}:${card.route!.item}` });
     expect(original.dispatchedAt).toBeTruthy();
@@ -135,14 +234,18 @@ test.each(['original', 'changed card', 'mismatched intent'] as const)('a link wa
     } else if (binding === 'mismatched intent') {
         f.store.updateEffect(id, 'uncertain', effect => { effect.target = 'project:other'; });
         await expect(run(f.delivery)).rejects.toThrow('differs from its original board intent');
+    } else if (binding === 'changed revision') {
+        f.state.cards[0].editedAt = f.store.clock.now().toISOString();
+        await expect(run(f.delivery)).rejects.toThrow('is unverified after read-back');
     } else {
         await run(f.delivery);
         expect(f.store.getEffect(id)?.receipt).toMatchObject({ item: card.route!.item, option: card.route!.source });
     }
     expect(f.store.getEffect(id)).toMatchObject({
-        status: binding === 'original' ? 'verified' : 'uncertain', dispatchedAt: original.dispatchedAt,
+        status: binding === 'original' || binding === 'saved receipt' ? 'verified' : 'uncertain', dispatchedAt: original.dispatchedAt,
         payload: original.payload, expectedState: original.expectedState,
     });
+    if (receipt) expect(f.store.getEffect(id)?.receipt).toEqual(receipt);
     expect(f.state.mutations).toEqual(writes);
     expect(f.redo.linkWait).toEqual(wait);
 });
