@@ -1,3 +1,4 @@
+import { settleMajors } from '../../../../../server/delivery/intake/dependency-bots/settle-major';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -48,8 +49,26 @@ function fixture({ job = true, head = HEAD, count = 2 } = {}) {
     });
     const read = () => ownerLanding({ store, api, execute }, a, pull, tracker);
     const observe = () => observeReservations(store, execute, []);
-    return { store, read, observe, a, pull, tracker, event, links, runs, page, compare, landed, local, execute, handoff, data, endpoints, api };
+    return { delivery: f.delivery, store, read, observe, a, pull, tracker, event, links, runs, page, compare, landed, local, execute, handoff, data, endpoints, api };
 }
+
+test.each([true, false])('an owner merge waits for its exact landing then settles once, with job %s', async job => {
+    const { delivery, store, execute, a, runs } = fixture({ job, head: BASE });
+    store.state.coordination!.enabled = true;
+    Object.assign(delivery, { execute });
+    runs[0].conclusion = 'failure';
+    await settleMajors(delivery);
+    expect(a.majorSettlement).toBeUndefined();
+    expect(a.majorFollowup).toContain('failed');
+    runs[0].conclusion = 'success';
+    await settleMajors(delivery);
+    expect(a.majorSettlement?.proof, a.majorFollowup).toMatchObject({ outcome: 'merged', head: BASE, landing: { status: 'passed' } });
+    const original = structuredClone(a.majorSettlement);
+    await settleMajors(delivery);
+    expect(a.majorSettlement).toEqual(original);
+    expect(store.state.coordination?.notices?.entries ?? []).toEqual([]);
+    expect(execute.mock.calls.every(([, , options]) => options.readOnly)).toBe(true);
+});
 
 test.each([
     { head: BASE, count: 3 }, { head: BASE, count: 2 }, { head: HEAD, count: 2 }, { head: BASE, count: 2, job: false },
@@ -408,3 +427,39 @@ test('real Git reconstructs a squash tree in disposable storage', async () => {
     expect(await landingIntegration(source, merge, missingHead)).toEqual({ tip: merge, base, tree: baseTree });
     expect(await inventory()).toEqual(before);
 });
+
+// The seven initial stops and thirteen upgrades. Only the provider shape and end state are reproduced.
+const stopped = [
+    ['qa', false], ['published', true], ['qa', true], ['pre-qa', true], ['qa', true], ['qa', true], ['review', true],
+    ['qa', true], ['sandbox', true], ['qa', true], ['sandbox', true], ['qa', false], ['sandbox', false],
+    ['qa', false], ['qa', false], ['qa', false], ['qa', false], ['qa', false], ['qa', false], ['qa', true],
+] as const;
+test.each(stopped.map(([stop, changed], i) => ({ stop, changed, i })))(
+    'history $i preserves $stop evidence with head change $changed', async ({ stop, changed, i }) => {
+        const { delivery, store, execute, a } = fixture({ head: changed ? BASE : HEAD });
+        const c = store.state.coordination!, job = delivery.jobs[0];
+        c.enabled = true;
+        Object.assign(delivery, { execute });
+        const published = stop === 'published';
+        const review = stop === 'review';
+        Object.assign(job, { head: HEAD, status: 'blocked', existingPR: !published, stage: review ? 'lead-pr' : published ? 'merge' : 'validate',
+            detail: 'Original stop', steps: review || stop === 'qa' ? [{ stage: review ? 'major-review' : 'major-checks',
+                result: { receipts: [], outcome: 'blocked', blocker: 'Retain this finding' } }] : [] });
+        if (!published && i % 2) a.status = 'withdrawn';
+        if (stop !== 'pre-qa' && !published) store.state.workLog = [{ id: 'worker', requestId: job.id, ticket: job.key,
+            status: stop === 'sandbox' ? 'completed' : 'blocked', executionStatus: 'completed', endedAt: at,
+            stage: review ? 'github-major-review' : 'github-major-checks' } as never];
+        const before = structuredClone({ steps: job.steps, workLog: store.state.workLog });
+        await settleMajors(delivery);
+        await settleMajors(delivery);
+        expect({ steps: job.steps, workLog: store.state.workLog }).toEqual(before);
+        if (published) {
+            expect(a.majorSettlement).toBeUndefined();
+            expect(job.status).toBe('blocked');
+            expect(a.majorFollowup).toMatch(/history/);
+        } else {
+            expect(job.status, a.majorFollowup).toBe('cancelled');
+            expect(a.majorSettlement?.proof).toMatchObject({ outcome: 'merged', head: changed ? BASE : HEAD });
+        }
+        expect(execute.mock.calls.every(([, , options]) => options.readOnly)).toBe(true);
+    });

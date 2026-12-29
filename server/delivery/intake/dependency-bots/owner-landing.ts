@@ -78,10 +78,10 @@ async function completedClosure(source: Source, pull: any, tracker: any): Promis
 /** Read-only. A changed head is evidence of what the owner landed, never of what the Office tested. */
 export async function ownerLanding(source: Source, record: DependabotAdoption, pull: any, tracker: any): Promise<LandingVerdict> {
     const { store } = source, { repository, target } = store.project;
-    const subject = majorReservation(store.state, record), job = subject?.job;
+    const subject = majorReservation(store.state, record, true), job = subject?.job;
     try {
         if (!subject || subject.conflict || !store.state.coordination?.adoptions?.includes(record) ||
-            !job && record.status !== 'adopted' || !target ||
+            !job && !record.majorAdmission && record.status !== 'adopted' || !target ||
             pull?.number !== record.pr || pull.html_url !== subject.url || !pull.node_id || !pinCourierAccount(pull.user) ||
             pull.base?.repo?.full_name !== repository || pull.base.ref !== target ||
             pull.head?.repo?.full_name !== repository || pull.head.ref !== record.majorBranch || !oid(pull.head.sha) ||

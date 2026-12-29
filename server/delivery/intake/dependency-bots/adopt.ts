@@ -1,4 +1,5 @@
-import { majorBranch, majorTurn } from './major-lane';
+import { admittedMajor, admitMajor, majorBranch, majorTurn } from './major-lane';
+import { guardMajorTurn, verifyMajorTurn, type SettlementContext } from './settle-major';
 import { observeReservations } from './observe-reservations';
 import { holdReason } from '../../../office/project-holds';
 import { handsOff } from '../../harness/scope';
@@ -32,7 +33,7 @@ type PendingLink = (record: DependabotAdoption) => Promise<PendingTrackerLink>;
  * Adoption never stops the rest of the poll: its own failures are recorded on the adoption.
  * With `underWay` (a GitHub quota hold) only those records are adopted; no new PR is taken up.
  */
-export async function adoptDependencyBot(store: Store, execute: Execute, jobs: TicketJob[], pickup: PickupPolicy, bot: DependencyBot, inventory?: PullInventory, underWay?: (record: DependabotAdoption) => boolean, pendingLink?: PendingLink): Promise<void> {
+export async function adoptDependencyBot(store: Store, execute: Execute, jobs: TicketJob[], pickup: PickupPolicy, bot: DependencyBot, inventory?: PullInventory, underWay?: (record: DependabotAdoption) => boolean, pendingLink?: PendingLink, context?: SettlementContext): Promise<void> {
     const handsOffProject = handsOff(store);
     if (!handsOffProject || store.state.paused || store.state.draining)
         return;
@@ -42,6 +43,7 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
     let pulls: any[];
     try { pulls = await bot.openPulls(store, execute, inventory); }
     catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PRs could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); return; }
+    for (const r of records) if (r.status === 'adopted') admitMajor(records, r);
     withdrawStale(store, records, pulls, bot);
     const taken = (p: any) => !underWay || records.some(record => record.pr === p.number && underWay(record));
     if (pickup.enabled && (!underWay || records.some(underWay))) {
@@ -53,8 +55,14 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         const eligible = ready.filter(taken);
         const ordered = [...eligible.filter(p => !major(p)), ...eligible.filter(major).sort((a, b) => a.number - b.number)];
         for (const p of ordered) {
-            if (major(p) && !majorTurn(records, jobs, p.number)) continue;
-            await adoptOne(store, execute, records, p, pickup, guard, bot, auto, inventory);
+            if (major(p)) {
+                const prior = records.find(r => r.pr === p.number);
+                if (prior?.majorSettlement || !majorTurn(records, jobs, p.number)) continue;
+                if ((!prior || !admittedMajor(prior, jobs)) && !(await verifyMajorTurn(context, records))) break;
+                if (!majorTurn(records, jobs, p.number) || store.state.paused || store.state.draining) continue;
+            }
+            const turn = major(p) ? guardMajorTurn(context, records, p.number) : undefined;
+            await adoptOne(store, execute, records, p, pickup, () => { guard(); turn?.(); }, bot, auto, inventory);
         }
     }
     await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
@@ -70,7 +78,7 @@ function settle(store: Store, record: DependabotAdoption, status: DependabotAdop
 async function adoptOne(store: Store, execute: Execute, records: DependabotAdoption[], p: any, pickup: PickupPolicy, guard: Guard, bot: DependencyBot, auto = false, inventory?: PullInventory): Promise<void> {
     const pr = { ...dependabotPR(p), bot: bot.id };
     let record = records.find(r => r.pr === pr.number);
-    if (record?.status === 'adopted' || holdReason(store.project, `GH-${pr.number}`))
+    if (record?.status === 'adopted' || record?.majorSettlement || holdReason(store.project, `GH-${pr.number}`))
         return;
     if (auto && !record) {
         // A failed read leaves no record: this PR is qualified again next poll, and the other PRs and bots still run.
@@ -98,6 +106,12 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
         if (!closesIssue(pr.body, issue.number))
             await linkPR(store, execute, record, pr, issue.number, writeGuard, inventory);
         await ensureReviewCards(store, execute, record, issue, pr.number, pickup.status, writeGuard);
+        if (record.majorBranch && record.bot === 'pin-courier') {
+            guard();
+            admitMajor(records, record, pr.head);
+            for (const prior of records)
+                if (prior.majorSettlement && !prior.majorSettlement.successor) prior.majorSettlement.successor = record.id;
+        }
         settle(store, record, 'adopted', `${bot.label} PR #${pr.number} adopted through #${issue.number}; required GitHub checks and repository rules govern its Office merge${record.majorBranch ? ' after paired regression checks and independent review' : ', without an added review or QA cycle'}.`, `${bot.id}-adopted`);
     }
     catch (error) {
@@ -107,7 +121,8 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
 
 /** A refusal, block or unfinished adoption whose PR closed (merged, superseded or abandoned) no longer needs Joe. */
 function withdrawStale(store: Store, records: DependabotAdoption[], pulls: any[], bot: DependencyBot): void {
-    for (const record of records.filter(r => ['refused', 'blocked', 'adopting'].includes(r.status) && !pulls.some(p => p.number === r.pr)))
+    for (const record of records.filter(r => ['refused', 'blocked', 'adopting'].includes(r.status) &&
+        !(r.majorBranch && admittedMajor(r, store.state.coordination?.jobs ?? [])) && !pulls.some(p => p.number === r.pr)))
         settle(store, record, 'withdrawn', `${bot.label} PR #${record.pr} is no longer open; its adoption follow-up is withdrawn.`, `${bot.id}-withdrawn`);
 }
 
@@ -168,5 +183,6 @@ function headGuard(store: Store, execute: Execute, pull: any, bot: DependencyBot
         if (current.state !== 'open' || current.head?.sha !== pull.head?.sha || current.head?.ref !== pull.head?.ref) throw new Error(`${bot.id} head changed before adoption write`);
         const refused = await bot.refusal(store, execute, current);
         if (refused) throw new Error(refused);
+        guard();
     };
 }

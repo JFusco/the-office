@@ -6,7 +6,7 @@ import { stoppedRecord } from '../../../incidents/sources/stopped-record';
 import { holdReason } from '../../../office/project-holds';
 import type { UnsettledEffects } from '../../../operations/stale-records';
 import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
-import { majorBranch, majorClosed } from './major-lane';
+import { holdsMajor, majorBranch } from './major-lane';
 
 export const trackerClosureDetail = 'The pull request closed while its tracker stayed open.';
 export const dependentWorkDetail = 'Other delivery work is still waiting for this job to complete.';
@@ -85,10 +85,9 @@ export function hasActiveReservationAssignment(state: OfficeSnapshot, subject: M
 }
 
 /** The same reservation that prevents a later major from starting. A stopped job alone is not a reservation. */
-export function majorReservation(state: OfficeSnapshot, record: DependabotAdoption) {
+export function majorReservation(state: OfficeSnapshot, record: DependabotAdoption, historical = false) {
     const { project, coordination } = state;
-    if (record.bot !== 'pin-courier' || !record.majorBranch || record.status === 'refused' ||
-        record.status === 'withdrawn' || majorClosed(record, coordination?.jobs ?? [])) return;
+    if (record.bot !== 'pin-courier' || !record.majorBranch || !historical && !holdsMajor(record, coordination?.jobs ?? [])) return;
     const { id, pr, issue, majorBranch: branch } = record;
     const url = `https://github.com/${project?.repository}/pull/${pr}`;
     const key = Number.isSafeInteger(issue) && issue > 0 ? `GH-${issue}` : '';

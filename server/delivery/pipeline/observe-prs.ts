@@ -1,3 +1,4 @@
+import { externalMajor, settleMajors } from '../intake/dependency-bots/settle-major';
 import { recheckMajorValidation } from '../readiness/major-upgrades/validation-recheck';
 import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
 import { runtimeOnly } from '../../triage/work-authority';
@@ -27,14 +28,13 @@ import { withoutPackageAgeDetail } from '../../../src/contracts/failed-check-dia
 import type { GitHubDelivery } from './github-delivery';
 import type { DependencyStores } from './dependencies';
 
-export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores) {
+export async function observe(this: GitHubDelivery, dependencyStores?: () => DependencyStores, inventory?: import('../intake/shared-pr-inventory').PullInventory | false) {
     const background = !runtimeOnly(this.store.state.coordination!);
     // A step outside `background` reads only the jobs this project may run (`observableJobs`), so it also serves a
     // project in runtime-only triage. wiki/guides/office-process.md ("Runtime-only triage") lists the ones that stay out.
-    if (background) {
-        await retireBotClosedPRs(this);
-        await retireInactiveDeliveries(this);
-    }
+    if (background) await retireBotClosedPRs(this);
+    if (inventory !== false) await settleMajors(this, dependencyStores, inventory);
+    if (background) await retireInactiveDeliveries(this);
     await retireExternalDeliveries(this);
     await settleOwnerMergedStopped(this, dependencyStores);
     if (background) {
@@ -50,6 +50,7 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
         const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
         try {
             const p = await this.verifyPR(job);
+            if ((p.merged_at || p.state === 'closed') && externalMajor(this.store, job)) continue;
             if (p.merged_at) {
                 job.status = 'watching';
                 job.mergeCommit = p.merge_commit_sha;

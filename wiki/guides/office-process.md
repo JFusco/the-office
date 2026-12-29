@@ -261,7 +261,19 @@ commit cannot stand in for passing push checks on the merge itself. The
 Office keeps the first failed result when checks run again. A changed head
 does not inherit earlier QA. The Office compares a clean integration when
 the historical inputs are available and reports a conflicting tree.
-This evidence alone neither runs closeout nor releases a place in the queue.
+The Office then checks the original assignment and other projects for work
+that still depends on it. It confirms the evidence again before recording
+an owner merge and releasing that upgrade's place. It keeps prior QA,
+notices, time records, checkout cleanup and board history intact.
+
+When the project owner closes the PR without merging it and the matching
+tracker is closed, the Office records **Declined**. It checks the latest
+close event and any reopening. An unmerged PR needs no push checks. Neither
+owner outcome grants Office QA, merge or closeout credit. A changed head
+or later refusal keeps the original place until the outcome is verified.
+The Office checks the receipt before admitting one successor, including
+when an earlier refusal qualifies again. A later conflicting observation
+needs a follow-up and never cancels work already admitted.
 
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
