@@ -110,6 +110,19 @@ test.each(['actor', 'reopened', 'ambiguous', 'tracker', 'unavailable', 'late hol
         expect(job!.status).toBe('blocked');
     });
 
+test('a local parent link still needs this job before the legacy field migrates to a prerequisite', async () => {
+    const { a, delivery, job, read } = setup();
+    const child = { id: 'child', key: 'GH-7', pr: 8, dependsOnPR: a.pr, status: 'queued' } as TicketJob;
+    delivery.jobs.push(child);
+    await read();
+    expect(a.majorSettlement).toBeUndefined();
+    expect(job!.status).toBe('blocked');
+    expect(a.majorFollowup).toMatch(/depends/);
+    child.status = 'cancelled';
+    await read();
+    expect(a.majorSettlement?.proof.outcome).toBe('declined');
+});
+
 test.each(['id', 'key'] as const)('a prerequisite by %s in another project preserves the job', async field => {
     const { a, job, delivery, stores } = setup();
     const other = fakeGitHub().store;

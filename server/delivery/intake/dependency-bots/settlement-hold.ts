@@ -38,9 +38,9 @@ export function settlementHold(delivery: GitHubDelivery, record: DependabotAdopt
         h.stoppedCard && !['commented', 'released'].includes(h.stoppedCard.phase))))
         return 'An earlier delivery still has work to finish or a change to verify.';
     const dependencies = stores(), now = store.clock.now();
-    if ([...dependencies.values()].some(s => s.state.coordination?.jobs?.some(other =>
+    if (subject.evidence.job?.dependentWork || [...dependencies.values()].some(s => s.state.coordination?.jobs?.some(other =>
         other !== job && !['cancelled', 'completed'].includes(other.status) && (s === store && other.ciFollowupKey === key ||
-        other.prerequisites?.some(p => p.condition === 'job-completed' && p.target.projectId === store.project.id &&
+        other.prerequisites?.some(p => p.condition === 'job-completed' && p.target.kind === 'delivery' && p.target.projectId === store.project.id &&
             (p.target.id === key || history.some(h => h.id === p.target.id))))))) return 'Another delivery still depends on this one.';
     if (job) {
         if (job.status === 'working' || job.status === 'completed' || job.mergeIntentId || job.mergeAttempt ||
