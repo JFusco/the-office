@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { trackerClosureDetail } from '../../../server/delivery/intake/dependency-bots/major-reservation';
 import { sourceVersions } from '../../../server/incidents/cited-sources';
 import { invalidateDismissals } from '../../../server/incidents/dismissal-validity';
 import { IncidentLedger } from '../../../server/incidents/incident-ledger';
@@ -425,6 +426,21 @@ test('an intake review is reported once, by stopped work when it can, and by the
     syncIncidents(later_.ledger, office(observe(s, [reviewing('12'), reviewing('13')])), AT, undefined, loud);
     expect(subjects(later_.ledger)).toEqual(['intake/12:open', 'intake/13:open']);
     expect(syncIncidents(later_.ledger, office(withoutProgression(observe(s, [], later(1)))), later(1), undefined, () => {})).toEqual({ events: [], incidents: [] });
+});
+
+test.each(['wait', 'decision'] as const)('a major reservation %s preserves intake reporting during a stopped-work outage', reason => {
+    const { ledger: l } = ledger(), s = store(), report = vi.fn();
+    s.state.coordination!.listener.reviews = [{ ...review('12'), summary: '', startedAt: '', owner: '', status: 'blocked' }];
+    const { id: project, repository, target } = s.project;
+    const at = AT.toISOString(), branch = 'renovate/office-major-example';
+    s.state.coordination!.adoptions = [{ id: 'holding', bot: 'pin-courier', pr: 41, issue: 42, status: 'adopted',
+        url: `https://github.com/${repository}/pull/41`, majorBranch: branch, title: '', detail: '', at,
+        ...(reason === 'decision' && { reservationObservation: { project, repository, target, adoption: 'holding', branch,
+            pr: 41, issue: 42, at, pull: 'closed', tracker: 'open', reason, detail: trackerClosureDetail, next: 'Check the tracker.' } }) }];
+    syncIncidents(l, office(withoutProgression(observe(s))), AT, undefined, report);
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/stoppedWork.*projection unavailable/));
+    expect(subjects(l)).toEqual(['outbox/assignment:12:open',
+        ...(reason === 'decision' ? ['outbox/major-reservation:41:open'] : [])]);
 });
 
 test('unreadable stopped work supplies no fresh coverage for an unreadable outbox', () => {
