@@ -254,6 +254,15 @@ when the Office has no work in progress for it.
 The explanation grants no permission to admit another upgrade or change
 GitHub, and a missing PR in a list proves neither a merge nor a decline.
 
+For an owner merge, the Office checks the original tracker and its latest
+closure, the final PR head and the commit that reached the target. A manual
+tracker closure also needs GitHub's link back to this PR. A later green
+commit cannot stand in for passing push checks on the merge itself. The
+Office keeps the first failed result when checks run again. A changed head
+does not inherit earlier QA. The Office compares a clean integration when
+the historical inputs are available and reports a conflicting tree.
+This evidence alone neither runs closeout nor releases a place in the queue.
+
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
 positive test and a negative control. The harness exports both revisions,

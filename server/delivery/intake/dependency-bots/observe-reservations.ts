@@ -5,16 +5,21 @@ import type { Store } from '../../../store/store';
 import { currentOutbox } from '../../../conversations/current-outbox';
 import { unsettledEffects } from '../../../operations/unsettled-effects';
 import type { Execute } from '../../board/project-graphql';
+import { failedTargetRun } from '../../closeout/target-push';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../dependabot/qualify';
 import { pinCourierTracker } from '../dependabot/tracking-issue';
 import {
     competingAssignment, hasActiveReservationAssignment, jobIdentity, majorReservation, reservationFactConflict, reservationHeld,
     reservationHold, reservationWriteUnsettled, trackerClosureDetail, unconfirmedReservationWrite, withReservationConflict,
-    type MajorReservation, type ReservationFacts as Facts,
+    type MajorReservation, type ReservationFacts,
 } from './major-reservation';
 import { pinCourierAccount } from './pin-courier-account';
 
+import { ownerLanding } from './owner-landing';
+import { landingExplanation } from './landing-explanation';
+
+type Facts = ReservationFacts & Pick<ReservationObservation, 'landing' | 'failedPush' | 'integrationConflict'>;
 const slotClearance = 'The slot stays occupied until a verified closeout of a matching merge or a verified withdrawal.';
 
 const fullSha = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
@@ -50,11 +55,16 @@ async function readReservationRecord(store: Store, execute: Execute, path: strin
     }
 }
 
+function sameReservation<T extends Pick<ReservationObservation, keyof MajorReservation['evidence']>>(
+    prior: T | undefined, { job, dependentPull, ...identity }: MajorReservation['evidence'],
+): prior is T {
+    return !!prior && Object.entries(identity).every(([key, value]) => prior[key as keyof typeof identity] === value);
+}
+
 /** Reuse the open inventory and settled merges. Tracker state can still change. */
-async function readFacts(store: Store, execute: Execute, pulls: any[], subject: MajorReservation, prior?: ReservationObservation): Promise<Facts> {
+async function readFacts(store: Store, execute: Execute, pulls: any[], subject: MajorReservation, record: DependabotAdoption, prior?: ReservationObservation): Promise<Facts> {
     if (subject.conflict) return { pull: 'unknown' };
-    const { job, dependentPull, ...identity } = subject.evidence;
-    const { pr, issue, target } = identity;
+    const { job, pr, issue, target } = subject.evidence;
     const matches = pulls.filter(p => p.number === pr);
     if (matches.length) {
         const [first, ...others] = matches;
@@ -62,10 +72,9 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
         return facts.pull === 'open' && others.every(pull => isDeepStrictEqual(pullFacts(pull, subject), facts))
             ? facts : { pull: 'conflict' };
     }
-    const sameAdoption = prior && Object.entries(identity).every(([key, value]) =>
-        prior[key as keyof typeof identity] === value);
+    const sameAdoption = sameReservation(prior, subject.evidence);
     const matchingPrior = sameAdoption && isDeepStrictEqual(jobIdentity(prior.job), jobIdentity(job)) ? prior : undefined;
-    let facts: Facts;
+    let facts: Facts, pull: any;
     if (sameAdoption && target && prior.pull === 'merged' && fullSha(prior.head) && fullSha(prior.merge))
         facts = { pull: 'merged', head: prior.head, merge: prior.merge };
     else {
@@ -74,19 +83,48 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
             const { pull, tracker, head, merge } = matchingPrior;
             return { pull, ...(tracker && { tracker }), ...(head && { head }), ...(merge && { merge }) };
         }
+        pull = response;
         facts = pullFacts(response, subject);
     }
     if (facts.pull !== 'closed' && facts.pull !== 'merged') return facts;
     const tracker = await readReservationRecord(store, execute, `issues/${issue}`);
     if (tracker === undefined) {
         const samePull = matchingPrior?.pull === facts.pull && matchingPrior.head === facts.head && matchingPrior.merge === facts.merge;
-        return { ...facts, tracker: (samePull && matchingPrior.tracker) || 'unknown' };
+        return { ...facts, tracker: (samePull && matchingPrior.tracker) || 'unknown',
+            ...(samePull && matchingPrior.landing && { landing: { status: 'unavailable' } }) };
     }
     try {
-        if (pinCourierTracker(store, tracker, pr, issue) && ['open', 'closed'].includes(tracker.state))
-            return { ...facts, tracker: tracker.state };
-    } catch { /* Tracker identity validation can report ambiguity. */ }
-    return { ...facts, tracker: 'conflict' };
+        if (!pinCourierTracker(store, tracker, pr, issue) || !['open', 'closed'].includes(tracker.state))
+            return { ...facts, tracker: 'conflict' };
+    } catch { return { ...facts, tracker: 'conflict' }; }
+    facts.tracker = tracker.state;
+    if (facts.pull === 'merged' && facts.tracker === 'closed' && tracker.node_id) {
+        pull ??= await readReservationRecord(store, execute, 'pulls/' + pr);
+        if (!fullSha(pull?.head?.sha) || !fullSha(pull?.merge_commit_sha))
+            return { ...facts, landing: { status: 'unavailable' } };
+        if (pull.head.sha !== facts.head || pull.merge_commit_sha !== facts.merge)
+            return { ...facts, landing: { status: 'identity' } };
+        facts.landing = await ownerLanding({ store, execute, api: path => readRepo(store, execute, path) }, record, pull, tracker);
+    }
+    return facts;
+}
+
+function retainIntegrationConflict(facts: Facts, prior?: ReservationObservation) {
+    const proof = facts.landing?.proof;
+    if (proof?.integration.conflict === true) {
+        facts.integrationConflict = proof;
+        return;
+    }
+    const saved = prior?.integrationConflict ?? (prior?.landing?.status === 'conflict' ? prior.landing.proof : undefined);
+    if (!saved || facts.head && facts.head !== saved.head || facts.merge && facts.merge !== saved.merge ||
+        proof && (proof.prNode !== saved.prNode || proof.trackerNode !== saved.trackerNode || proof.integration.conflict === false))
+        return;
+    facts.integrationConflict = saved;
+    if (proof && facts.landing) {
+        // Closure, target containment and push status come from this observation.
+        facts.landing = { ...facts.landing, status: 'conflict',
+            proof: { ...proof, integration: { ...saved.integration, tip: proof.integration.tip } } };
+    }
 }
 
 function explain(store: Store, record: DependabotAdoption, subject: MajorReservation, facts: Facts) {
@@ -117,6 +155,7 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
         return reason('The Office is still working on this upgrade.', 'The Office will check its progress on the next poll.');
     if (facts.tracker === 'open') return reason(trackerClosureDetail,
         `Project owner, check tracker #${record.issue} and close it if the work is finished or declined.`, 'decision');
+    if (facts.landing) return reason(...landingExplanation(facts.landing.status));
     if (facts.pull === 'merged') return reason('The pull request merged and the tracker closed. The major keeps its place until a verified closeout for this merge or a verified withdrawal.',
         'Morgan needs to verify who merged it, which commit landed and whether its checks passed.', 'evidence');
     return reason(`The pull request and tracker closed without a merge. ${slotClearance}`,
@@ -128,12 +167,23 @@ export async function observeReservations(store: Store, execute: Execute, pulls:
     for (const record of store.state.coordination?.adoptions ?? []) {
         const subject = majorReservation(store.state, record);
         if (!subject || store.state.paused || store.state.draining) continue;
-        const facts = await readFacts(store, execute, pulls, subject, record.reservationObservation);
+        const facts = await readFacts(store, execute, pulls, subject, record, record.reservationObservation);
         const current = majorReservation(store.state, record);
         if (store.state.paused || store.state.draining || !store.state.coordination?.adoptions?.includes(record) ||
-            !current || !isDeepStrictEqual(current.evidence, subject.evidence) || current.conflict !== subject.conflict) continue;
-        const observation = { ...current.evidence, ...facts, ...explain(store, record, current, facts) };
+            !current || !sameReservation(current.evidence, subject.evidence) ||
+            !isDeepStrictEqual(jobIdentity(current.evidence.job), jobIdentity(subject.evidence.job)) ||
+            current.conflict !== subject.conflict) continue;
         const prior = record.reservationObservation;
+        const matchingPrior = sameReservation(prior, current.evidence) ? prior : undefined;
+        retainIntegrationConflict(facts, matchingPrior);
+        const savedFailure = matchingPrior?.failedPush;
+        if (savedFailure?.runs.some(failedTargetRun) && (!facts.merge || savedFailure.merge === facts.merge))
+            facts.failedPush = savedFailure;
+        else if (facts.merge) {
+            const failures = facts.landing?.push?.runs.filter(failedTargetRun);
+            if (failures?.length) facts.failedPush = { merge: facts.merge, runs: failures };
+        }
+        const observation = { ...current.evidence, ...facts, ...explain(store, record, current, facts) };
         if (prior && isDeepStrictEqual(prior, { ...observation, at: prior.at })) continue;
         store.transaction(() => {
             record.reservationObservation = { ...observation, at: store.clock.now().toISOString() };
