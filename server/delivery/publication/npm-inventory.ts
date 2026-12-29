@@ -4,7 +4,7 @@ import type { Execute } from './original-git';
 import { indeterminate } from './release-marker-stop';
 
 /** The npm versions whose `pack --dry-run --json` output the Office reads. */
-export const SUPPORTED_NPM = new Set(['11.9.0']);
+export const SUPPORTED_NPM = new Set(['11.9.0', '11.12.1']);
 /** The production pack: no tarball, machine output, no lifecycle script, no network. */
 export const PACK_FLAGS = ['--dry-run', '--json', '--ignore-scripts', '--offline'] as const;
 

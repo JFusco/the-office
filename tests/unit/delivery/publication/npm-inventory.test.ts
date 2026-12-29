@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { assertSingleRoot, packInventory, parsePack, resolveNpm, snapshotManifest } from '../../../../server/delivery/publication/npm-inventory';
 import { ReleaseMarkerRefusal } from '../../../../server/delivery/publication/release-marker-stop';
-import { fakeToolchain, genuinePack, genuinePaths } from '../support/marker-repo';
+import { fakeToolchain, genuinePack, genuinePaths, npmRunner } from '../support/marker-repo';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
@@ -21,9 +22,42 @@ test('the genuine npm 11.9.0 capture of CMS parses to its 69 shipped paths', () 
     expect([...inventory.paths].some(path => path.startsWith('wiki/') || path.startsWith('scripts/'))).toBe(false);
 });
 
-test('the version probe and the pack use the same executable, beside the Office Node, with a complete private environment', async () => {
+// On Node 24.15.0, npm 11.9.0 and 11.12.1 each ran `npm pack --dry-run --json --ignore-scripts --offline`
+// on both exported CMS revisions (49cbd5f6 and 130ad7f1).
+// All four runs returned the same JSON bytes, captured in the fixture and pinned by the SHA-256 assertion below.
+test.each(['11.9.0', '11.12.1'])('npm %s reads the 77-file capture and refuses incomplete coverage', async version => {
+    const root = temp(), tool = fakeToolchain(root), dir = resolve(root, 'rev');
+    const raw = readFileSync(resolve(import.meta.dirname, '../../../fixtures/release-marker/npm-pack-49cbd5f6.json'), 'utf8');
+    expect(createHash('sha256').update(raw).digest('hex')).toBe('0d19bfe47e31ab7552a40d7356500f879ce7b8133236707b5642c83a348564d7');
+    const [pack] = JSON.parse(raw);
+    for (const { path } of pack.files) {
+        mkdirSync(resolve(dir, path, '..'), { recursive: true });
+        writeFileSync(resolve(dir, path), 'fixture');
+    }
+    writeFileSync(resolve(dir, 'package.json'), JSON.stringify({ name: 'cms-field-vocabulary', version: '1.19.0' }));
+    let output = raw;
+    const { execute } = npmRunner(tool, { version, pack: () => output });
+    const resolved = await resolveNpm(execute, root, tool.node);
+    expect(resolved.version).toBe(version);
+    const read = () => packInventory(execute, resolved, dir, root, 'rev');
+    const inventory = await read();
+    expect(inventory.paths.size).toBe(77);
+    expect(inventory.paths.has('package.json')).toBe(true);
+    output = JSON.stringify([{ ...pack, files: pack.files.slice(1) }]);
+    await expect(read()).rejects.toMatchObject({ evidence: { diagnostic: expect.stringContaining('incomplete npm inventory') } });
+});
+
+test.each(['11.12.0', '11.12.2', '11.12.1-beta.1', '11.12.1\n11.9.0'])('npm %s is outside the exact allowlist', async version => {
+    const root = temp(), tool = fakeToolchain(root), runner = npmRunner(tool, { version });
+    await expect(resolveNpm(runner.execute, root, tool.node)).rejects.toMatchObject({
+        evidence: { reason: 'indeterminate', diagnostic: expect.stringContaining('unsupported npm') },
+    });
+    expect(runner.npmCalls().map(call => call.args[1])).toEqual(['--version']);
+});
+
+test.each(['11.9.0', '11.12.1'])('the npm %s version probe and the pack use the same executable, beside the Office Node, with a complete private environment', async version => {
     const root = temp(), tool = fakeToolchain(root), calls: { program: string; args: string[]; options: any }[] = [];
-    const execute = (async (program: string, args: string[], options: any) => { calls.push({ program, args, options }); return args[1] === '--version' ? '11.9.0\n' : JSON.stringify([{ ...CMS, files: [{ path: 'package.json' }], entryCount: 1, bundled: [] }]); }) as any;
+    const execute = (async (program: string, args: string[], options: any) => { calls.push({ program, args, options }); return args[1] === '--version' ? version + '\n' : JSON.stringify([{ ...CMS, files: [{ path: 'package.json' }], entryCount: 1, bundled: [] }]); }) as any;
     const resolved = await resolveNpm(execute, root, tool.node);
     const dir = resolve(root, 'rev'); mkdirSync(dir); writeFileSync(resolve(dir, 'package.json'), JSON.stringify(CMS));
     await packInventory(execute, resolved, dir, root, 'rev');

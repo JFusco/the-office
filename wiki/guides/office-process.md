@@ -1250,7 +1250,7 @@ below. Any other wiring, including a marker mentioned only in a
 README, is indeterminate. Each marked commit is compared with its first parent on its own, so a later
 revert never clears it. Each needed revision is exported through its own Git index into
 `ticket-work/<job>/release-marker/`, verified against its tree (`export-ignore` files included), and
-packed once with the Office's own npm (11.9.0, beside the service's Node):
+packed once with the Office's own npm (11.9.0 or 11.12.1, beside the service's Node):
 `npm pack --dry-run --json --ignore-scripts --offline`, with a private cache and config and no
 workspaces. The scratch folder is removed on every exit. Lifecycle scripts never run and nothing is
 installed. A wrong npm version, a malformed inventory, workspace members or bundled dependencies are
