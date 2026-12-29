@@ -1096,6 +1096,10 @@ export interface HumanAction {
     ownerSteps?: OwnerSteps;
 }
 export interface TeamMessage {
+    /** Only a newly admitted human check has a binding. Legacy messages retain the original boolean. */
+    recheckTarget?: { kind: import('./conversations/recheck').RecheckKind; proof: string; requestedRevision?: string; revision?: string; slackSubject?: string };
+    submittedBodyDigest?: string;
+    recheckNote?: string;
     timing?: QueueTiming[];
     /** Ellis's queued read of Morgan's exact saved answer. */
     itHandoff?: { projectId: string; originalId: string; answerId: string };
@@ -1216,6 +1220,8 @@ export interface OfficeConfigSummary {
     holds: { key: string; reason: string }[];
 }
 export interface OfficeSnapshot {
+    /** Server projection only. A resume still checks live authority when admitted and dispatched. */
+    pilotResumes?: Record<string, string>;
     brainSuggestions?: boolean;
     employeeDecisions?: number;
     activeMeeting?: { id:string; at:string; participants:Role[]; speaker:Role; question:string };

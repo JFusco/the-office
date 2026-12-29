@@ -13,13 +13,13 @@ import { officeCapacity, projectById } from '../../../server/office/projects';
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })); });
 /** An Office of two projects with what a snapshot reads: no control store, preferences or sessions of its own. */
-function office() {
+function office(ids = ['brain', 'cms-field-vocabulary']) {
     const value = Object.create(Offices.prototype) as Offices;
     value.capacity = officeCapacity(1); value.entries = new Map(); value.serviceInstanceId = crypto.randomUUID(); value.snapshotSequence = 0;
     value.control = { summaries: () => [], knowledge: () => undefined } as never;
     value.preferences = { read: () => ({}) } as never;
     value.sessions = new SessionBridge(() => [...value.entries.values()].map(entry => entry.store));
-    for (const id of ['brain', 'cms-field-vocabulary']) {
+    for (const id of ids) {
         const root = mkdtempSync(resolve(tmpdir(), 'office-snapshot-')); roots.push(root);
         const store = new Store(':memory:', projectById(id), root); stores.push(store);
         store.state.coordination = { ...coordination(), enabled: true };
@@ -28,6 +28,17 @@ function office() {
     }
     return value;
 }
+
+test('a competing delivery claim removes the pilot offer from the current snapshot', () => {
+    const value = office(['cec']), store = value.get('cec').store;
+    store.state.tickets = [{ key: 'CEC-12', stage: 'qa', pilot: true, runId: 'pilot', activity: 'blocked',
+        blocker: 'Inspect QA', results: {} } as never];
+    expect(value.snapshot('cec').pilotResumes).toHaveProperty('CEC-12');
+    const claim = store.claimWork({ projectId: 'cec', kind: 'delivery', id: 'ticket:CEC-12' }, 'active', 'qa')!;
+    expect(value.snapshot('cec').pilotResumes).not.toHaveProperty('CEC-12');
+    store.finishClaim(claim.id, 'completed');
+    expect(value.snapshot('cec').pilotResumes).toHaveProperty('CEC-12');
+});
 
 const job = (id: string, key: string) => ({ id, key, requestedAt: '2026-11-22T10:00:00Z', status: 'queued', stage: 'implement', detail: 'Queued', head: 'a'.repeat(40), worktree: '', branch: '', pr: 0, prUrl: '', steps: [] }) as never;
 

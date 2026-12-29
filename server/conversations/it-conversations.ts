@@ -1,3 +1,4 @@
+import { dispatchRecheck } from './recheck';
 import { sanitize } from '../office/security';
 import type { OfficeSnapshot, TeamMessage } from '../../src/shared';
 import { itFollowupSource, itReplyId } from '../../src/conversations/it-request';
@@ -32,8 +33,15 @@ export async function pumpIT(this: Conversations, id?: string) {
     this.store.emit('message-started', 'Ellis is checking your operational question.', 'it', message.ticket);
     try {
         if (this.finishScopedVendorAlias(message)) return;
-        if (message.recheck)
-            await this.checkIT?.();
+        if (message.recheck) {
+            if (dispatchRecheck(this, message) !== 'it' || !this.checkIT)
+                throw new Error('The IT check is no longer available. Ask Ellis a question without a check.');
+            const prior = this.store.state.it?.checkedAt;
+            await this.checkIT();
+            const latest = this.store.state.it?.checkedAt;
+            if (!latest || !Number.isFinite(Date.parse(latest)) || prior && !(Date.parse(latest) > Date.parse(prior)))
+                message.recheckNote = 'Ellis answered from the saved report. No new IT check finished.';
+        }
         const reply = handoff ? await agents.followup('it', message, handoff.answer.body) : await agents.followup('it', message);
         if (reply.notifyRoles.some(r => r !== 'pm') || reply.goalChanges.length || reply.slackRequests.length || reply.notes.length || reply.pickupChange ||
             reply.receipts.some(r => !r.verified) || handoff && (reply.handoffProject || reply.goalReport))

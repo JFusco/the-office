@@ -2875,6 +2875,30 @@ flowchart TD
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
 
+A question in chat or the outbox keeps its own draft and submission ID. Talking about a
+stopped GitHub delivery, hours, an assignment or an approval never queues an inventory
+refresh or authorizes a retry. Automatic recovery runs independently of chat.
+
+The composer names each available check. A GitHub inventory alert can request an
+inventory refresh, a mailbox alert can request intake, and a blocked Jira/Azure pilot can
+request its own guarded resume. The Office queues these requests in the transaction
+that finishes the reply. A pause, changed target or competing request prevents the
+handoff while preserving the answer. The pilot offer also depends on the current
+project hold, approval, claims and any unconsumed QA handoff. Ellis reports
+whether a fresh check finished before answering. Maintenance verification
+reads the eligible original run. Slack verification checks the original delivery without
+sending again. Approval, saved-plan and implementation decisions keep their own controls.
+
+While a Slack delivery is uncertain, Morgan's verification owns the original message's
+outbox item. The Office accepts one pending request. A queued reader that finds the
+same delivery already confirmed acknowledges it without another lookup. Confirming a
+delivery leaves any missing Ellis handoff open and preserves Morgan's saved answer.
+
+The CLI's optional `--recheck` uses the same rule. The Office returns an exact duplicate
+before checking current availability and rejects a changed submission under the same ID.
+Queued historical questions remain readable. Their old recheck flag cannot trigger a
+general refresh.
+
 When Morgan asks Ellis to check operational evidence, the Office saves Morgan's answer and
 queues one bound handoff when Morgan finishes the request. The IT scheduler claims the
 handoff with its own conversation ID. Ellis's read-only reply returns to the original

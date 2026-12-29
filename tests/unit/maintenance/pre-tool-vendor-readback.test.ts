@@ -425,8 +425,12 @@ test.each([
     await expect(maintenance.reconcile(run.id)).rejects.toThrow('original vendor review worker is unavailable');
     const engine = { agents, ctoAgents: { active: new Set() }, busy: false, maintenance } as unknown as Engine;
     const client = new Conversations(f.store, engine, f.store.dataRoot);
-    const message = client.enqueue({ id: 'f0f3834c-b8b3-4d06-99f5-eb53dddb2840', role: 'pm', actionId: action.id,
-        body: 'Read back this maintenance run.', recheck });
+    const input = { id: 'f0f3834c-b8b3-4d06-99f5-eb53dddb2840', role: 'pm', actionId: action.id,
+        body: 'Read back this maintenance run.', recheck };
+    if (recheck) expect(() => client.enqueue(input)).toThrow('No check is available');
+    const message = client.enqueue({ ...input, recheck: false });
+    // A legacy queued recheck still receives the local explanation without dispatch.
+    message.recheck = recheck;
     await f.owned(message, () => client.pump(message.id));
     expect(message.status).toBe('answered');
     expect(f.store.state.messages.find(row => row.requestId === message.id && row.id !== message.id)?.body)

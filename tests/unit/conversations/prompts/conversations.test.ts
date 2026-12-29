@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { projectById } from '../../../../server/office/projects';
 import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
 import { Conversations } from '../../../../server/conversations/conversations';
@@ -14,7 +15,7 @@ afterEach(() => {
     for (const p of cleanup.splice(0))
         rmSync(p, { recursive: true, force: true });
 });
-function setup(path = ':memory:') { const artifacts = mkdtempSync(resolve(tmpdir(), 'office-messages-')); cleanup.push(artifacts); const store = new Store(path), engine = new Engine(store), chat = new Conversations(store, engine, artifacts); chat.archive = () => { }; return { store, engine, chat }; }
+function setup(path = ':memory:', project?: string) { const artifacts = mkdtempSync(resolve(tmpdir(), 'office-messages-')); cleanup.push(artifacts); const store = new Store(path, project ? projectById(project) : undefined), engine = new Engine(store), chat = new Conversations(store, engine, artifacts); chat.archive = () => { }; return { store, engine, chat }; }
 function input(body = 'Synthetic conversation test', extra: Record<string, unknown> = {}) { return { id: crypto.randomUUID(), role: 'pm' as const, ticket: '', actionId: '', body, recheck: false, ...extra }; }
 function ticket(extra: Partial<Ticket> = {}): Ticket { return { key: 'CEC-999', summary: 'Unit fixture only', type: 'Bug', status: 'QA', statusId: '10300', assignee: LEGACY_JIRA_CONNECTION.account, subtask: false, boardMember: true, url: 'https://example.org/CEC-999', updated: '', stage: 'qa', activity: 'blocked', blocker: 'Need lower-environment access', runId: 'unit', attempt: 0, commit: 'a'.repeat(40), branch: 'unit', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [], evidence: [], pilot: true, observedAt: '', ...extra }; }
 const response = { handoffProject: '', pickupChange: null, reply: 'Synthetic reply; not a live model result.', notifyRoles: [] as ('developer' | 'lead' | 'qa')[], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [] };
@@ -93,7 +94,8 @@ test('paused or occupied office queues messages; uncertain Jira writes stop rela
     let calls = 0, rechecks = 0;
     engine.observe = async () => { rechecks++; return undefined; };
     engine.agents.followup = async () => { calls++; return { ...response, notifyRoles: ['qa'], receipts: [{ id: 'uncertain', action: 'jira-update', target: 'CEC-999', verified: false, uncertain: true, detail: 'Timeout after submit' }] }; };
-    const m = chat.enqueue(input('Synthetic update', { recheck: true }));
+    store.state.tickets = [ticket()];
+    const m = chat.enqueue(input('Synthetic update', { ticket: 'CEC-999', recheck: true }));
     store.state.paused = true;
     await chat.pump();
     expect(calls).toBe(0);
@@ -106,6 +108,7 @@ test('paused or occupied office queues messages; uncertain Jira writes stop rela
     expect(m.status).toBe('failed');
     expect(calls).toBe(1);
     expect(rechecks).toBe(0);
+    expect(store.state.deliveryQueue ?? []).toHaveLength(0);
     await chat.pump();
     expect(calls).toBe(1);
     store.close();
@@ -195,8 +198,10 @@ test('a queued stale intake reply for Backlog is deferred without a model, appro
     store.close();
 });
 test('maintenance recheck performs one reconciliation without a preliminary discussion worker', async () => {
-    const { store, engine, chat } = setup();
+    const { store, engine, chat } = setup(':memory:', 'cms-field-vocabulary');
     const run: any = { id: 'original', status: 'blocked', stage: 'follow-up', error: 'Unknown', steps: [] };
+    store.state.workLog = [{ id: 'worker', requestId: run.id, stage: 'follow-up', status: 'failed', endedAt: 'today',
+        lane: 'delivery', sessionId: 'original', claimId: 'original-claim' } as never];
     store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
     store.save();
     engine.agents.followup = async () => { throw new Error('An extra discussion worker must not run'); };
@@ -234,6 +239,7 @@ test('Ellis recheck invokes operational recovery once without resuming ticket de
     await chat.pump();
     expect(checks).toBe(1);
     expect(m.status).toBe('answered');
+    expect(m.recheckNote).toContain('No new IT check finished');
     store.close();
 });
 test('IT chat rejects delivery configuration and direct teammate dispatch', async () => {
