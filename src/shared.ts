@@ -430,7 +430,10 @@ export interface TicketJob {
         planningSha256?: string;
         major?: { candidate: string; root: string; seal: string };
         supplementalQA?: { candidate: string; number: number; origin: string; originRoot: string; source: string; queuedAt: string;
-            state: 'queued' | 'running' | 'passed' | 'failed'; root?: string; claim?: string; execution?: string; worker?: string };
+            state: 'queued' | 'running' | 'passed' | 'failed'; root?: string; claim?: string; execution?: string; worker?: string;
+            artifacts?: Record<string, string> };
+        supplementalRefusal?: { candidate: string; root: string; source: string };
+        supplementalEnvironment?: { attempt: number; diagnostic: string };
         /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */

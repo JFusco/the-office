@@ -1,6 +1,7 @@
 import { verifyValidationReturn } from './major-upgrades/validation-return';
+import { supplementalEnabled, supplementalGuard } from './major-upgrades/supplemental-assignment';
 import { candidateReady, recheckDue } from './major-upgrades/recheck';
-import { majorOwner, needsMajorReview } from './major-upgrades/candidate';
+import { majorOwner, needsMajorReview, replacementHead, watchReplacement } from './major-upgrades/candidate';
 import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
@@ -14,6 +15,7 @@ import { observeAutomationConflict } from './automation-conflict';
 import { CurrentChecksFailed } from './current-checks-failed';
 import { currentMergeChecks } from './github-check-selection';
 import { harnessMayMerge } from './merge-ceiling';
+import { openJobOwner } from '../intake/open-job-owner';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 
@@ -35,12 +37,21 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
 /** Keep the hosted-check shortcut for ordinary automation only. */
 export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, stores?: () => import('../pipeline/dependencies').DependencyStores) {
     const automatic = job.stage === 'validate' && job.stoppedCard?.validation;
-    if (automatic && (!job.existingPR || !harnessMayMerge(delivery.store) || !needsMajorReview(delivery, job)))
+    const supplemental = job.stage === 'validate' && job.steps.some(s => s.supplementalQA || s.supplementalRefusal);
+    if ((automatic || supplemental) && (!job.existingPR || !harnessMayMerge(delivery.store) || !needsMajorReview(delivery, job)))
         throw Error('Automatic validation no longer has major delivery authority');
     if (job.stage !== 'lead-pr' && !(job.stage === 'validate' && needsMajorReview(delivery, job))) return false;
     if (!job.existingPR || !harnessMayMerge(delivery.store)) return false;
     const head = job.head, pr = await delivery.verifyPR(job, true);
     await verifyValidationReturn(delivery, job, pr);
+    if (supplemental && supplementalEnabled() && pr.head?.sha !== head) {
+        if (!replacementHead(delivery, job, pr)) throw Error('Automation PR head or target changed');
+        if (!await openJobOwner(delivery.store, delivery.execute, job)) throw Error('The issue lost its admitted owner');
+        supplementalGuard(delivery, job, { head }, stores);
+        majorOwner(delivery, job, pr, 'pin-courier');
+        watchReplacement(job);
+        return true;
+    }
     // A new published head is accepted only by the existing bot identity/commit qualification.
     const candidate = { ...job, head: pr.head.sha };
     const bot = await automationMergePolicy(delivery, candidate, pr);

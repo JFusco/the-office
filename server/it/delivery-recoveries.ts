@@ -31,6 +31,13 @@ export async function runDeliveryRecoveries(context: ITContext): Promise<void> {
     const { offices, store, engine, coordinator, state, it, actions, followUps, current, now, health, nextAt, retainedPartials, retainedCloseouts, services, activationBudget, recover } = context;
     await recoverBoardPreflights(context);
     await recoverPRMetadata(context);
+    for (const job of state.coordination?.jobs ?? []) {
+        if (job.status !== 'blocked' || job.stage !== 'validate' || job.stop?.kind !== 'local-qa') continue;
+        const stop = job.steps.at(-1)?.supplementalEnvironment;
+        if (stop && stop.diagnostic === job.stop.localQA?.diagnostic)
+            followUps.push({ id: `supplemental-qa:${job.id}:${stop.attempt}`, owner: 'IT',
+                detail: `${job.key}: Check the isolated QA environment. Saved diagnostic: ${stop.diagnostic}` });
+    }
     if (!state.paused) {
         if (offices.sessions) {
             let inventory = offices.sessions.forProject(store);

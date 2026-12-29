@@ -8,12 +8,25 @@ import { cleanupFakes } from '../../support/fake-github';
 import { majorFixture, writeNativeReport } from './fixture';
 afterEach(cleanupFakes);
 
-test('an existing historical seal reopens with the original worker proof and still needs independent review', async () => {
+test.each([false, true])('a historical seal still needs independent review (extra supplemental evidence: %s)', async extra => {
     const f = majorFixture();
     await f.gate(); await f.step();
     const step = f.job.steps[0], major = step.major!, { root, candidate } = major;
     const input = { candidate, base: f.live.base, after: f.pr.merge_commit_sha, head: f.job.head };
     const worker = f.store.state.workLog!.find(w => w.id === step.workerId)!;
+    if (extra) {
+        const session = resolve(f.store.dataRoot, 'sessions', worker.id);
+        const resultPath = resolve(session, 'result.json');
+        const completionPath = resolve(session, 'execution-completion.json');
+        const native = JSON.parse(readFileSync(resultPath, 'utf8'));
+        const completion = JSON.parse(readFileSync(completionPath, 'utf8'));
+        const item = { ...step.result.evidence[0], id: 'supplemental', summary: 'Ordinary historical evidence' };
+        step.result.evidence.push(item);
+        native.result.evidence.push(item);
+        const saved = JSON.stringify(native);
+        writeFileSync(resultPath, saved);
+        writeFileSync(completionPath, JSON.stringify({ ...completion, resultSha256: sha(saved) }));
+    }
     const proof = continuationWorkerProof(f.store, f.job, worker, true, root);
     const files = ['before', 'after'].map(side => {
         const path = resolve(root, side + '.json');

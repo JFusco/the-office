@@ -27,7 +27,8 @@ export function majorFixture(select?: (evidence: StageResult['evidence']) => voi
     const job = f.candidate({ existingPR: true, pr: 200, stage: 'merge', branch, status: 'queued' });
     const pr = { number: job.pr, state: 'open', draft: false, mergeable: true, merge_commit_sha: 'c'.repeat(40),
         head: { sha: HEAD, ref: branch, repo: { full_name: repository } }, base: { ref: 'main' } };
-    const live = { base: BASE, issue: '2026-12-26', refuse: false, blocker: 'Migration required', runner: 'node', tasks: [] as string[], proposalText: 'isolated test' };
+    const live = { base: BASE, issue: '2026-12-26', refuse: false, blocker: 'Migration required', runner: 'node', tasks: [] as string[],
+        proposalText: 'isolated test', verdict: {} as Partial<Pick<StageResult, 'blocker' | 'findings' | 'receipts' | 'commit' | 'outcome'>> };
     (store.state.coordination!.adoptions ??= []).push({ id: 'first', pr: job.pr, issue: 5, title: '', url: '', bot: 'pin-courier',
         status: 'adopted', majorBranch: branch, detail: '', at: '' });
     mkdirSync(resolve(store.dataRoot, 'ticket-work', job.id), { recursive: true });
@@ -73,9 +74,10 @@ export function majorFixture(select?: (evidence: StageResult['evidence']) => voi
         if (!review) select?.(evidence);
         const result: StageResult = { summary, evidence, outcome: live.refuse ? 'blocked' : 'passed', commit: job.head,
             blocker: live.refuse ? live.blocker : '', findings: [], receipts: [], previewUrl: '', worktree: '', branch,
-            prId: job.pr, qaRunDir: '', paidRuns: 0, approach: null };
+            prId: job.pr, qaRunDir: '', paidRuns: 0, approach: null, ...live.verdict };
         const worker: WorkTime = { id, claimId: claim.id, role, task: 'test', ticket: job.key, lane: 'delivery', stage: opts.stage,
-            requestId: job.id, provider, model: 'fixture', effort: 'high', sessionId: id, processId: 999999, status: live.refuse ? 'blocked' : 'completed',
+            requestId: job.id, provider, model: 'fixture', effort: 'high', sessionId: id, processId: 999999,
+            status: result.outcome === 'failed' ? 'failed' : result.outcome === 'blocked' ? 'blocked' : 'completed',
             executionStatus: 'completed', startedAt: at, lastHeartbeatAt: at, endedAt: at, elapsedMs: 1, queuedMs: 0,
             inputTokens: 0, outputTokens: 0, reportedAt: at, durationUncertain: false };
         (store.state.workLog ??= []).push(worker);
@@ -104,6 +106,7 @@ export async function supplementalFixture(enabled = true, blocker = 'The rejecti
             items.splice(0, 2, { ...items[0], id: 'missing-coverage', path: '', url: '', summary: 'The rejection case is missing' });
             return;
         }
+        if (process.env.OFFICE_MAJOR_SUPPLEMENTAL_QA !== 'true') return;
         for (const check of items) check.path = 'office-qa/probe.test.cjs';
         items.push({ ...items[0], id: 'supplemental', path: '', url: '', summary: JSON.stringify({
             before: 'Valid packages work', after: 'Valid packages still work', rejection: 'Reject invalid packages',

@@ -31,7 +31,7 @@ export function majorEvidence(store: Store, step: Step, input: Candidate) {
         if (!bytes.toString().trim() || bytes.toString() !== result.summary) throw Error('Invalid major evidence file');
         return file;
     });
-    return files;
+    return { files, supplemental: false };
 }
 
 /** Reopen the Office worker receipts and artifacts, including at the final merge preflight. */
@@ -45,8 +45,10 @@ export function majorSeal(store: Store, job: TicketJob, step: Step, input: Candi
     if (!isDeepStrictEqual(proof.result, step.result) || review && (!qa?.major ||
         store.state.workLog?.find(w => w.id === qa.workerId)?.claimId === worker.claimId))
         throw Error('Major review requires a separate assignment and unchanged native result');
-    const files = majorEvidence(store, step, input);
-    const supplemental = !review && step.result.evidence.some(item => item.id === 'supplemental');
+    const { files, supplemental } = majorEvidence(store, step, input);
+    if (!review && !supplemental && job.steps.some(s => s.supplementalQA?.candidate === input.candidate &&
+        s.supplementalQA.claim === worker.claimId))
+        throw Error('Supplemental QA requires its proposal and versioned receipts');
     return digest([input, worker.id, worker.claimId, proof.files, files, qa?.major?.seal,
         ...(supplemental ? [supplementalSeal(store, job, input, worker, root)] : [])]);
 }

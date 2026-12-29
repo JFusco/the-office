@@ -13,6 +13,9 @@ import { projectById } from '../../../server/office/projects';
 import { syncOutbox } from '../../../server/conversations/outbox';
 import { DatabaseSync } from 'node:sqlite';
 import { initializeStoreSchema } from '../../../server/store/store-schema';
+import { supplementalFixture } from '../delivery/readiness/major-upgrades/fixture';
+import { cleanupFakes } from '../delivery/support/fake-github';
+import { CommandFailure } from '../../../server/workers/process';
 function setup() {
     const state = initialSnapshot();
     state.project = projectById('brain');
@@ -25,6 +28,50 @@ function setup() {
     const health = { report: vi.fn(async (): Promise<HealthReport> => ({ checkedAt: '', context: '', services: [{ id: 'github', name: 'GitHub', status: 'connected', detail: 'Verified', checkedAt: '' }] })) };
     return { state, store, coordinator, engine, health, it: new ITSpecialist(offices as any, health as any) };
 }
+
+test.each(['live', 'recovered before', 'recovered after'])(
+    'IT projects one current supplemental environment follow-up and clears it after QA resumes (%s)', async mode => {
+    const f = await supplementalFixture(), a = setup(), execute = f.delivery.execute, verify = f.delivery.verifyPR;
+    const side = mode === 'recovered after' ? 'after' : 'before';
+    try {
+        f.delivery.execute = async (program, args, opts) => {
+            if (args.includes('install') && opts?.cwd?.endsWith('/' + side)) {
+                opts.onSpawn!(999999);
+                throw Object.assign(new CommandFailure('Frozen install failed', 'uncertain-effect', true), { nativeExitCode: 1 });
+            }
+            return execute(program, args, opts);
+        };
+        if (mode !== 'live') {
+            f.delivery.verifyPR = async () => {
+                if (f.store.state.workLog!.some(w => w.stage === `harness-major-checks-${side}-install` && w.status === 'failed'))
+                    throw Error('Provider refresh interrupted');
+                return f.pr;
+            };
+            await expect(f.step()).rejects.toThrow('Provider refresh interrupted');
+            f.delivery.verifyPR = verify;
+        }
+        await f.step();
+        a.state.coordination!.jobs = [f.job];
+        const id = `supplemental-qa:${f.job.id}:1`, diagnostic = f.job.stop!.localQA!.diagnostic;
+        for (const time of ['2026-10-28T21:00:00Z', '2026-10-28T21:01:00Z']) {
+            await a.it.tick(new Date(time), true);
+            const followUps = a.state.it!.reports.at(-1)!.followUps.filter(item => item.id === id);
+            expect(followUps).toEqual([{ id, owner: 'IT', detail: expect.stringContaining(diagnostic) }]);
+            expect(followUps[0].detail).toContain(f.job.key);
+        }
+        expect(f.live.tasks).toHaveLength(2);
+        expect(a.state.coordination!.requests ?? []).toHaveLength(0);
+        expect(a.engine.observe).not.toHaveBeenCalled();
+
+        f.delivery.execute = async (program, args, opts) => args.includes('--test') && opts?.cwd?.endsWith('/after')
+            ? 'not ok 1 - regression' : execute(program, args, opts);
+        f.job.status = 'queued';
+        await f.step();
+        expect(f.job.detail).toContain('Morgan');
+        await a.it.tick(new Date('2026-10-28T21:02:00Z'), true);
+        expect(a.state.it!.reports.at(-1)!.followUps.some(item => item.id === id)).toBe(false);
+    } finally { cleanupFakes(); }
+});
 test('IT enqueues durable read recovery and does not execute it outside the scheduler', async () => {
     const a = setup(), now = new Date('2026-10-28T21:00:00Z');
     a.state.coordination!.listener.error = 'connection reset';

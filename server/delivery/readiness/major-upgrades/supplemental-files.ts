@@ -34,6 +34,31 @@ export function proposal(result: StageResult, head: string) {
 }
 export type Proposal = NonNullable<ReturnType<typeof proposal>>;
 
+export class ProposalValidationError extends Error {}
+
+export function proposalIneligibility(result: StageResult, head: string) {
+    if (result.outcome !== 'passed' || result.blocker || result.findings.length)
+        return 'QA did not return an unqualified passing verdict.';
+    if (result.commit !== head || result.evidence.some(item => item.commit !== head))
+        return 'QA returned a result or evidence for the wrong commit.';
+    if (result.receipts.length) return 'QA returned unexpected receipts.';
+    if (result.resolution || result.prerequisites?.length || result.paidRuns)
+        return 'QA returned an unexpected resolution, prerequisite or paid run.';
+}
+
+export function requiredProposal(result: StageResult, head: string) {
+    if (proposalIneligibility(result, head))
+        throw Error('The supplemental worker result is not eligible for a proposal');
+    try {
+        const files = proposal(result, head);
+        if (!files) throw Error('A complete read-only QA proposal is required');
+        return files;
+    } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        throw new ProposalValidationError(error.message.slice(0, 1200));
+    }
+}
+
 /** Only after installation. mkdir rejects an existing file, directory or symlink before any descendant write. */
 export function writeProposal(cwd: string, files: Proposal) {
     if (!lstatSync(cwd).isDirectory()) throw Error('Expected an isolated checkout');

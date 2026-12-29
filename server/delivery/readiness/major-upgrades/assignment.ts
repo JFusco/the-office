@@ -1,6 +1,6 @@
-import { claimSupplemental, queueSupplemental, refreshSupplemental, stopSupplemental, supplementalEnabled, supplementalGuard, supplementalTask, type DependencyReads } from './supplemental-assignment';
-import { missingCoverage, qaProof } from './supplemental-evidence';
-import { proposal, proposalEvidence, saveProposal } from './supplemental-files';
+import { claimSupplemental, queueSupplemental, refreshSupplemental, retainCoverageGap, stopSupplemental, supplementalEnabled, supplementalGuard, supplementalTask, type DependencyReads } from './supplemental-assignment';
+import { missingCoverage, qaProof, supplementalArtifact, verifySupplementalPair } from './supplemental-evidence';
+import { ProposalValidationError, requiredProposal, proposalEvidence, proposalIneligibility, saveProposal } from './supplemental-files';
 import { PairedQAError } from './qa-stop';
 import { consumeValidationBinding, verifyValidationDispatch } from './validation-return';
 import { materializePair } from './sources';
@@ -13,7 +13,8 @@ import { pairedTests } from './paired-tests';
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EffectUncertainError } from '../../../store/effects';
-import { ownedPath } from '../../../store/readback-evidence';
+import { redactEvidence } from '../../../incidents/redact-evidence';
+import { ownedPath, sha } from '../../../store/readback-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
 import { ResultSchema } from '../../../workers/agents';
 import { STAGE_STALL_LIMIT_MS } from '../../../workers/stall-limit';
@@ -32,7 +33,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
     ownedPath(store, parent);
     if (!review) requirePreviousTermination(store, job.id);
     const fresh = mkdtempSync(resolve(parent, stage + '-'));
-    if (!review && job.steps.some(s => s.supplementalQA?.candidate === input.candidate) &&
+    if (!review && job.steps.some(s => s.supplementalQA?.candidate === input.candidate || s.supplementalRefusal?.candidate === input.candidate) &&
         !await refreshSupplemental(delivery, job, input, stores)) return;
     const reservation = review ? undefined : claimSupplemental(delivery, job, input, fresh, stores);
     if (reservation === 'recovered') return;
@@ -84,14 +85,19 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         if (!await refreshSupplemental(delivery, job, input, stores)) return;
     }
     if (!review && workers.length === 1 && supplementalEnabled() && missingCoverage(result, input)) {
+        if (!attempt) retainCoverageGap(delivery, job, input, root, workers[0], result, stores);
         if (attempt || await refreshSupplemental(delivery, job, input, stores))
             queueSupplemental(delivery, job, input, root, workers[0], result, stores);
         return;
     }
-    if (workers.length !== 1 || result.outcome !== 'passed') {
+    // An ineligible supplemental verdict cannot improve on another read.
+    const ineligible = attempt && result.outcome === 'passed' && proposalIneligibility(result, input.head);
+    if (workers.length !== 1 || result.outcome !== 'passed' || ineligible) {
         if (attempt) { attempt.state = 'failed'; attempt.worker = workers[0]?.id; }
         job.status = 'blocked';
-        job.detail = 'Major upgrade needs attention. ' + (result.blocker || result.summary);
+        job.detail = 'Major upgrade needs attention. ' + (attempt
+            ? redactEvidence(result.blocker.trim() || result.findings[0]?.summary.trim() || ineligible || result.summary).slice(0, 1200)
+            : result.blocker || result.summary);
         return;
     }
     if (result.receipts.length)
@@ -103,25 +109,34 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
             assertAutomationEffects(store, job);
         };
         try {
-            const files = attempt ? proposal(result, input.head) : undefined;
-            if (attempt) {
-                if (!files) throw Error('A complete read-only QA proposal is required');
+            const files = attempt && requiredProposal(result, input.head);
+            if (files) {
                 if (saved && existsSync(resolve(root, 'supplemental.json'))) proposalEvidence(root, files);
                 else saveProposal(root, files);
             }
             const selection = files?.selection ?? pairedSelection(result, input.head);
-            await pairedTests(delivery, job, scratch, root, input, selection, guard, files);
+            await pairedTests(delivery, job, scratch, root, input, selection, guard, files,
+                attempt && ((name, bytes) => store.transaction(() => {
+                    if (attempt.state !== 'running' || attempt.execution !== claim.id || attempt.root !== root)
+                        throw Error('Supplemental QA assignment changed before recording evidence');
+                    (attempt.artifacts ??= {})[name] = sha(bytes);
+                })));
         } catch (error) {
             if (error instanceof EffectUncertainError) throw error;
             // A concurrent unresolved operation still owns its read-back, even if a local test failed.
             const refusal = automationEffectsRefusal(store, job);
             if (refusal instanceof UnresolvedAutomationWrites) throw refusal;
+            if (attempt && error instanceof ProposalValidationError) {
+                queueSupplemental(delivery, job, input, root, workers[0], result, stores);
+                return;
+            }
             if (attempt && error instanceof PairedQAError) {
                 if (!await refreshSupplemental(delivery, job, input, stores)) return;
                 const failure = error.evidence;
-                if (failure.step === 'test' && failure.side === 'before' && ['failed', 'incomplete'].includes(failure.outcome))
+                if (failure.step === 'test' && failure.side === 'before' && ['failed', 'incomplete'].includes(failure.outcome)) {
+                    supplementalArtifact(store, attempt, 'diagnostics/before-test.json');
                     queueSupplemental(delivery, job, input, root, workers[0], result, stores);
-                else stopSupplemental(delivery, job, input, attempt, workers[0], result, error, stores);
+                } else stopSupplemental(delivery, job, input, attempt, workers[0], result, error, stores);
                 return;
             }
             throw error;
@@ -145,6 +160,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         if (attempt) {
             supplementalGuard(delivery, job, input, stores);
             if (attempt.state !== 'running' || attempt.execution !== claim.id) throw Error('Supplemental QA assignment changed');
+            verifySupplementalPair(store, attempt);
             attempt.state = 'passed';
             attempt.worker = workers[0].id;
         }
