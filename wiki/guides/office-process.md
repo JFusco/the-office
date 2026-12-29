@@ -1916,10 +1916,15 @@ IT's pass and the `reconcile-read-retries` command alike).
   for the job's exact stop, stage and head. Automatic retries and monitored repair waits remain
   visible without requesting a reply. A stale timer, spent allowance or failed attempt leaves the
   stop visible. Only a decision counts toward Joe's delivery badge. The PM queue and Outbox show
-  working delivery only after a worker accepts a matching claim. A board move verifies that move
-  alone. Finished delivery requires verified closeout on the merge commit.
-  A question sent from a `ticket-job:` action belongs to that visit. The Office validates it against
-  the served action, and a later answer remains in history if the job stops again. Messages grant
+  working delivery only after a worker accepts a matching claim. After completion, the Office owns
+  verification of the recorded result until the claim is released. A read-back of a bound board move
+  verifies that operation alone. Finished delivery requires verified closeout on the merge commit.
+  A matching adoption can share an open delivery item and contributes one decision. If delivery is
+  being tracked automatically, the adoption remains separately answerable. The explanation of which
+  PR holds the major-upgrade slot belongs in the Outbox.
+  A new question sent from a versioned `ticket-job:` action carries the displayed visit. The Office
+  checks it against the served action, and a later answer remains in history if the job stops again.
+  An exact retry returns the saved question with its original visit, when present. Messages grant
   no delivery authority. Team Updates shows the saved plan with the counted attempt and its limit, or
   the quota deadline and cap with no attempt number; intake keeps its denominator of three.
 - Read retries are still not held by repair waits, and a transient stop gets no repair wait.

@@ -31,8 +31,11 @@ import { Conversations } from '../../../server/conversations/conversations';
 import { officeCapacity, projectById } from '../../../server/office/projects';
 import { Scheduler } from '../../../server/scheduling/scheduler';
 import { Agents } from '../../../server/workers/agents';
+import { outboxSummary } from '../../../src/conversations/outbox-summary';
+import { conversationRecheck } from '../../../src/conversations/recheck';
+import { save as saveInitiative, teamFor } from '../../../server/initiative/records';
 import { timeReport } from '../../../src/timing/timing';
-import type { StageResult, Ticket } from '../../../src/shared';
+import type { StageResult, Ticket, TicketJob, WorkTime } from '../../../src/shared';
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
 function store(id: string) { const root = mkdtempSync(resolve(tmpdir(), 'office-queue-')); roots.push(root); const s = new Store(':memory:', projectById(id), root); stores.push(s); return s; }
@@ -68,6 +71,69 @@ test('a repair wait stays visible without counting either the unowned failure or
     expect(needsYou()).toBe(before);
     expect(shown()).toContain('ticket-job:job');
 });
+test('project queue totals count a bound delivery reconciliation once through worker acceptance', () => {
+    const office = offices(), { store } = office.get('cms-field-vocabulary');
+    const job: TicketJob = { id: 'stopped-qa', key: 'GH-173', status: 'blocked', stage: 'validate', detail: 'QA stopped',
+        requestedAt: '2026-11-19T19:00:00Z', head: 'abc1234', stop: { kind: 'unclassified', at: '2026-11-19T19:46:40.000Z' },
+        steps: [], pr: 0, prUrl: '', branch: '', worktree: '' };
+    store.state.coordination!.jobs = [job];
+    store.state.workLog = [{ id: 'original-qa', ticket: job.key, requestId: job.id, stage: 'github-validate', status: 'failed' } as WorkTime];
+    const counts = () => office.summaries().find(summary => summary.id === store.project.id)!;
+    const before = counts();
+    const request = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
+    expect(counts()).toMatchObject({ working: before.working, queued: before.queued + 1 });
+    enqueueRequest(store, 'check-it');
+    const other = counts().queued;
+    expect(other).toBe(before.queued + 2);
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', request.action)!;
+    request.status = 'working';
+    expect(counts()).toMatchObject({ working: before.working, queued: other });
+    store.state.workLog.push({ id: 'reader', claimId: claim.id, ticket: job.key, requestId: job.id, stage: 'validation-readback',
+        lane: 'delivery', role: 'qa', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
+    expect(counts()).toMatchObject({ queued: other - 1, working: before.working + 1 });
+});
+
+test('project and badge totals agree when a pilot question refers to a nonempty gate version', () => {
+    const office = offices(), { store, conversations } = office.get('cec');
+    const ticket = { key: 'CEC-12', stage: 'qa', runId: 'pilot', status: 'open', activity: 'blocked',
+        pilot: true, blocker: 'QA stopped', results: {} } as Ticket;
+    store.state.tickets = [ticket];
+    const feature = createFeature(store, { action: 'create', requestId: 'pilot-count', title: 'Unrelated feature', intent: 'Synthetic feature' });
+    feature.publication.push({ id: 'later', key: '', url: '', approvalId: '', verified: false, queued: false, effects: [], fence: false });
+    const team = teamFor(store);
+    const at = store.clock.now().toISOString();
+    team.inquiries.push({ id: 'employee-decision', owner: 'qa', question: 'Review the independent investigation',
+        at, updated: at, exploration: false, phase: 'done', state: 'deferred', error: 'Review needed',
+        participants: [], posts: [], changes: [] });
+    saveInitiative(store.db, team);
+    // The summary receives the same current project question list as the active snapshot.
+    const questions = [
+        { roundId: 'project-local', projectId: 'cec' },
+        { roundId: 'other-project', projectId: 'cms-field-vocabulary' },
+    ] as ReturnType<Offices['questions']>;
+    vi.spyOn(office, 'questions').mockReturnValue(questions);
+    const snapshot = () => office.snapshot('cec');
+    const topic = { id: crypto.randomUUID(), actionId: 'ticket:CEC-12:qa', role: 'qa' as const, ticket: ticket.key,
+        body: 'Verify the pilot gate', recheck: true };
+    const shown = snapshot();
+    expect(shown.pilotResumes?.[ticket.key]).toBeTruthy();
+    expect(shown.employeeDecisions).toBe(1);
+    const before = outboxSummary(shown).count;
+    expect(before).toBe(3);
+    const recheckRevision = conversationRecheck(shown, topic)!.revision;
+    conversations.enqueue({ ...topic, recheckRevision });
+    const expectCount = (count: number) => {
+        const state = snapshot();
+        expect(outboxSummary(state).count).toBe(count);
+        expect(state.projects.find(project => project.id === 'cec')!.needsYou).toBe(count);
+    };
+    expectCount(before - 1);
+    store.state.features![0].publication[0].verified = true;
+    expectCount(before);
+    store.state.features = [];
+    expectCount(before);
+});
+
 test('queued messages wait for the active project, rotate projects, and retain FIFO within each project', async () => {
     const office = offices(), cec = office.get('cec'), cms = office.get('cms-field-vocabulary'), seen: string[] = [];
     for (const entry of [cec, cms])

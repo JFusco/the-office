@@ -166,7 +166,7 @@ test('both surfaces report the original expired stop until a claim, repair hold 
     expect(latest?.detail).toBe(job.detail);
     expect(latest?.nextAction).toBeUndefined();
     expect(read.get(project).conversations.enqueue({
-        id: crypto.randomUUID(), ticket: job.key, actionId: latest!.id, role: 'pm', body: 'Read the existing verdict',
+        id: crypto.randomUUID(), ticket: job.key, actionId: latest!.id, role: 'pm', body: 'Read the existing verdict', deliveryVisit: latest?.delivery?.visit,
     }).status).toBe('queued');
     expect(f.state.calls).toEqual([]);
 });
@@ -282,7 +282,7 @@ test('a reloaded quota stop shows the configured fallback and gives Morgan the e
         expect(view?.next).toContain('Morgan reads back');
     }
     const reply = office.get(project).conversations.enqueue({
-        id: crypto.randomUUID(), ticket: job.key, actionId: item.id, role: 'pm', body: 'What can be done about the stop?',
+        id: crypto.randomUUID(), ticket: job.key, actionId: item.id, role: 'pm', body: 'What can be done about the stop?', deliveryVisit: item.delivery?.visit,
     });
     expect(actionFor(store.state.outbox, job)?.nextAction).toBeUndefined();
     const prompt = githubFollowupPrompt(knowledgePromptStore(store), 'pm', reply, '');
@@ -309,12 +309,12 @@ test('Morgan’s GitHub follow-up and the messages route read the same competing
     };
     const refresh = vi.spyOn(office.sessions, 'refresh').mockRejectedValue(new Error('Unexpected session refresh'));
     const run = vi.spyOn(f.engine.agents, 'run').mockResolvedValue({});
+    const served = actionFor(await messages(office, store), job);
     const reply = office.get(store.project.id).conversations.enqueue({
         id: crypto.randomUUID(), ticket: job.key, actionId: 'ticket-job:' + job.id, role: 'pm',
-        body: 'What can be done about the stop?',
+        body: 'What can be done about the stop?', deliveryVisit: served?.delivery?.visit,
     });
     const before = structuredClone(store.state);
-    const served = actionFor(await messages(office, store), job);
     expect(served).toMatchObject({
         title: expect.stringContaining('ordinary restart window open'),
         detail: expect.stringContaining('The current session inventory shows a competing owner.'),

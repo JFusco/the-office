@@ -60,12 +60,7 @@ export class Conversations {
         }
         const admission = admitRecheck(this, data);
         const delivery = data.actionId.startsWith('ticket-job:');
-        if (data.deliveryVisit) {
-            const job = delivery && this.store.state.coordination?.jobs?.find(job =>
-                data.actionId === 'ticket-job:' + job.id && data.ticket === job.key);
-            if (!job || data.deliveryVisit !== deliveryVisit(this.store.project.id, job))
-                throw new Error('Delivery changed. Refresh the outbox before replying.');
-        }
+        if (data.deliveryVisit && !delivery) throw new Error('Delivery changed. Refresh the outbox before replying.');
         if (data.slackReplacement && (data.role !== 'pm' || !this.store.state.slackDeliveries?.some(delivery => delivery.id === data.slackReplacement!.originalDeliveryId && delivery.status === 'uncertain' && !supersedingDelivery(this.store.state, delivery)))) throw new Error('Slack replacement requires a current uncertain delivery and a human request to Morgan');
         if (data.ticket) {
             if (!validTicket(this.store.project, data.ticket))
@@ -79,15 +74,21 @@ export class Conversations {
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
                 throw new Error('Submit this read-back to Morgan through the original maintenance action.');
-            const served = /^(dependabot|major-reservation):/.test(data.actionId) || vendor;
-            const action = (admission?.outbox ?? (delivery ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
-                : served ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
+            const reservation = /^(dependabot|major-reservation):/.test(data.actionId);
+            const action = (admission?.outbox ?? (delivery || reservation ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
+                : vendor ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
             if (!action || action.ticket !== data.ticket)
                 throw new Error('Outbox item does not match this conversation');
             if (action.status === 'watching')
                 throw new Error('The Office is tracking this item. Refresh the outbox before replying.');
             if (action.status !== 'open')
                 throw new Error('This outbox item is already resolved. Refresh the outbox before replying.');
+            if (delivery && (action.delivery?.visit || data.deliveryVisit)) {
+                const job = this.store.state.coordination?.jobs?.find(job => action.id === 'ticket-job:' + job.id);
+                if (!job || !data.deliveryVisit || data.deliveryVisit !==
+                    (action.delivery?.visit ?? deliveryVisit(this.store.project.id, job)))
+                    throw new Error('Delivery changed. Refresh the outbox before replying.');
+            }
         }
         if (this.store.state.messages.filter(m => m.status === 'queued' && m.from === 'human').length >= 20)
             throw new Error('There are already 20 messages waiting for the team');

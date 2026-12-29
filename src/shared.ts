@@ -1084,6 +1084,10 @@ export interface AzurePR {
 }
 export interface HumanAction {
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;
+    /** An adoption decision folded into this otherwise independent delivery item. */
+    adoptionDecision?: true;
+    /** Reservation context that can be carried forward separately from the stop. */
+    reservationDetail?: string;
     maintenanceReadback?: 'original-vendor';
     /** Revision of the evidence used to project this item, paired with the resulting display timestamp. */
     projectedRevision?: { updatedAt: string; value: string };

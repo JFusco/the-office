@@ -57,8 +57,12 @@ export function mailboxWork(state: OfficeSnapshot) {
 }
 /** A GitHub delivery stage as a person names it. */
 export const DELIVERY_STAGE_NAMES: Record<TicketJob['stage'], string> = { 'scope-repair': 'saved candidate repair', 'ci-recovery': 'CI failure recovery', implement: 'development', 'update-base': 'candidate base update', review: 'code review', validate: 'verification', draft: 'draft PR', 'lead-pr': 'Sam’s PR review', 'prepare-pr': 'PR dependency preparation', merge: 'Sam’s merge', closeout: 'Morgan’s closeout' };
+export function waitingForCIRepair(job: TicketJob) {
+    return job.stage === 'ci-recovery' && job.status === 'watching' ? job.ciFollowupKey : undefined;
+}
+
 export function deliveryLabel(job: TicketJob) {
-    if (job.ciFollowupKey)
+    if (waitingForCIRepair(job))
         return `Waiting for CI repair ${job.ciFollowupKey}`;
     if (job.dependsOnPR)
         return `Waiting for parent PR #${job.dependsOnPR}`;

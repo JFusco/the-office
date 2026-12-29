@@ -41,9 +41,12 @@ try{
     const id=option('--id')||crypto.randomUUID();
     const recheck=args.includes('--recheck');
     const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
-    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket:action?.ticket||option('--ticket'),actionId:action?.id||''};
+    const delivery=action?.id.startsWith('ticket-job:');
+    const ticket=delivery?(prior?.ticket??action.ticket):(action?.ticket||option('--ticket'));
+    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId:action?.id||''};
+    const deliveryVisit=delivery?(prior?prior.deliveryVisit:action.delivery?.visit):undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
-    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision})});
+    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision,deliveryVisit})});
     console.log(JSON.stringify(await r.json(),null,2));if(!r.ok)process.exitCode=1;
     else if(args.includes('--wait')){
       const deadline=Date.now()+45*60*1000;const seen=new Set<string>();let complete=false;

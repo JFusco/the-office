@@ -21,7 +21,8 @@ const checkOnNextPoll = 'The Office will check the original pull request and tra
 /** Keep the existing stop's reply target and instructions. A wait on its own is informational. */
 export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], current: Set<string>, now: string,
     adoptionStops: DependabotAdoption[], addAdoptionStop: (record: DependabotAdoption) => void,
-    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean) {
+    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean,
+    keepAdoptionSeparate?: (deliveryId: string) => boolean) {
     const reservations = new Map<number, { record: DependabotAdoption; reservation: MajorReservation; delivery?: string }>();
     for (const record of state.coordination?.adoptions ?? []) {
         const reservation = majorReservation(state, record);
@@ -32,8 +33,9 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         if (!reservations.has(record.pr) || delivery && !reservations.get(record.pr)?.delivery)
             reservations.set(record.pr, { record, reservation, delivery });
     }
+    const foldsAdoption = (delivery: string | undefined) => delivery && !keepAdoptionSeparate?.(delivery);
     for (const record of adoptionStops)
-        if (!reservations.get(record.pr)?.delivery) addAdoptionStop(record);
+        if (!foldsAdoption(reservations.get(record.pr)?.delivery)) addAdoptionStop(record);
 
     if (!reservations.size) return;
     const unsettled = readUnsettled?.();
@@ -90,7 +92,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
             : !job && !conflict ? 'There is no delivery job.' : '';
         const title = `PR #${record.pr} holds the major upgrade slot`;
         const stopItem = stop ? item : undefined;
-        const stopDetails = new Set([stopItem?.detail, ...(delivery ? adoptionStops.filter(a => a.pr === record.pr).map(a => a.detail) : [])]);
+        const foldedAdoptions = foldsAdoption(delivery) ? adoptionStops.filter(a => a.pr === record.pr) : [];
+        const stopDetails = new Set([stopItem?.detail, ...foldedAdoptions.map(a => a.detail)]);
         const ticket = state.tickets.some(t => t.key === key) ? key : '';
         const tracker = !ticket && key ? `Tracker #${evidence.issue}.` : '';
         const reservationDetail = [stopItem && title + '.', tracker, context, reason,
@@ -100,7 +103,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const stopDetail = [...stopDetails].filter(Boolean).join('\n');
         const detail = [stopDetail, reservationDetail].filter(Boolean).join('\n');
         const updatedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
-        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt } : {
+        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt, reservationDetail,
+            ...(foldedAdoptions.length > 0 && { adoptionDecision: true }) } : {
             id, title, detail, ticket, url: conflict ? '' : url, role: 'pm', nextAction: next,
             status: explanation?.reason === 'decision' ? 'open' : 'watching',
             createdAt: item?.createdAt || observation?.at || record.at, updatedAt,

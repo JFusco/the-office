@@ -4,10 +4,12 @@ import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { ROLE_NAMES, type TicketJob } from '../../src/shared';
 import { deliveryAction } from '../../src/work/recorded-action';
 import { parkPickup } from '../../src/work/park-pickup';
-import { DELIVERY_STAGE_NAMES, parkedProviderWait, readinessNeedsFollowup } from '../../src/work/work-summary';
+import { DELIVERY_STAGE_NAMES, parkedProviderWait, readinessNeedsFollowup, waitingForCIRepair } from '../../src/work/work-summary';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import { deliveryRetryPending } from '../delivery/attempts/retry-pending';
-import { queuedRetry } from '../delivery/attempts/retry-binding';
+import { bindingChanged, queuedRetry } from '../delivery/attempts/retry-binding';
+import { retryableMarkerStop } from '../delivery/attempts/retryable-marker-stop';
+import { waitingForCard } from '../delivery/stopped-card/waiting-for-card';
 import { closeoutReceipt } from '../delivery/pipeline/github-delivery';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
@@ -36,22 +38,31 @@ export function deliveryProgress(store: Store, now: Date) {
             ? { visit, state: 'passed', phase: 'Finished · closeout verified', owner: '', next: '' }
             : progress('blocked', 'Stopped · completion unverified', 'Morgan', 'Verify the final closeout evidence.');
         const provider = parkedProviderWait(job);
-        if (job.mergeApprovalRequired || !provider && (stopCause(job) === 'needs-decision' || eligibility?.cause === 'needs-decision'))
+        const binding = job.retry?.binding;
+        const pending = deliveryRetryPending(job, now, retries) && !job.retry?.exhausted &&
+            (!binding || binding.stop === job.stop?.at && !bindingChanged(job, binding));
+        const timedRetry = pending && Number.isFinite(Date.parse(job.retry?.nextAt || ''));
+        const markerRetry = !job.parked?.published && retryableMarkerStop(job.stop) && binding?.mode === 'draft' &&
+            pending && (timedRetry || queuedRetry(job));
+        if (job.mergeApprovalRequired || !provider && !markerRetry &&
+            (stopCause(job) === 'needs-decision' || eligibility?.cause === 'needs-decision'))
             return { ...progress('blocked', 'Needs your decision · ' + stage, 'You',
                 job.mergeApprovalRequired ? 'Review PR #' + job.pr : job.parked?.instruction || ''), decision: true };
         if (accepted && worker)
             return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
         if (request?.status === 'queued' || claimed && !worker)
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
-        const pending = deliveryRetryPending(job, now, retries) && !job.retry?.exhausted &&
-            (!job.retry?.binding || job.retry.binding.stop === job.stop?.at);
-        if (pending && Number.isFinite(Date.parse(job.retry?.nextAt || '')))
+        if (claimed && worker?.status === 'completed')
+            return progress('queued', 'Queued · ' + stage, 'Office', 'Verify the recorded result.');
+        if (timedRetry)
             return progress('waiting', 'Waiting · automatic retry of ' + stage, 'Office', deliveryAction(job));
         const frozen = repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, reads);
         if (frozen) return progress('waiting', 'Waiting · harness repair', 'Office', 'Monitor repair ' + frozen.issue.url);
         if (writer) return progress(writer.queuedWait ? 'waiting' : 'blocked', writer.phase, writer.owner, writer.next);
         const next = deliveryAction(job.retry?.nextAt ? { ...job, retry: undefined } : job, undefined, parkPickup(store.state));
-        if (provider || job.parked?.release || job.ciFollowupKey || job.dependsOnPR ||
+        if (waitingForCard(job) && (!eligibility || eligibility.state === 'waiting'))
+            return progress('waiting', 'Waiting · stopped issue card', 'Office', eligibility?.reason || 'Reconcile the stopped issue card.');
+        if (provider || job.parked?.release || waitingForCIRepair(job) || job.dependsOnPR ||
             eligibility?.state === 'waiting' && (eligibility.cause === 'dependency' || eligibility.nextCheckAt || eligibility.writerQuotaWait))
             return progress('waiting', 'Waiting · ' + stage, eligibility?.owner || 'Morgan', next || eligibility?.reason || 'Recheck the prerequisite.');
         if (job.status === 'watching' && !readinessNeedsFollowup(job))

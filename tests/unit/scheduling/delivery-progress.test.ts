@@ -1,11 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
+import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { writerOutbox } from '../../../server/conversations/writer-outbox';
+import { deliveryProgress } from '../../../server/scheduling/delivery-progress';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { reconcileReadRetries } from '../../../server/scheduling/read-retries';
 import type { Store } from '../../../server/store/store';
 import { deliveryQuestion, outboxSummary } from '../../../src/conversations/outbox-summary';
-import type { StageResult, WorkTime } from '../../../src/shared';
+import type { StageResult, TicketJob, WorkTime } from '../../../src/shared';
 import { pmQueueItems } from '../../../src/work/pm-queue';
 import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { STOPPED, transientDraft, update } from '../delivery/attempts/retry-fixture';
@@ -30,10 +32,13 @@ test('a question and its single answer cannot own delivery, bind another stop or
     const job = f.candidate({ status: 'blocked', stage: 'validate', detail: 'Review the QA decision.', stop: { kind: 'authority', at: STOPPED } });
     const read = () => views(store);
     const chat = new Conversations(store, engine, f.root);
+    engine.agents.readWriterOutbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
     const followup = vi.spyOn(engine.agents, 'followup').mockResolvedValue({ handoffProject: '', pickupChange: null, reply: 'QA is waiting.',
         notifyRoles: [], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [] });
     const { action } = read();
     const input = { id: crypto.randomUUID(), ticket: job.key, actionId: action.id, role: 'pm', body: 'Which stage stopped?', deliveryVisit: action.delivery!.visit };
+    expect(() => chat.enqueue({ ...input, deliveryVisit: undefined })).toThrow('Delivery changed');
+    expect(store.state.messages).toEqual([]);
     const question = chat.enqueue(input);
     expect(chat.enqueue(input)).toBe(question);
     expect(read()).toMatchObject({ message: 'Question queued', count: 1, row: { group: 'stopped' } });
@@ -42,7 +47,10 @@ test('a question and its single answer cannot own delivery, bind another stop or
     expect(read()).toMatchObject({ message: 'Reply received', count: 1, progress: { decision: true } });
     job.stop!.at = '2026-11-24T18:02:00Z';
     expect(read().message).toBe('');
+    const total = store.state.messages.length;
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID(), deliveryVisit: undefined })).toThrow('Delivery changed');
     expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('Delivery changed');
+    expect(store.state.messages).toHaveLength(total);
     expect(chat.enqueue(input)).toBe(question);
     job.stop!.at = STOPPED;
     job.head = BASE;
@@ -71,6 +79,9 @@ test('automatic recovery stays visible without decisions after restart, through 
         requestId: saved.id, role: 'developer', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime;
     store.state.workLog = [run];
     expect(views(store)).toMatchObject({ progress: { state: 'working' }, row: { group: 'active' }, count: 0 });
+    run.status = 'completed';
+    run.endedAt = claim.claimedAt;
+    expect(views(store)).toMatchObject({ progress: { state: 'queued', owner: 'Office', next: 'Verify the recorded result.' }, row: { group: 'queued' } });
     run.status = 'failed';
     expect(views(store).progress).toMatchObject({ state: 'blocked', operation: 'The worker attempt failed.' });
     store.finishClaim(claim.id, 'interrupted');
@@ -104,20 +115,96 @@ test('a verified board move cannot finish QA and only verified closeout can fini
     expect(f.state.calls).toEqual([]);
 });
 
-test('a writer wait and its matching adoption share one action without changing stored history', () => {
+test('a prerequisite wait keeps its reservation and leaves the adoption answerable', () => {
     const f = fakeGitHub(), { store } = f;
     const url = 'https://github.com/' + REPOSITORY + '/pull/3';
-    const job = f.candidate({ status: 'queued', pr: 3, existingPR: true, prUrl: url, branch: 'renovate/office-major-example' });
+    const job = f.candidate({ status: 'blocked', stage: 'validate', pr: 3, existingPR: true, prUrl: url,
+        branch: 'renovate/office-major-example', detail: 'Previous delivery stop.', stop: { kind: 'unclassified', at: STOPPED } });
     store.state.coordination!.adoptions = [{ id: 'adoption', bot: 'pin-courier', majorBranch: job.branch, status: 'blocked',
         pr: 3, issue: 5, title: '', url, detail: 'Waiting for the original PR.', at: STOPPED }];
     const before = structuredClone(store.state);
     const team = deliveryTeamQueue(store, [{ stage: job.stage, work: { kind: 'delivery', projectId: store.project.id, id: job.id },
-        eligibility: { state: 'waiting', owner: 'Alex', reason: 'No eligible writer', writerQuotaWait: true, nextCheckAt: '2099-01-01T00:00:00Z' } }]);
+        eligibility: { state: 'waiting', owner: 'Morgan', reason: 'Waiting for a prerequisite', cause: 'dependency', nextCheckAt: null } }]);
     const current = () => writerOutbox(store, store.state, team).filter(item => item.status !== 'resolved');
-    expect(current()).toMatchObject([{ id: 'ticket-job:' + job.id, detail: expect.stringContaining('PR #3 holds the major upgrade slot'), status: 'watching' }]);
+    const outbox = current(), action = outbox.find(item => item.id === 'ticket-job:' + job.id)!;
+    expect(action).toMatchObject({ detail: expect.stringContaining('PR #3 holds the major upgrade slot'), status: 'watching' });
+    expect(action.detail.match(/PR #3 holds the major upgrade slot/g)).toHaveLength(1);
+    expect(action.detail).not.toContain('Previous delivery stop.');
+    expect(outbox.filter(item => item.status === 'open')).toMatchObject([{ id: 'dependabot:3' }]);
+    expect(outboxSummary({ ...store.state, outbox }).count).toBe(1);
     expect(store.state).toEqual(before);
     expect(pmQueueItems({ ...store.state, teamQueue: team })[0].detail).not.toContain('PR #3 holds the major upgrade slot');
-    store.state.coordination!.adoptions![0].issue = 8;
-    expect(current()).toHaveLength(2);
+    const coalesced = views(store);
+    expect(coalesced).toMatchObject({ count: 1, action: { status: 'open', adoptionDecision: true, delivery: { state: 'blocked' } } });
+    expect(coalesced.action.delivery?.decision).toBeUndefined();
+    store.state.outbox = currentOutbox(store);
+    job.status = 'queued';
+    const queued = views(store).action;
+    expect(queued.detail).toContain('The Office is still working on this upgrade.');
+    expect(queued.detail).not.toContain('The Office has not verified how this upgrade ended.');
+    expect(queued.detail.match(/PR #3 holds the major upgrade slot/g)).toHaveLength(1);
+    job.status = 'blocked';
+    store.state.coordination!.adoptions![0].status = 'adopted';
+    expect(views(store).count).toBe(0);
     expect(f.state.calls).toEqual([]);
+});
+
+test('the exact missing remote boundary retry owns the release-marker wait and queue', () => {
+    const stop: NonNullable<TicketJob['stop']> = { kind: 'release-marker', at: STOPPED, releaseMarker: {
+        reason: 'indeterminate', disposition: 'refusal', paths: [], inventoryPaths: [],
+        diagnostic: `incomplete coverage: the remote boundary ${BASE} is not in this repository; nothing is fetched to decide`,
+    } };
+    const { f, job } = transientDraft(fakeGitHub(), { stop });
+    const { store, engine } = f;
+    store.state.paused = false;
+    let now = new Date(STOPPED);
+    store.clock = { ...store.clock, now: () => now };
+    expect(views(store).progress).toMatchObject({ decision: true });
+    reconcileReadRetries(store, now);
+    expect(job.retry?.binding).toMatchObject({ stop: STOPPED, mode: 'draft' });
+    expect(views(store)).toMatchObject({ progress: { state: 'waiting' }, action: { status: 'watching' }, count: 0 });
+    const outbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
+    engine.agents.readWriterOutbox = outbox;
+    const action = outbox().find(a => a.id === 'ticket-job:' + job.id)!;
+    const chat = new Conversations(store, engine, f.root);
+    expect(() => chat.enqueue({ id: crypto.randomUUID(), ticket: action.ticket, actionId: action.id,
+        body: 'Can I retry?', deliveryVisit: action.delivery?.visit })).toThrow('The Office is tracking');
+    job.retry!.binding!.stop = new Date(now.getTime() - 1000).toISOString();
+    expect(views(store).progress).toMatchObject({ decision: true });
+    job.retry!.binding!.stop = STOPPED;
+    now = new Date(Date.parse(job.retry!.nextAt) + 1000);
+    reconcileReadRetries(store, now);
+    expect(views(store)).toMatchObject({ progress: { state: 'queued' }, action: { status: 'watching' }, count: 0 });
+    const paused = deliveryProgress(store, now)(job, { state: 'blocked', cause: 'paused', reason: 'Project is paused',
+        owner: 'Morgan', nextCheckAt: null });
+    expect(paused.state).toBe('blocked');
+    job.status = 'blocked';
+    job.stop!.releaseMarker!.diagnostic = 'A different refusal';
+    expect(views(store).progress).toMatchObject({ decision: true });
+    expect(f.state.calls).toEqual([]);
+});
+
+test('CI links outlive their wait and an unreleased stopped card gates queued work', () => {
+    const f = fakeGitHub(), { store } = f;
+    const job = f.candidate({ stage: 'ci-recovery', status: 'watching', mergeCommit: HEAD, ciFollowupKey: 'GH-6' });
+    const repaired: TicketJob = { ...job, id: 'repair', key: 'GH-6', stage: 'closeout', status: 'working' };
+    store.state.coordination!.jobs!.push(repaired);
+    const read = () => deliveryProgress(store, store.clock.now())(job);
+    expect(read().state).toBe('waiting');
+    repaired.status = 'completed';
+    job.stage = 'closeout';
+    job.status = 'queued';
+    expect(read().state).toBe('queued');
+    const rows = () => pmQueueItems({ ...store.state, teamQueue: deliveryTeamQueue(store, []) });
+    expect(rows().find(row => row.key === job.key)).toMatchObject({ group: 'queued', blockedBy: [] });
+    job.status = 'blocked';
+    job.stop = { kind: 'unclassified', at: STOPPED };
+    expect(read().state).toBe('blocked');
+    expect(rows().find(row => row.key === job.key)).toMatchObject({ group: 'stopped', blockedBy: [] });
+    job.status = 'queued';
+    job.stoppedCard = { id: 'stop-card', phase: 'commented' } as NonNullable<typeof job.stoppedCard>;
+    expect(read()).toMatchObject({ state: 'waiting', phase: 'Waiting · stopped issue card' });
+    job.stoppedCard.phase = 'released';
+    expect(read().state).toBe('queued');
+    expect(job.ciFollowupKey).toBe('GH-6');
 });

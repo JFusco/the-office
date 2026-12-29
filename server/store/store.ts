@@ -1,4 +1,5 @@
 import { deliveryVisit } from '../../src/contracts/ticket-progress';
+import { digest } from './readback-evidence';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { restoreInPlace } from './restore-state';
 import { mkdirSync } from 'node:fs';
@@ -237,6 +238,7 @@ export class Store {
             const job = work.kind === 'delivery' && this.state.coordination?.jobs?.find(j => j.id === work.id && j.stage === stage);
             if (job) {
                 claim.deliveryVisit = deliveryVisit(work.projectId, job);
+                claim.deliverySteps = digest(job.steps ?? []);
                 if (job.stop) claim.deliveryStop = job.stop.at;
             }
             this.statement('INSERT INTO work_claims VALUES(?,?,?,?)').run(claim.id, workKey(work), claim.status, JSON.stringify(claim));

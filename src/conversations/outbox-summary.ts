@@ -16,7 +16,7 @@ export function handlingActions(snapshot: OfficeSnapshot) {
 
 export function actionableCount(snapshot: OfficeSnapshot) {
     const handling = handlingActions(snapshot);
-    return snapshot.outbox.filter(a => a.status === 'open' && !handling.has(a.id) && (!a.delivery || a.delivery.decision)).length;
+    return snapshot.outbox.filter(a => a.status === 'open' && !handling.has(a.id) && (!a.delivery || a.delivery.decision || a.adoptionDecision)).length;
 }
 
 /** The dock and the desk count the same open decisions for the selected project. */
@@ -29,7 +29,7 @@ export function outboxSummary(snapshot: OfficeSnapshot | null) {
 /** A reply is evidence only about the matching question. Its state never changes the delivery group. */
 export function deliveryQuestion(snapshot: OfficeSnapshot, action: HumanAction) {
     if (!action.delivery) return '';
-    const question = snapshot.messages.filter(m => m.actionId === action.id && m.ticket === action.ticket &&
+    const question = snapshot.messages.filter(m => m.actionId === action.id &&
         m.from === 'human' && m.to === action.role && m.deliveryVisit === action.delivery!.visit).at(-1);
     if (!question) return '';
     return { queued: 'Question queued', working: 'Question being read', answered: 'Reply received',

@@ -77,6 +77,7 @@ type ReservationReads = {
     activeWork: () => readonly WorkRef[];
     /** Optional incident-only source for the delivery stop visibility used to fold the adoption. */
     deliveryStops?: { reads: FreezeReads; retries: RetryReads } | null;
+    keepAdoptionSeparate?: (deliveryId: string) => boolean;
 };
 
 // Reconcile a durable tray against observable work, never against an acknowledgement.
@@ -93,6 +94,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
+        if (old) {
+            delete old.adoptionDecision;
+            delete old.reservationDetail;
+        }
         if (old && old.detail === detail && old.title === title && old.status === 'open' &&
             old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
@@ -249,7 +254,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         reads?.unsettled, reservationReads?.activeWork, deliveryStops === undefined ? undefined :
             job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
                 (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||
-                    readinessFollowupVisible(state, job, at, deliveryStops.retries)));
+                    readinessFollowupVisible(state, job, at, deliveryStops.retries)), reservationReads?.keepAdoptionSeparate);
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
