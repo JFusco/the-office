@@ -24,7 +24,7 @@ const refusals: Record<VendorReadbackRefusal, string> = {
     ownership: 'Another owner or a changed assignment prevents verification of this maintenance run.',
     'harper-proof': 'Harper’s earlier handoff lacks independent proof of the complete execution record and read-only network activity.',
     'vendor-proof': 'The original vendor review’s rejection or termination evidence could not be verified.',
-    'follow-up-proof': 'The earlier follow-up or its complete effect history could not be verified.',
+    'follow-up-proof': 'The Office could not verify the earlier reply or the changes it recorded.',
     'comment-readback': 'GitHub did not confirm every original comment.',
 };
 

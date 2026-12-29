@@ -1,3 +1,4 @@
+import { recoveryLanguage } from './recovery-language';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { shortSummary } from './work-summary';
 
@@ -32,7 +33,7 @@ function copyOf(a: string, b: string) {
     return stem !== x && !!stem && y.startsWith(stem);
 }
 const sameAs = (a: Sentence, b: Sentence) => copyOf(a.raw, b.raw) || copyOf(a.text, b.text);
-const sentence = (raw: string): Sentence => ({ raw, text: withoutIdentifiers(raw) });
+const sentence = (raw: string): Sentence => ({ raw, text: recoveryLanguage(withoutIdentifiers(raw)) });
 /** A cut mark on its own, left when a copy was cut just after a sentence, says nothing. */
 const empty = (item: Sentence) => !item.text.replace(CUT, '').trim();
 
@@ -95,7 +96,7 @@ export function remainingEvidence(detail = '', shown: (string | false | null | u
 
 /** The recorded next action without its "Next needed:" or "Next owner:" label. */
 export function recordedAction(text = '') {
-    return withoutIdentifiers(text.trim().replace(NEXT_LABEL, ''));
+    return recoveryLanguage(withoutIdentifiers(text.trim().replace(NEXT_LABEL, '')));
 }
 
 /** One Next line: the owner and the recorded action, or only the owner when none is recorded. Never invents an action. */

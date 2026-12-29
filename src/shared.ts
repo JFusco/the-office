@@ -1105,6 +1105,8 @@ export interface HumanAction {
     ownerSteps?: OwnerSteps;
 }
 export interface TeamMessage {
+    /** Permission sampled before the answering worker ran. Missing on historical answers. */
+    followupReadOnly?: boolean;
     /** The delivery stop this question concerned. Absent on historical messages. */
     deliveryVisit?: string;
     /** Only a newly admitted human check has a binding. Legacy messages retain the original boolean. */

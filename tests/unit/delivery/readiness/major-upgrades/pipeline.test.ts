@@ -87,7 +87,7 @@ test.each([
     expect(job.status).toBe('blocked');
     expect(job.stop?.kind).toBe(kind);
     expect(job.detail).toContain(detail);
-    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
+    expect(stoppedDeliveryTitle(job) === job.key + ' · The Office couldn’t finish checking this change').toBe(kind === 'uncertain-effect');
     expect(sandbox).not.toHaveBeenCalled();
     if (kind === 'uncertain-effect') {
         expect(job.steps).toHaveLength(1);
@@ -120,7 +120,7 @@ test.each([
     await step();
     expect(job).toMatchObject({ stage: 'lead-pr', status: 'blocked', stop: { kind } });
     expect(job.detail).toContain('Unresolved external writes');
-    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
+    expect(stoppedDeliveryTitle(job)).toBe(job.key + ' delivery stopped at Sam’s PR review');
     expect(worker).not.toHaveBeenCalled();
     expect(job.steps).toHaveLength(2);
     expect(job.steps[1].result.receipts).toEqual([receipt]);
@@ -226,7 +226,7 @@ test('a write unsettled during QA owns the stop when the selection is invalid', 
     const execute = vi.spyOn(delivery, 'execute');
     await claimedDelivery(store, job, () => delivery.step(job));
     expect(job).toMatchObject({ status: 'blocked', stop: { kind: 'uncertain-effect' }, steps: [] });
-    expect(stoppedDeliveryTitle(job)).toMatch(/^Read back /);
+    expect(stoppedDeliveryTitle(job)).toBe(job.key + ' · The Office couldn’t finish checking this change');
     expect(execute.mock.calls.some(([program]) => program === '/usr/bin/sandbox-exec')).toBe(false);
     expect(store.getEffect(effect.id)).toEqual(effect);
 });
@@ -244,7 +244,7 @@ test.each([
     expect(job).toMatchObject({ stage: 'validate', status: 'blocked', stop: { kind } });
     expect(execute.mock.calls.some(([program]) => program === '/usr/bin/sandbox-exec')).toBe(false);
     expect(job.detail).toContain(kind === 'unclassified' ? 'prepared but never dispatched' : 'Unresolved external writes require readback');
-    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(kind === 'uncertain-effect');
+    expect(stoppedDeliveryTitle(job) === job.key + ' · The Office couldn’t finish checking this change').toBe(kind === 'uncertain-effect');
     for (const effect of effects) expect(store.getEffect(effect.id)).toEqual(effect);
 });
 
@@ -260,7 +260,7 @@ test.each(['prepared', 'uncertain'] as const)('a concurrent %s operation is reta
     };
     await claimedDelivery(store, job, () => delivery.step(job));
     expect(job.stop?.kind).toBe(status === 'uncertain' ? 'uncertain-effect' : 'local-qa');
-    expect(stoppedDeliveryTitle(job).startsWith('Read back ')).toBe(status === 'uncertain');
+    expect(stoppedDeliveryTitle(job) === job.key + ' · The Office couldn’t finish checking this change').toBe(status === 'uncertain');
     expect(store.getEffect(effect.id)).toEqual(effect);
     expect(job.steps).toHaveLength(0);
 });

@@ -55,7 +55,7 @@ test('a dispatched PR card move that stays unobservable stops every pass with it
     expect(item.title).toBe('GH-5 decision comment is not confirmed');
     expect(item.detail).toContain(f.job.parked!.reason);
     expect(item.detail).toContain('The Office has not confirmed its decision comment on the issue, and a card may already be in Block.');
-    expect(item.detail).toContain("Not yet read back: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
+    expect(item.detail).toContain("Still unconfirmed: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
     expect(item.detail).toContain('Moving a card cannot resume this job until the comment is confirmed.');
     // A read that fails keeps the park and the error the attempt left; the outbox still names it.
     let failRead = true;

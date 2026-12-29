@@ -121,7 +121,7 @@ test('office-wide proposals describe their cross-project effect and use the exis
 test('exhausted ownership and missing-output maintenance explains the actual owner without suggesting another attempt', () => {
     const s = fixture(); s.maintenance = { runs: [{ id: 'original', status: 'blocked', error: 'incomplete-live-session-inventory; missing-persisted-command-output', readbackRetry: { exhausted: true, attempts: 3 } }] } as never;
     const html = renderToStaticMarkup(createElement(OutboxMaintenanceStatus, { snapshot: s, actionId: 'maintenance:original' }));
-    expect(html).toContain('Waiting on Office and the runtime owner'); expect(html).toContain('stopped after 3 attempts'); expect(html).toContain('original command output is also missing'); expect(html).not.toContain('<button');
+    expect(html).toContain('The Office needs more evidence'); expect(html).toContain('stopped after 3 attempts'); expect(html).toContain('original command output is missing'); expect(html).not.toContain('<button');
 });
 
 test('the weekly digest opens each due proposal with its own decisions, and no model composer', async () => {

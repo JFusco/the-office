@@ -4,6 +4,7 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
     const state = await (await request.get('/api/office?project=brain')).json();
     const project = 'brain', projectName = 'Brain', at = '2026-12-02T03:00:00.000Z';
     const recheck = 'Office rechecks the writer route at 2026-12-03T03:00:00.000Z.';
+    const shown = 'Morgan checks the original job’s ownership, candidate and changes. The operator decides any separate recovery.';
     const readback = 'Morgan reads back the original job’s ownership, candidate and Effects. The operator decides any separate recovery.';
     const wait = { phase: 'Queued · waiting for an eligible writer', detail: 'No qualified writer route.', next: recheck, owner: 'Alex', queuedWait: true };
     const stop = { phase: 'Stopped · ordinary restart window expired', detail: 'Original stop. Provider refused the original writer.', next: readback, owner: 'Morgan' };
@@ -43,7 +44,7 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
     await pm.getByRole('button', { name: /^Stopped · needs follow-up/ }).click();
     const stopped = pm.getByRole('region', { name: 'Stopped · needs follow-up' });
     await expect(stopped).toContainText(stop.phase);
-    await expect(stopped).toContainText(readback);
+    await expect(stopped).toContainText(shown);
     await expect(stopped).toContainText('Provider refused the original writer.');
 
     await page.getByRole('button', { name: 'Open your outbox, 1 needs you' }).click();
@@ -62,8 +63,8 @@ test('PM and outbox distinguish a team-monitored route wait from an expired writ
     await page.getByRole('button', { name: 'Back to Your outbox' }).click();
     await page.getByRole('button', { name: /^Needs your reply/ }).click();
     const stopCard = page.locator('[data-outbox-item]').filter({ hasText: 'GH-69' });
-    await expect(stopCard).toContainText(readback);
+    await expect(stopCard).toContainText(shown);
     await stopCard.click();
-    await expect(detail).toContainText(readback);
+    await expect(detail).toContainText(shown);
     await expect(detail.getByRole('button', { name: 'Send reply' })).toHaveCount(1);
 });

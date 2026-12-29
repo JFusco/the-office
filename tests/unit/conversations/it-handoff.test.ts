@@ -311,7 +311,7 @@ test('an unresolved Slack warning retains its PM read-back action on the same hi
         f.store.state.outbox = projectOutbox(f.store.state);
         expect(f.store.state.outbox.find(item => item.id === actionId)?.role).toBe('pm');
         const html = renderToStaticMarkup(createElement(Outbox, { snapshot: f.store.state, initialId: actionId, sendMessage: async () => {} }));
-        expect(html).toContain('Read back a Slack delivery');
+        expect(html).toContain('Slack hasn’t confirmed the message');
         expect(html).toContain('Verify original Slack delivery');
         expect(html).toContain('<textarea');
         const input = { id: crypto.randomUUID(), actionId, body: 'Read back the existing delivery.' };

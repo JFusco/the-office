@@ -22,7 +22,7 @@ export function OutboxSavedPlan({ snapshot, ticket, refresh }: { snapshot: Offic
         <p className={mutedCopy}>Office first checks that it is safe to continue, then verifies the original worker and saved plan. The selected delivery gates still apply, including independent review when required. It does not rerun Alex’s planning or mark the ticket complete.</p>
         {ticket.blocker !== 'Saved implementation plan is required' && !ticket.savedPlanRecoveryFailure ? <p role="status" className={mutedCopy}>The last safety check could not finish. Office must recheck current ownership before reconnecting the plan.</p> : null}
         {ticket.savedPlanRecoveryFailure ? <p role="status">{ticket.savedPlanRecoveryFailure.detail}</p> : null}
-        <Button variant="primary" disabled={!!ticket.savedPlanRecoveryFailure || !!request || submitted || snapshot.paused || snapshot.mode === 'demo'} onClick={() => void reconcile()}>{request || submitted ? 'Reconciliation requested — check status' : 'Reconcile saved plan'}</Button>
+        <Button variant="primary" disabled={!!ticket.savedPlanRecoveryFailure || !!request || submitted || snapshot.paused || snapshot.mode === 'demo'} onClick={() => void reconcile()}>{request || submitted ? 'Plan check requested — check status' : 'Check saved plan'}</Button>
         {error ? <p role="alert">{error}</p> : null}
         {submitted && refresh ? <Button onClick={() => void refresh()}>Refresh status</Button> : null}
     </div>;

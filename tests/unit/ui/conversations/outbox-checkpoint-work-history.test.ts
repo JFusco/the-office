@@ -14,7 +14,7 @@ const stop = 'Project handover policies have not been saved.';
 const original = checkpoint('original-checkpoint', '2026-12-01', `Error: ${stop}`);
 const held = 'No maintenance run is linked in this record. Work history is unverified.';
 const unavailable = 'The linked maintenance run is unavailable in this record. Work history is unverified.';
-const retryGuidance = 'then queue a retry through the native nightly gate.';
+const retryGuidance = 'Check the last run and any changes it recorded before scheduling another nightly check.';
 const action: HumanAction = {
   id: `checkpoint:${original.id}`, title: 'Daily checkpoint needs follow-up', detail: original.detail, role: 'pm',
   ticket: '', url: '', status: 'open', createdAt: original.endedAt, updatedAt: original.endedAt,

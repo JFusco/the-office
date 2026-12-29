@@ -15,6 +15,8 @@ import { freezeReads } from '../incidents/repair/freeze-reads';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import type { Store } from '../store/store';
 import { deliveryEvidence } from './delivery-evidence';
+import { pendingDeliveryChange } from '../conversations/pending-delivery-change';
+import { stoppedDeliveryTitle, stopInstruction } from '../conversations/stopped-delivery-title';
 import { stopCause } from './stop-cause';
 
 function verifiedCloseout(store: Store, job: TicketJob) {
@@ -28,6 +30,7 @@ function verifiedCloseout(store: Store, job: TicketJob) {
 
 /** One reading of the scheduler and its evidence for every surface. No message status is an input. */
 export function deliveryProgress(store: Store, now: Date) {
+    const pendingChange = pendingDeliveryChange(store);
     const evidence = deliveryEvidence(store), retries = deliveryRetryDecisions(store, now), reads = freezeReads(store, now);
     return (job: TicketJob, eligibility?: WorkEligibility, writer?: WriterRecoveryView): DeliveryProgress => {
         const { visit, request, worker, operation, accepted, claimed } = evidence(job);
@@ -49,7 +52,7 @@ export function deliveryProgress(store: Store, now: Date) {
             return { ...progress('blocked', 'Needs your decision · ' + stage, 'You',
                 job.mergeApprovalRequired ? 'Review PR #' + job.pr : job.parked?.instruction || ''), decision: true };
         if (accepted && worker)
-            return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
+            return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' check' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
         if (request?.status === 'queued' || claimed && !worker)
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
         if (claimed && worker?.status === 'completed')
@@ -69,6 +72,8 @@ export function deliveryProgress(store: Store, now: Date) {
             return progress('waiting', job.mergeCommit ? 'Waiting · merge checks' : 'Waiting · PR readiness', 'Morgan', next || 'Verify merge checks before closeout.');
         if (job.status === 'queued' && (!queuedRetry(job) || pending) && eligibility?.state !== 'blocked')
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
-        return progress('blocked', 'Stopped · ' + stage, '', next);
+        const change = pendingChange(job), instruction = stopInstruction(job, change);
+        return { ...progress('blocked', 'Stopped · ' + stage, '', next || instruction || ''),
+            ...(instruction && { cause: stoppedDeliveryTitle(job, change) }) };
     };
 }

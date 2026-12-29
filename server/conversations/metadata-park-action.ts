@@ -18,10 +18,10 @@ export function metadataParkAction(job: TicketJob): { title: string; detail: str
     return { title: `${job.key} decision comment is not confirmed`, detail: [
         edit,
         'The Office has not confirmed its decision comment on the issue, and a card may already be in Block.',
-        ...(parked.unconfirmed || []).map(write => `Not yet read back: ${write.write}. ${write.error}`),
-        ...(parked.commentReadError ? [`Read-back of the decision comment on issue #${job.key.slice(3)} failed: ${parked.commentReadError}`] : []),
+        ...(parked.unconfirmed || []).map(write => `Still unconfirmed: ${write.write}. ${write.error}`),
+        ...(parked.commentReadError ? [`The Office could not check the decision comment on issue #${job.key.slice(3)}: ${parked.commentReadError}`] : []),
         ...(parked.stopped ? [parked.stopped] : []),
         `Last stop: ${job.detail}`,
-        'Moving a card cannot resume this job until the comment is confirmed. The Office reads each write it sent back against its original request and never sends it again.',
+        'Moving a card cannot resume this job until the comment is confirmed. The Office checks the original changes without sending them again.',
     ].join('\n') };
 }

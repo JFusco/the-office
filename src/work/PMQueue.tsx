@@ -1,3 +1,4 @@
+import { recoveryLanguage } from './recovery-language';
 import { officeTime } from '../contracts/office-time';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { motion } from 'motion/react';
@@ -82,11 +83,11 @@ function ProjectQueue({rows, snapshot, onOpen, reduced, changes}: {
                         </Tag>
                         <h4 className="text-13 leading-relaxed font-semibold">{row.title}</h4>
                         {row.progress.cause === undefined ? <>
-                            <p className="text-12 leading-body">{[row.progress.owner,row.progress.next].filter(Boolean).join(' · ')}</p>
+                            <p className="text-12 leading-body">{[row.progress.owner,recoveryLanguage(row.progress.next)].filter(Boolean).join(' · ')}</p>
                             {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
-                            {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                            {row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{recoveryLanguage(withoutIdentifiers(row.detail))}</p>}
                         </> : <>
-                            {row.detail && row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{withoutIdentifiers(row.detail)}</p>}
+                            {row.detail && row.detail !== row.progress.next && <p className="text-12 leading-relaxed">{recoveryLanguage(withoutIdentifiers(row.detail))}</p>}
                             <p className="text-12 leading-body">{nextLine(row.progress.owner, row.progress.next)}</p>
                             {row.paused && <p className={mutedCopy}>Project paused · dispatch waits until resumed.</p>}
                         </>}

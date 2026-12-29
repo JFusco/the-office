@@ -68,7 +68,7 @@ export async function pump(this: Conversations, id?: string) {
             // turn discussing it before dispatching the same reconciliation.
             const run = await this.engine.maintenance.reconcile(message.actionId.slice(12));
             const result = run.steps.at(-1)?.result;
-            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: run.issueHandoff && run.status === 'queued' ? 'Issue handoff read back. The saved vendor findings are queued to continue.' : run.status === 'reconciled' ? `Original maintenance effects reconciled. ${result?.summary || ''} Unfinished work remains in the ledger; this does not claim checkpoint completion.` : `Maintenance still needs follow-up. ${run.error}`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: result?.receipts || [], recheck: false, error: '', question: '' });
+            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body: run.issueHandoff && run.status === 'queued' ? 'The issue handoff was verified. The saved vendor findings are queued to continue.' : run.status === 'reconciled' ? `The original maintenance changes were verified. ${result?.summary || ''} The maintenance check is still incomplete.` : `Maintenance still needs follow-up. ${run.error}`, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: result?.receipts || [], recheck: false, error: '', question: '' });
             message.status = 'answered';
             this.store.emit('message-answered', 'Morgan read back the original maintenance run.', 'pm');
             return;
@@ -81,7 +81,7 @@ export async function pump(this: Conversations, id?: string) {
         const goalReport = message.to === 'pm' ? acceptedGoalReport(this.store, reply.goalReport) : null;
         const evidenceReply = message.to === 'pm' && message.from === 'cto' && message.goalEvidenceRequest?.projectId === this.store.project.id;
         if (evidenceReply && (reply.goalChanges.length || reply.pickupChange || reply.slackRequests.length || reply.notifyRoles.some(role => role !== 'cto') || !goalReport || goalReport.goalIds.length !== message.goalEvidenceRequest!.goalIds.length || goalReport.goalIds.some(id => !message.goalEvidenceRequest!.goalIds.includes(id)))) throw new Error('Goal evidence follow-up requires an owning-project report and cannot change goals, delivery or providers');
-        const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: message.from === 'human' && message.to === 'pm' ? [...new Set(reply.notifyRoles)].filter(r => r !== 'pm') : [], receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        const answer: TeamMessage = { ...message, id: crypto.randomUUID(), from: message.to, to: message.to, body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), recipients: message.from === 'human' && message.to === 'pm' ? [...new Set(reply.notifyRoles)].filter(r => r !== 'pm') : [], receipts: reply.receipts, ...(reply.readOnly !== undefined && { followupReadOnly: reply.readOnly }), recheck: false, error: '', question: reply.question };
         const goalReturn = !!goalReport && (!!message.goalEvidenceRequest || certainReceipts(answer)) && permitsGoalEvidenceReturn(this.store, message);
         if (goalReturn) answer.recipients = ['cto'];
         const notifyEllis = answer.recipients.includes('it');

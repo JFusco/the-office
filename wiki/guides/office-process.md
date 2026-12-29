@@ -1961,6 +1961,9 @@ IT's pass and the `reconcile-read-retries` command alike).
   working delivery only after a worker accepts a matching claim. After completion, the Office owns
   verification of the recorded result until the claim is released. A read-back of a bound board move
   verifies that operation alone. Finished delivery requires verified closeout on the merge commit.
+  A stop names an unconfirmed GitHub change only when an outstanding dispatch matches the
+  job, attempt, operation and target. The Office saves each reply’s read-only setting so a failed
+  lookup is clear. Older receipts without that setting leave the result unconfirmed.
   A matching adoption can share an open delivery item and contributes one decision. If delivery is
   being tracked automatically, the adoption remains separately answerable. The explanation of which
   PR holds the major-upgrade slot belongs in the Outbox.

@@ -15,10 +15,10 @@ test(`saved plan follow-up survives ${blocker.startsWith('Error:') ? 'interrupte
     await page.getByRole('button', { name: /CEC-154.*Open follow-up/ }).click();
     const detail = page.locator('[data-saved-plan-followup]'); await expect(detail).toContainText('No product answer or approval is needed');
     await detail.getByText('Read Alex’s saved plan', { exact: true }).click(); await expect(detail).toContainText('Preserve saved Page Fields');
-    await expect(detail.getByRole('button', { name: 'Reconcile saved plan', exact: true })).toBeInViewport();
+    await expect(detail.getByRole('button', { name: 'Check saved plan', exact: true })).toBeInViewport();
     await page.screenshot({ path: info.outputPath('saved-plan-action.png') });
-    await detail.getByRole('button', { name: 'Reconcile saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
-    await expect(detail.getByRole('button', { name: 'Reconciliation requested — check status' })).toBeDisabled();
+    await detail.getByRole('button', { name: 'Check saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
+    await expect(detail.getByRole('button', { name: 'Plan check requested — check status' })).toBeDisabled();
     await detail.getByRole('button', { name: 'Refresh status' }).click(); expect(posts).toBe(1);
 });
 }
