@@ -1,3 +1,4 @@
+import { LinkObservationConflict, linkRepairEpisode, MISSING_NATIVE_LINK } from '../repairs/bot-redo/link-wait';
 import { recheckMajorValidation } from '../readiness/major-upgrades/validation-recheck';
 import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
 import { runtimeOnly } from '../../triage/work-authority';
@@ -169,6 +170,9 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;
             }
             else {
+                const wait = linkRepairEpisode(this.store.state, job);
+                if (wait && !(error instanceof LinkObservationConflict) && String(error) !== MISSING_NATIVE_LINK &&
+                    (!wait.restored || this.store.clock.now().getTime() < Date.parse(wait.deadline))) continue;
                 if (job.stage === 'merge' && job.status === 'watching' && !job.mergeAttempt && !job.mergeCommit) job.status = 'blocked';
                 job.detail = `PR observation unavailable: ${String(error)}`;
             }

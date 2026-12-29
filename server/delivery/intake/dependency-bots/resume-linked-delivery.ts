@@ -2,7 +2,8 @@ import { hasUncertainEffects } from '../../pipeline/github-delivery';
 import type { Store } from '../../../store/store';
 import { workKey, type TicketJob } from '../../../../src/shared';
 
-export const MISSING_NATIVE_LINK = 'Error: PR is not natively linked to this exact project issue';
+import { MISSING_NATIVE_LINK } from '../../repairs/bot-redo/link-wait';
+export { MISSING_NATIVE_LINK };
 
 /** Only the exact lost-link preflight is resumed, at its original stage. No repair budget or review is reset. */
 export function resumeLinkedDelivery(store: Store, job: TicketJob, head: string): void {

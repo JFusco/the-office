@@ -48,13 +48,19 @@ export function settledOriginalBoard(store: Store, job: TicketJob, issue: string
 }
 
 export function settledStoppedCard(store: Store, job: TicketJob, issue: string, card: NonNullable<TicketJob['stoppedCard']>) {
+    if (card.stop !== stoppedAt(job) || card.stage !== job.stage)
+        throw new Error('Missing settled board move and comment for the original stopped card.');
+    verifyStoppedCardReceipts(store, job, issue, card);
+}
+
+/** Verify both saved writes. The caller separately verifies who owns the card. */
+export function verifyStoppedCardReceipts(store: Store, job: TicketJob, issue: string, card: NonNullable<TicketJob['stoppedCard']>) {
     const move = priorMove(store, job, card, false);
     const comment = store.getEffect(activeEffectId(store, 'harness:' + job.id + ':stopped-card:' + card.id + ':comment'));
     const route = card.route, payload = move?.payload;
     const field = move?.receipt as {item?:string;option?:string;revision?:string} | null;
     const posted = comment?.receipt as {id?:number;url?:string} | null;
-    if (card.repository !== store.project.repository || card.stop !== stoppedAt(job) ||
-        card.stage !== job.stage || !route || move?.status !== 'verified' || move.operation !== 'github-project-status' ||
+    if (card.repository !== store.project.repository || !route || move?.status !== 'verified' || move.operation !== 'github-project-status' ||
         move.work.projectId !== store.project.id || move.work.kind !== 'delivery' || move.work.id !== job.id || move.attemptId !== job.id || move.target !== route.project + ':' + route.item ||
         !isDeepStrictEqual(payload, {project:route.project,item:route.item,field:route.field,option:route.block}) ||
         field?.item !== route.item || field.option !== route.block || !field.revision ||
