@@ -10,7 +10,7 @@ import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../dependabot/qualify';
 import { pinCourierTracker } from '../dependabot/tracking-issue';
 import {
-    competingAssignment, hasActiveReservationAssignment, majorReservation, reservationFactConflict, reservationHeld,
+    competingAssignment, hasActiveReservationAssignment, jobIdentity, majorReservation, reservationFactConflict, reservationHeld,
     reservationHold, reservationWriteUnsettled, trackerClosureDetail, unconfirmedReservationWrite, withReservationConflict,
     type MajorReservation, type ReservationFacts,
 } from './major-reservation';
@@ -53,7 +53,7 @@ async function readReservationRecord(store: Store, execute: Execute, path: strin
     }
 }
 
-function sameReservation(prior: ReservationObservation | undefined, { job, ...identity }: MajorReservation['evidence']): prior is ReservationObservation {
+function sameReservation(prior: ReservationObservation | undefined, { job, dependentPull, ...identity }: MajorReservation['evidence']): prior is ReservationObservation {
     return !!prior && Object.entries(identity).every(([key, value]) => prior[key as keyof typeof identity] === value);
 }
 
@@ -69,7 +69,7 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
             ? facts : { pull: 'conflict' };
     }
     const sameAdoption = sameReservation(prior, subject.evidence);
-    const matchingPrior = sameAdoption && isDeepStrictEqual(prior.job, job) ? prior : undefined;
+    const matchingPrior = sameAdoption && isDeepStrictEqual(jobIdentity(prior.job), jobIdentity(job)) ? prior : undefined;
     let facts: Facts, pull: any;
     if (sameAdoption && target && prior.pull === 'merged' && fullSha(prior.head) && fullSha(prior.merge))
         facts = { pull: 'merged', head: prior.head, merge: prior.merge };
@@ -123,13 +123,13 @@ function retainIntegrationConflict(facts: Facts, prior?: ReservationObservation)
 }
 
 function explain(store: Store, record: DependabotAdoption, subject: MajorReservation, facts: Facts) {
-    const { job, key, conflict } = subject;
+    const { job, conflict } = subject;
     const reason = (detail: string, next: string, reason: ReservationObservation['reason'] = 'wait') => ({ reason, detail, next });
     const missing = (detail: string) => reason(detail, 'Morgan needs matching records from GitHub and the original delivery.', 'evidence');
     if (conflict) return missing(conflict);
-    const factConflict = reservationFactConflict(facts, job?.mergeCommit);
+    const factConflict = reservationFactConflict(facts, subject.history);
     if (reservationHeld(store.project, subject)) return withReservationConflict(reservationHold, factConflict);
-    if (reservationWriteUnsettled(subject, unsettledEffects(store).workKeys))
+    if (reservationWriteUnsettled(store.state, subject, unsettledEffects(store)))
         return withReservationConflict(unconfirmedReservationWrite, factConflict);
     if (factConflict) return missing(factConflict);
     if ((facts.pull === 'closed' || facts.pull === 'merged') && facts.tracker !== 'open' && facts.tracker !== 'closed')
@@ -137,8 +137,8 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
     if (job && job.status !== 'completed' && job.status !== 'cancelled' &&
         facts.pull === 'merged' && facts.merge && job.mergeCommit === facts.merge)
         return reason('The Office is responsible for closing out this merge.', 'The Office will verify tracker closure during closeout.');
-    if (store.activeClaims().some(c => [record.id, job?.id, `ticket:${key}`].includes(c.work.id)) ||
-        job && assessDeliveryEligibility(store, job).conflicts.length || hasActiveReservationAssignment(store.state, key))
+    if (hasActiveReservationAssignment(store.state, subject, store.activeClaims().map(claim => claim.work)) ||
+        job && assessDeliveryEligibility(store, job).conflicts.length)
         return competingAssignment;
     if (facts.pull === 'unknown') return missing('GitHub has not confirmed the state of this pull request.');
     if (facts.pull === 'open') return reason('The pull request is still open.', 'The Office will check for a verified merge or closure on the next poll.');

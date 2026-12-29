@@ -7,6 +7,7 @@ import { settledSlackReadback } from './slack/settled-readback';
 import { digest } from '../store/readback-evidence';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import type { FreezeReads } from '../incidents/repair/freeze-reads';
+import type { WorkRef } from '../../src/contracts/work';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
 import { deferredPickup } from '../../src/work/pickup-state';
@@ -50,21 +51,44 @@ export function backlogPromotionActionFields({ id, key, url, detail }: BacklogPr
     return { id, title: `Read back ${key} Ready promotion`, detail: detail || 'The original Ready write has no verified read-back.',
         role: 'pm' as const, ticket: key, url };
 }
+
+function retryingDelivery(state: OfficeSnapshot, job: TicketJob, at: Date, retries?: RetryReads) {
+    return retries ? deliveryRetryPending(job, at, retries) && (!state.paused || !!job.retry?.nextAt)
+        : !!job.retry?.nextAt || readRetryPending(job, at) && !state.paused;
+}
+
+function readinessFollowupVisible(state: OfficeSnapshot, job: TicketJob, at: Date, retries?: RetryReads) {
+    return readinessNeedsFollowup(job) && !(retries ? retryingDelivery(state, job, at, retries) : !!job.retry?.nextAt);
+}
+
+/** The visibility test is shared with the incident collector for reservation coalescing. */
+function deliveryStopKind(state: OfficeSnapshot, j: TicketJob, at: Date, reads?: FreezeReads, retries?: RetryReads) {
+    if (parkedProviderWait(j)) return;
+    const awaitingRepair = () => repairFreeze(state, { kind: 'delivery', id: j.id }, at, reads);
+    const park = metadataParkAction(j);
+    if (park && (j.parked!.published || !awaitingRepair())) return { kind: 'metadata', park } as const;
+    if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) return { kind: 'published' } as const;
+    if (!['blocked', 'interrupted'].includes(j.status)) return;
+    // Without the owning store's current decision the saved timer stands as before.
+    if (!retryingDelivery(state, j, at, retries) && !awaitingRepair()) return { kind: 'stopped' } as const;
+}
+
+type ReservationReads = {
+    activeWork: () => readonly WorkRef[];
+    /** Optional incident-only source for the delivery stop visibility used to fold the adoption. */
+    deliveryStops?: { reads: FreezeReads; retries: RetryReads } | null;
+};
+
 // Reconcile a durable tray against observable work, never against an acknowledgement.
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: FreezeReads | Pick<FreezeReads, 'unsettled'> | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
-    backlogPromotions?: BacklogPromotionAction[]): HumanAction[] {
+    backlogPromotions?: BacklogPromotionAction[], reservationReads?: ReservationReads): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
     // Without the project's current writes and prerequisites to read, nothing is hidden.
     const freezeReads = reads && 'gated' in reads ? reads : undefined;
     const awaitingRepair = (kind: Parameters<typeof repairFreeze>[1]['kind'], id: string) => !!repairFreeze(state, { kind, id }, at, freezeReads);
-    // A delivery stop the Office retries by itself is not a person's. With the owning store's current decision it is
-    // hidden exactly while that decision is positive for this stop; without one, the saved timer stands as before.
-    const retrying = (j: TicketJob) => retries
-        ? deliveryRetryPending(j, at, retries) && (!state.paused || !!j.retry?.nextAt)
-        : !!j.retry?.nextAt || readRetryPending(j, at) && !state.paused;
     const retryReason = (j: TicketJob) => { const decision = retries?.(j); return decision && decidedFor(decision, j) && ['ineligible', 'exhausted'].includes(decision.state) ? `\nAutomatic retry: ${decision.reason}.` : ''; };
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
@@ -159,13 +183,11 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         if (j.mergeApprovalRequired)
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || []) {
-        if (parkedProviderWait(j)) continue;
-        const harnessPark = metadataParkAction(j);
-        // A park write sent and not read back is a visible stop, whatever read retry is pending.
-        if (harnessPark && (j.parked!.published || !awaitingRepair('delivery', j.id)))
-            item(`ticket-job:${j.id}`, j.parked!.published ? stoppedDeliveryTitle(j) : harnessPark.title, harnessPark.detail, 'pm', j.key, j.prUrl);
-        else if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) {
-            const { reason, instruction, stage } = j.parked;
+        const stop = deliveryStopKind(state, j, at, freezeReads, retries);
+        if (stop?.kind === 'metadata')
+            item(`ticket-job:${j.id}`, j.parked!.published ? stoppedDeliveryTitle(j) : stop.park.title, stop.park.detail, 'pm', j.key, j.prUrl);
+        else if (stop?.kind === 'published') {
+            const { reason, instruction, stage } = j.parked!;
             // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
             const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
             const detail = instruction
@@ -174,7 +196,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
             item(`ticket-job:${j.id}`, stoppedDeliveryTitle(j), detail, 'pm', j.key, j.prUrl);
         }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
-        else if (['blocked', 'interrupted'].includes(j.status) && !retrying(j) && !awaitingRepair('delivery', j.id)) {
+        else if (stop?.kind === 'stopped') {
             const writer = writerReads?.(j), refusal = activeImplementRefusal(j);
             const detail = refusal ? refusalDetail(refusal, writer?.detail || j.detail) : writer?.detail || ownerCompletionDetail(j);
             item(`ticket-job:${j.id}`, writer ? `${j.key} · ${writer.phase}` : stoppedDeliveryTitle(j),
@@ -185,7 +207,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         if (j.candidateCleanup?.status === 'pending')
             item(`candidate-cleanup:${j.id}`, `Clean up ${j.key} worktree and branches`, `${j.candidateCleanup.detail}\nThe Office retries on each poll and never removes uncommitted work or a branch with an open PR. A refusal recorded as uncertain is only read back, never resent.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || [])
-        if (readinessNeedsFollowup(j) && !(retries ? retrying(j) : !!j.retry?.nextAt)) {
+        if (readinessFollowupVisible(state, j, at, retries)) {
             const wait = readinessWait(j);
             item(`ticket-job:${j.id}`, `${j.key} needs team follow-up`, `${wait.summary}\n${wait.next}`, 'pm', j.key, j.prUrl);
         }
@@ -221,9 +243,13 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     // An adoption still in progress is not a question. Combine stalled or blocked adoptions with any delivery stop.
     const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
         a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
+    const deliveryStops = reservationReads?.deliveryStops;
     reservationOutbox(state, outbox, current, now, adoptionStops, a =>
         item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url),
-        reads?.unsettled);
+        reads?.unsettled, reservationReads?.activeWork, deliveryStops === undefined ? undefined :
+            job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
+                (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||
+                    readinessFollowupVisible(state, job, at, deliveryStops.retries)));
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';

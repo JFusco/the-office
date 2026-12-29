@@ -24,7 +24,7 @@ export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'c
     return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
         message => !!vendorReadbackAction(state, message.actionId, message.id) &&
             vendorReadbackConversationHistory(state, message, effects ??= unsettledEffects(store)),
-        backlogPromotions);
+        backlogPromotions, { activeWork: () => store.activeClaims().map(claim => claim.work) });
 }
 
 /** Intake refreshes promotion actions from Effects. Other transactions keep the saved projection. */
