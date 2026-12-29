@@ -8,6 +8,7 @@ import { DrawerRow, DrawerTopic, useDrawerReturnRow } from '../office/drawer/Dra
 import type { InspectorProps } from '../office/drawer/inspector-props';
 import { Checkpoints } from './Checkpoints';
 import { InboxQueue } from './InboxQueue';
+import { providerRecord } from './ProviderObservation';
 import { ProjectWork } from './ProjectWork';
 
 const textRow = `-mx-2 flex w-[calc(100%+16px)] justify-between rounded-5 border-b border-row-rule px-2 py-2.5 text-left text-11 hover:bg-icon-hover ${interactive}`;
@@ -54,7 +55,7 @@ export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<Inspector
           </small>
         </span>
       </div>
-      {snapshot.intake.error ? (
+      {snapshot.intake.error && !(snapshot.project?.provider === 'github' && providerRecord(snapshot)) ? (
         <Notice className="mt-5">
           <AlertCircle className={noticeIcon} size={17} />
           <span>{snapshot.intake.error}</span>

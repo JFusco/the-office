@@ -82,6 +82,7 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     if (old)
         return old;
     const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane,
+        ...(action === 'refresh' && { providerRefresh: { project: store.project.id, provider: store.project.provider, repository: store.project.repository } }),
         ...(action === 'file-lesson-issue' ? { lessonRevision, lessonRepository, lessonCoverageId, lessonReadBackOnly } : {}),
         ...(board ? { boardPreflightId: board.id } : {}),
         ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
@@ -315,6 +316,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         request.stop = stopReason(error, store.state.paused, store.clock.now());
     }
     if (attempt) {
+        if (request.providerRefresh && deferred) request.providerRefresh.quotaUntil = deferred.until;
         request.observation = readObservation(request, store.project.id, currentAssignment()?.claim, store.activeClaims(), prior ?? '', attempt, !!deferred);
         if (request.status === 'completed' && !deferred)
             request.detail = (request.action === 'poll' ? 'Assignment read' : 'Provider read') + ' outcome is ' + request.observation.outcome + '. Independent work needs its own evidence.';

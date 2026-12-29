@@ -1,3 +1,4 @@
+import {ProviderObservation} from '../work/ProviderObservation';
 import { officeDate, officeTime } from '../contracts/office-time';
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 import { outstandingFollowUps } from './outstanding-follow-ups';
@@ -8,14 +9,14 @@ import {useEffect,useState} from 'react';
 import {HeartPulse,RefreshCw} from '../ui/icons';
 import {Button,Notice,Section,SectionTitle,Tag,cx,mutedCopy,summary} from '../ui';
 const next='mt-2.5 rounded-7 bg-health-next p-2.5 text-11 leading-body text-health-next-ink';
-import type {HealthReport,ITFollowUp,ITState} from '../shared';
+import type {HealthReport,HumanAction,ITFollowUp,ITState} from '../shared';
 import {ServiceHealthRow} from './ServiceHealthRow';
 import {currentServices} from './service-health-view';
 import {itDiagnostics} from './it-diagnostics';
 import {ITFollowUps} from './ITFollowUps';
 import { blockedSummary } from './blocked-summary';
 import { reportHistory } from './report-history';
-export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;liveIT?:ITState;onChat?:()=>void}){
+export function ServiceHealthPanel({project='',liveIT,onChat,observation}:{project?:string;liveIT?:ITState;observation?:HumanAction;onChat?:()=>void}){
  const [savedReport,setReport]=useState<{project:string;report:HealthReport}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
  const report=savedReport?.project===project?savedReport.report:null;
  const live=liveIT&&(!liveIT.projectId||liveIT.projectId===project)?liveIT:undefined;
@@ -24,7 +25,9 @@ export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;l
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),15000);return()=>clearInterval(timer);},[]);
  const services=currentServices(report,it,now);
  const diagnostics=itDiagnostics(it,project,now);
+ const notice=observation?.observation?.project===project?observation:undefined;
  const followUps=diagnostics.followUps.filter(f=>{
+  if(notice?.status==='resolved'&&f.id==='project-progress')return false;
   const id=f.id.replace(/^(?:probe|login):/,''),service=services.find(s=>s.id===id);
   return !service||service.status!=='connected';
  });
@@ -43,6 +46,7 @@ export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;l
  return <><PanelHeader icon={<HeartPulse size={26}/>}>Service health</PanelHeader><p className={mutedCopy}>Connections, availability and outstanding follow-ups.</p>
   <div className="mt-5 flex flex-wrap gap-2">{onChat?<Button onClick={onChat}>Chat with Ellis</Button>:null}
   <Button disabled={loading} onClick={()=>setRefresh(n=>n+1)}>{loading?<LoadingMark/>:<RefreshCw size={14}/>}{loading?'Checking connections…':'Refresh health'}</Button></div>
+  {notice&&notice.status!=='resolved'?<ProviderObservation item={notice}/>:null}
   {loading?<LoadingState className="mt-3">Checking login status and read access. Checks can take up to a minute; no model calls or login changes.</LoadingState>:null}
   {error?<Notice className="mt-5" role="alert">{error}</Notice>:null}
   {services.length?<p className="mt-3 text-12 leading-body">{checked} healthy or recently verified · {unverified} awaiting fresh evidence{unavailable?` · ${unavailable} login unavailable`:''}{services.some(s=>s.status==='warning')?' · Read checks need follow-up':''}</p>:null}
@@ -55,7 +59,7 @@ export function ServiceHealthPanel({project='',liveIT,onChat}:{project?:string;l
    <p className="leading-body">{!diagnostics.fresh?'Current IT diagnostics need a fresh check. Earlier findings remain in report history; their current status is unverified.':human?`${human} confirmed access follow-up${human===1?' needs':'s need'} your help.`:outstanding.length?'Ellis and Morgan own the remaining checks. No login action is requested from you.':followUps.length?'Nothing needs a follow-up. Routine checks are listed below.':'No current IT follow-up.'}</p>
    <Button className="mt-5" disabled={loading} onClick={()=>void checkIT()}>Check IT again</Button>
    {Number.isFinite(Date.parse(it.checkedAt))?<p className={cx(mutedCopy,'mt-3')}>Last IT review {officeTime(it.checkedAt)}</p>:null}
-   <ITFollowUps it={it} followUps={followUps.filter(f=>!f.id.startsWith('probe:')&&!f.id.startsWith('login:'))}/>
+   <ITFollowUps it={it} followUps={followUps.filter(f=>(!notice||f.id!=='project-progress')&&!f.id.startsWith('probe:')&&!f.id.startsWith('login:'))}/>
    {latest?.actions.length?<p className={cx(mutedCopy,'mt-3')}>Last report ({officeTime(latest.at)}) recorded {latest.actions.length} operational action{latest.actions.length===1?'':'s'}. Report shared with the team.</p>:null}
   </section></DrawerTopic>:null}
   {services.length?<DrawerTopic title="Service connections" detail={services.length}><><p className={cx(mutedCopy,'mt-4')}>{report?.context||'Showing the latest saved checks while fresh checks finish.'}</p><div role="group" aria-label="Service connections">{services.map(service=><ServiceHealthRow key={service.id} service={service}/>)}</div></></DrawerTopic>:null}

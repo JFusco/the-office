@@ -321,6 +321,8 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    /** Identity of the project refresh, independent of assignment polls and health probes. */
+    providerRefresh?: { project: string; provider: 'github' | 'azure'; repository: string; quotaUntil?: string };
     /** Presentation only. Recovery must still validate its own original evidence. */
     deliveryVisit?: { visit: string; id: string; action: string; head: string };
     markerReview?: { selected: { job: string; episode: string; commit: string; target: string }; binding: string };

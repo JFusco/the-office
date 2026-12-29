@@ -268,8 +268,8 @@ test('transient open-count inconsistency retains the snapshot during the next po
     expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
     const saved = () => s.state.outbox.find(action => action.id === 'github');
     const served = () => currentOutbox(s).find(action => action.id === 'github');
-    const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: legacyPRInventoryCountError,
-        createdAt: '2026-12-03T21:32:44.395Z', updatedAt: '2026-12-03T21:32:44.395Z', nextAction: expect.stringContaining('next normal GitHub poll') };
+    const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: expect.stringContaining(legacyPRInventoryCountError),
+        createdAt: '2026-12-03T21:32:44.395Z', updatedAt: '2026-12-03T21:32:44.395Z', nextAction: 'A successful check is still needed.' };
     expect(saved()).toMatchObject(open);
 
     const providerRead = provider(s, inventory).execute;
@@ -284,7 +284,7 @@ test('transient open-count inconsistency retains the snapshot during the next po
     const refreshing = monitor.poll();
     try {
         expect(s.state.github?.status).toBe('working');
-        expect(served()).toMatchObject(open);
+        expect(served()).toMatchObject({ ...open, status: 'watching', nextAction: 'A new check is in progress.' });
         expect(saved()).toMatchObject(open);
     } finally { release(); }
     expect(await refreshing).toEqual({ until });
@@ -301,8 +301,8 @@ test('transient open-count inconsistency retains the snapshot during the next po
     try { await monitor.poll(); } finally { event.mockRestore(); }
     expect(s.state.github).toMatchObject({ status: 'idle', observedAt: '2026-12-03T21:34:04.375Z', error: '' });
     expect(s.state.github?.observationFailure).toBeUndefined();
-    expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub PR inventory recovered', updatedAt: '2026-12-03T21:34:04.515Z',
-        nextAction: 'A normal GitHub poll published a verified snapshot.' });
+    expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub data refreshed', updatedAt: '2026-12-03T21:34:04.515Z',
+        nextAction: 'Last successful check Dec 3, 2026 at 4:34:04 PM EST.' });
     expect(served()).toEqual(saved());
 });
 

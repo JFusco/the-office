@@ -530,8 +530,11 @@ test('the monitor can return normally on timeout, hold or concurrent polling wit
     }, { hold: () => held ? { until: '2027-01-01T00:00:00Z' } : undefined });
     const coordinator = new Coordinator(s, engine, engine.execute);
     vi.spyOn(engine.github, 'board').mockResolvedValue(undefined);
+    const action = () => s.state.outbox.find(item => item.id === 'github');
     const read = async () => {
         const request = enqueueRequest(s, 'refresh');
+        expect(request.providerRefresh).toMatchObject({ project: s.project.id, provider: 'github', repository: s.project.repository });
+        if (s.state.github?.error) expect(action()).toMatchObject({ status: 'watching', observation: { state: 'queued' } });
         const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'refresh', 'operations')!;
         await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
         s.finishClaim(claim.id, 'completed');
@@ -541,14 +544,18 @@ test('the monitor can return normally on timeout, hold or concurrent polling wit
     };
     expect(await read()).toMatchObject({ outcome: 'failed', observedAt: null });
     expect(s.state.github).toMatchObject({ status: 'blocked', observedAt: prior, error: expect.stringContaining('timeout') });
+    expect(action()).toMatchObject({ title: 'GitHub timed out', observation: { state: 'failed', observedAt: prior } });
     held = true;
     expect(await read()).toMatchObject({ outcome: 'deferred', observedAt: null });
+    expect(action()).toMatchObject({ status: 'watching', observation: { state: 'quota', observedAt: prior } });
     held = false;
     engine.github.polling = true;
     expect(await read()).toMatchObject({ outcome: 'unknown', observedAt: null });
+    expect(action()).toMatchObject({ observation: { state: 'unknown', observedAt: prior } });
     expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(true);
     engine.github.polling = timeout = false;
     expect(await read()).toMatchObject({ outcome: 'fresh', observedAt: s.state.github.observedAt });
+    expect(action()).toMatchObject({ status: 'resolved', observation: { state: 'fresh', observedAt: s.state.github.observedAt } });
     expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(false);
 });
 
@@ -641,8 +648,11 @@ test('an Azure refresh with a failed build timeline reports partial and retains 
         stage = '';
         await refresh('2026-12-12T18:36:00.000Z', 'partial');
         expect(s.state.azure.builds[0]).toMatchObject({ stages: cached, timingError: expect.stringContaining('Timeline unavailable') });
+        const action = () => s.state.outbox.find(item => item.id === 'azure');
+        expect(action()).toMatchObject({ status: 'watching', observation: { scope: 'timing', state: 'failed' } });
         stage = 'new';
         await refresh('2026-12-12T18:39:00.000Z', 'fresh');
+        expect(action()).toMatchObject({ status: 'resolved', observation: { state: 'fresh' } });
         expect(s.state.azure.builds[0]).toMatchObject({ stages: [{ id: 'new' }], timingError: '' });
     } finally {
         vi.useRealTimers();

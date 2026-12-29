@@ -1,3 +1,4 @@
+import { ProviderObservation, providerNotice } from './ProviderObservation';
 import { officeTime } from '../contracts/office-time';
 import { pipelineHeadline, pipelineRows } from './pipeline-view';
 import { PanelHeader } from '../ui/PanelHeader';
@@ -32,6 +33,7 @@ function Link({ url, children }: { url: string; children: React.ReactNode }) {
   );
 }
 export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
+  const notice = providerNotice(snapshot);
   return (
     <>
       <PanelHeader icon={<GitPullRequest size={26} />} tone="azure">
@@ -43,6 +45,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
       <Button disabled={busy || snapshot.mode === 'demo'} onClick={() => act('refresh-azure')}>
         Refresh Azure
       </Button>
+      {notice ? <ProviderObservation item={notice}/> : <>
       <Tag tone={snapshot.azure.error ? 'blocked' : 'waiting'}>
         {snapshot.azure.observedAt
           ? `Observed ${officeTime(snapshot.azure.observedAt, 'second')}`
@@ -59,6 +62,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
           <span>{snapshot.azure.error}</span>
         </Notice>
       ) : null}
+      </>}
       <DrawerTopic
         title="Pipelines and runs"
         detail={pipelineHeadline(pipelineRows(snapshot.pipelines?.items || [], Date.now()))}

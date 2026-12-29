@@ -28,7 +28,7 @@ import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
 import { metadataParkAction } from './metadata-park-action';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
-import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
+import { providerProgressAction } from './provider-progress-action';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
 import { itRequest, trackedItQuestion } from '../../src/conversations/it-request';
@@ -153,13 +153,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const r of latest)
         if (!(state.project ? holdReason(state.project, r.key) : topLevelHold(r.key)) && ['blocked', 'interrupted'].includes(r.status) && !r.retry?.nextAt && !capabilityBlocked.includes(r) && !state.coordination?.jobs?.some(j => j.key === r.key && j.pr && j.status !== 'cancelled') && !awaitingRepair('intake', r.id))
             item(`assignment:${r.id}`, `${r.key} intake needs follow-up`, r.detail, 'pm', r.key, r.url);
-    if (state.intake.status === 'blocked' && state.intake.error)
+    if (state.project?.provider !== 'github' && state.intake.status === 'blocked' && state.intake.error)
         item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
-    if (state.azure.status === 'blocked' && state.azure.error && !teamOwnsIT('project-progress'))
-        item('azure', 'Restore the Azure connection', state.azure.error, 'pm');
-    const github = githubProgressAction(state.github);
-    if (github && !teamOwnsIT('project-progress'))
-        item('github', github.title, github.detail, 'pm', '', '', undefined, github.nextAction);
+    const previous = outbox.find(action => action.id === state.project?.provider);
+    const observation = providerProgressAction(state, at, previous);
+    if (observation) {
+        current.add(observation.id);
+        if (previous) outbox[outbox.indexOf(previous)] = observation;
+        else outbox.unshift(observation);
+    }
     for (const run of state.maintenance?.runs || [])
         if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
             item(`maintenance:${run.id}`, `Read back ${state.project?.name || 'project'} maintenance`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${run.error}`, 'pm');
@@ -255,8 +257,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
         else delete old.maintenanceReadback;
         if (scoped && !current.has(old.id)) old.detail = vendorReadbackDetail(scoped);
-        if (!current.has(old.id) && !github && (old.status === 'resolved' || state.github?.status === 'idle' && !!state.github.observedAt && !state.github.error))
-            resolveGitHubInventoryAction(old);
+        if (old.id === 'github' || old.id === 'azure') continue; // Only a matching provider observation can resolve this row.
         if (!current.has(old.id) && old.status !== 'resolved') {
             const retired = state.maintenance?.runs.find(run => run.retirement && (old.id === `maintenance:${run.id}` || old.id === `checkpoint:${run.checkpointId}`));
             if (retired?.retirement) {

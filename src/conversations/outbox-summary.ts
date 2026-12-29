@@ -16,7 +16,7 @@ export function handlingActions(snapshot: OfficeSnapshot) {
 
 export function actionableCount(snapshot: OfficeSnapshot) {
     const handling = handlingActions(snapshot);
-    return snapshot.outbox.filter(a => a.status === 'open' && !handling.has(a.id) && (!a.delivery || a.delivery.decision)).length;
+    return snapshot.outbox.filter(a => a.status === 'open' && !handling.has(a.id) && (!a.delivery || a.delivery.decision) && (!a.observation || a.observation.needsYou)).length;
 }
 
 /** The dock and the desk count the same open decisions for the selected project. */

@@ -1,3 +1,4 @@
+import { providerNotice } from './ProviderObservation';
 import { officeTime } from '../contracts/office-time';
 import {useLiveTiming} from '../timing/useLiveTiming';
 import {ROLE_NAMES} from '../shared';
@@ -62,6 +63,7 @@ export function deliveryChanges(before:OfficeSnapshot,after:OfficeSnapshot){
  });
 }
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){
+ const notice=providerNotice(snapshot);
  const observed=snapshot.project?.provider==='github'?snapshot.github?.observedAt:snapshot.azure.observedAt;
  const stale=!observed||Date.parse(snapshot.serverTime)-Date.parse(observed)>150000;
  const timed=useLiveTiming(snapshot);
@@ -76,8 +78,10 @@ export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(k
      <small className="text-11 font-regular text-muted">Current work and the next step</small>
     </h2>
     <p className="mt-1 text-10 text-freshness">
+     {notice ? [notice.title + '.', notice.detail.split('\n')[0], notice.nextAction].join(' ') : <>
      {observed ? `Project progress checked ${officeTime(observed, 'second')}` : 'Project progress not yet verified'}
-     {stale ? ' · Saved view; refresh needed' : ' · Current read-back'}
+     {stale ? ' · Saved view; refresh needed' : ' · Current status'}
+     </>}
     </p>
    </header>
    {rows.map(row => (

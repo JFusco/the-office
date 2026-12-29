@@ -671,6 +671,8 @@ export interface GitHubRun {
     startedAt: string;
 }
 export interface GitHubState {
+    /** A complete direct observation outside the scheduler, such as a mailbox check. */
+    directObservation?: { project: string; repository: string; observedAt: string };
     status: Activity;
     observationFailure?: 'pr-inventory';
     observedAt: string;
@@ -1082,7 +1084,20 @@ export interface AzurePR {
         buildId: number;
     }[];
 }
+export interface ProviderObservation {
+    project: string;
+    provider: 'github' | 'azure';
+    repository: string;
+    requestId?: string;
+    scope: 'inventory' | 'board' | 'staging' | 'timing';
+    state: 'queued' | 'working' | 'quota' | 'failed' | 'unknown' | 'fresh';
+    observedAt: string;
+    since: string;
+    owner?: 'IT' | 'Morgan';
+    needsYou: boolean;
+}
 export interface HumanAction {
+    observation?: ProviderObservation;
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;
     maintenanceReadback?: 'original-vendor';
     /** Revision of the evidence used to project this item, paired with the resulting display timestamp. */

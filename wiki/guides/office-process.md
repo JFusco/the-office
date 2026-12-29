@@ -3823,6 +3823,14 @@ distinct. Historical requests without proof remain unknown. Poll coverage record
 read, bot adoption and PR observation separately. A returned handler does not prove publication
 or any other write. Each Effect keeps its own read-back requirement.
 
+The Outbox, project work and Service health show one observation for the selected provider,
+project and repository. An IT handoff keeps the last successful time visible while a check
+is queued, running, deferred for quota or unsuccessful. Only a newer confirmed observation
+of the affected data clears the warning. For staging, the deployment time matters even
+when newer builds are available. A GitHub mailbox check can verify the same data directly.
+Account probes and assignment polls cannot clear a data warning. Informational checks
+do not count as decisions, and only credential evidence prompts sign-in advice.
+
 Use `GET /api/office?project=<project>&diagnostics=1` for that project's latest completed or
 stopped reads, nonterminal work across all lanes, active claims, runnable queue, waits, outstanding
 outbox and unconfirmed writes. These views overlap. A write without a matching active work key
