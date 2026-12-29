@@ -1,3 +1,5 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { readAttemptedStop } from './read-attempted-stop';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { validationOwnershipRefusal } from '../readiness/major-upgrades/validation-return';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
@@ -33,6 +35,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             throw new Error('The stopped card requires its own delivery claim');
         requireDeliveryAuthority(store, job, { request, stoppedCard: card.id });
     };
+    if (linkRepairPending(store.state, job, store.clock.now())) {
+        guard();
+        return readAttemptedStop(store, execute, job);
+    }
     if (await releaseAttestedStoppedCard(delivery, job, guard)) return;
     const continuation = job.baseBoardPreflight?.blockedContinuation, admitted = completedBoardContinuation(store, job);
     if (continuation && !job.baseBoardPreflight?.acceptedHead && !continuation.writerClaim && job.stage === 'update-base' &&

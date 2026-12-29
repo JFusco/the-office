@@ -3,7 +3,7 @@ import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { MISSING_NATIVE_LINK } from '../../intake/dependency-bots/resume-linked-delivery';
+import { LinkObservationConflict, waitForLink } from './link-wait';
 import { automationMergePolicy } from '../../readiness/automation-merge';
 import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
@@ -103,9 +103,9 @@ async function awaitOutcome(delivery: GitHubDelivery, job: TicketJob, pr: any, r
 async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, record: DependabotAdoption, open: BotRedo[], linked: boolean): Promise<boolean> {
     const { store } = delivery, last = open.at(-1)!;
     if (executorActive(delivery, job.pr)) return true;
-    if (pr.head?.ref !== last.branch) throw new Error(`Bot PR #${job.pr} branch changed after its redo request`);
+    if (pr.head?.ref !== last.branch) throw new LinkObservationConflict(`Bot PR #${job.pr} branch changed after its redo request`);
     if (!linked) {
-        if (last.bot === 'pin-courier') { job.stage = 'merge'; job.status = 'blocked'; job.detail = MISSING_NATIVE_LINK; return true; }
+        if (last.bot === 'pin-courier') { waitForLink(store, job, record, last, pr); return true; }
         waitOnBot(job, `Replacement head ${short(pr.head.sha)} on PR #${job.pr} waits for adoption to restore its native link to #${record.issue}.`);
         return true;
     }
@@ -118,13 +118,14 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
     if (executorActive(delivery, job.pr)) return true;
     if (adoptionFor(store, job) !== record || !delivery.jobs.includes(job) || bot !== last.bot ||
         open.some(r => r.settled || r.closed || r.branch !== pr.head.ref || r.bot !== bot || !record.redos?.includes(r)))
-        throw new Error('Bot redo binding changed while its replacement was qualified');
+        throw new LinkObservationConflict('Bot redo binding changed while its replacement was qualified');
     if (open.some(r => r.effectId && store.getEffect(r.effectId)?.status === 'dispatching')) return true;
     const at = store.clock.now().toISOString();
     store.transition('bot-redo-settled', `${job.key}: ${bot} replaced PR #${job.pr} with ${short(pr.head.sha)}; it is checked and merged on that head.`, () => {
         for (const redo of open) {
             const effect = redo.effectId ? store.getEffect<RedoPayload>(redo.effectId) : undefined;
             retirePreparation(store, record, redo, effect, 'Redo preparation retired: head replaced before dispatch');
+            delete redo.linkWait;
             redo.settled = { effectId: redo.effectId || '', project: store.project.id, repository: store.project.repository, pr: job.pr, adoption: record.id, bot, sha: redo.sha,
                 replacement: pr.head.sha, at, evidence: `${bot} qualification passed and the native link to #${record.issue} read back at ${pr.head.sha}`, cause: effect?.status === 'verified' ? 'attributed' : 'unknown' };
         }

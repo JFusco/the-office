@@ -1,9 +1,10 @@
+import { pinReplacement } from '../../support/fake-pin-replacement';
+import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
+import { currentOutbox } from '../../../../../server/conversations/current-outbox';
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes } from '../../support/fake-github';
 import { fakeBotPR, H1, H2, type Bot } from '../../support/fake-bot-pr';
 import { redoBase } from '../../../../../server/delivery/repairs/bot-redo/ledger';
-import { adoptDependencyBot } from '../../../../../server/delivery/intake/dependency-bots/adopt';
-import { pinCourier } from '../../../../../server/delivery/intake/dependency-bots/pin-courier';
 
 afterEach(cleanupFakes);
 
@@ -108,19 +109,32 @@ test('a closer named only by text is not attributed to the bot', async () => {
 });
 
 test('a Pin Courier replacement with only a textual directive is blocked with the missing-native-link stop, which the adoption poll repairs', async () => {
-    const f = fakeBotPR('pin-courier');
-    f.store.putEffect({ id: `harness:adoption-200:pr-body:200:${H1}`, work: { projectId: f.store.project.id, kind: 'delivery', id: 'adoption-200' }, attemptId: 'adoption-200', operation: 'github-pr-body', target: f.pr.html_url, authorization: 'office-harness', payload: { issue: 5 }, expectedState: { key: `pr-body:200:${H1}` }, status: 'verified', createdAt: '', dispatchedAt: '2026-11-25T00:00:00Z', verifiedAt: '2026-11-25T00:00:01Z', receipt: { head: H1 }, error: '', elapsedMs: 0 });
-    await f.observe(); await f.step();
-    f.publish(H2, { checks: 'pass' });
-    Object.assign(f.pr, { editor: { __typename: 'Bot', login: 'pin-courier', databaseId: 351979519 }, lastEditedAt: '2026-11-26T00:00:00Z' });
-    f.state.nativeLinks[200] = false;
+    const f = await pinReplacement();
     await f.observe();
     expect(f.job).toMatchObject({ stage: 'merge', status: 'blocked', detail: 'Error: PR is not natively linked to this exact project issue' });
     expect(f.adoption.redos![0].settled).toBeUndefined();
-    await adoptDependencyBot(f.store, f.execute, f.delivery.jobs, f.store.state.coordination!.pickup!, pinCourier);
+    expect(f.redo.linkWait).toMatchObject({ job: f.job.id, adoption: f.adoption.id, pr: 200, issue: 5, effect: f.redo.effectId,
+        branch: f.job.branch, sha: H1, replacement: H2, firstSeenAt: '2026-11-26T00:00:00.000Z', deadline: '2026-11-26T00:03:00.000Z' });
+    const writes = structuredClone(f.state.mutations);
+    for (const seconds of [10, 120]) {
+        f.advance(seconds);
+        await f.observe();
+        scheduleStoppedCards(f.store);
+        expect(f.job.stoppedCard).toBeUndefined();
+        expect(currentOutbox(f.store).filter(a => a.ticket === f.job.key && a.status === 'open')).toEqual([]);
+        expect(f.state.mutations).toEqual(writes);
+        expect(f.job).toMatchObject({ stage: 'merge', status: 'blocked', head: H1 });
+    }
+    await f.poll();
     expect(f.adoption.relinkError).toBeUndefined();
     expect(f.pr.body.startsWith('Closes #5')).toBe(true);
+    expect(f.job.status).toBe('blocked');
     await f.observe();
     expect(f.adoption.redos![0].settled?.replacement).toBe(H2);
     expect(f.job).toMatchObject({ status: 'queued', head: H2 });
+    expect(f.redo.linkWait).toBeUndefined();
+    Object.assign(f.job, { stage: 'validate', status: 'blocked', detail: 'QA failed on the replacement' });
+    scheduleStoppedCards(f.store);
+    expect(f.job.stoppedCard?.stage).toBe('validate');
+    expect(currentOutbox(f.store).find(a => a.id === 'ticket-job:' + f.job.id)?.detail).toContain('QA failed');
 });

@@ -1,3 +1,4 @@
+import { repairRedoLinks } from './repair-redo-link';
 import { majorBranch, majorTurn } from './major-lane';
 import { observeReservations } from './observe-reservations';
 import { holdReason } from '../../../office/project-holds';
@@ -42,7 +43,9 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
     let pulls: any[];
     try { pulls = await bot.openPulls(store, execute, inventory); }
     catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PRs could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); return; }
-    withdrawStale(store, records, pulls, bot);
+    const repairing = bot.id === 'pin-courier' ? await repairRedoLinks(store, execute, records, jobs, pulls, inventory, underWay) : new Set<number>();
+    const remaining = () => records.filter(record => !repairing.has(record.pr));
+    withdrawStale(store, remaining(), pulls, bot);
     const taken = (p: any) => !underWay || records.some(record => record.pr === p.number && underWay(record));
     if (pickup.enabled && (!underWay || records.some(underWay))) {
         let ready: any[] = [];
@@ -50,14 +53,14 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         try { ready = auto ? await autoAdoptable(store, execute, pulls, pickup.status) : await inPickupLane(store, execute, pulls, pickup.status); }
         catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PR cards could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); }
         const major = (p: any) => bot.id === 'pin-courier' && majorBranch(p.head?.ref);
-        const eligible = ready.filter(taken);
+        const eligible = ready.filter(p => !repairing.has(p.number) && taken(p));
         const ordered = [...eligible.filter(p => !major(p)), ...eligible.filter(major).sort((a, b) => a.number - b.number)];
         for (const p of ordered) {
             if (major(p) && !majorTurn(records, jobs, p.number)) continue;
             await adoptOne(store, execute, records, p, pickup, guard, bot, auto, inventory);
         }
     }
-    await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
+    await reverify(store, execute, remaining(), pulls, jobs, guard, bot, inventory, pendingLink);
     if (bot.id === 'pin-courier' && !underWay) await observeReservations(store, execute, pulls);
 }
 

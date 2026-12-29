@@ -1,3 +1,4 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
@@ -35,6 +36,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         prior.authorization !== 'office-harness' || !isDeepStrictEqual(prior.expectedState, { key })))
         throw new Error('The stopped card differs from its original board intent');
     const assertCurrent = () => {
+        if (!returning && linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
         if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
         if (protectedPlanning(job)) throw new Error('A planning handoff cannot move its stopped card.');
     };

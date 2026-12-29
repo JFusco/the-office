@@ -1,0 +1,179 @@
+import type { BotRedo, DependabotAdoption, TicketJob } from '../../../../src/shared';
+import { restLogin } from '../../../github/pr-observation-shape';
+import type { Store } from '../../../store/store';
+import { projectGraphql, type Execute } from '../../board/project-graphql';
+import { lostLinkStop, uniqueLinkOwner, verifiedLinkRedo, waitForLink } from '../../repairs/bot-redo/link-wait';
+import { closesIssue } from '../dependabot/link-pr';
+import { dependabotPR, readRepo } from '../dependabot/qualify';
+import { findTrackingIssue } from '../dependabot/tracking-issue';
+import type { PullInventory } from '../shared-pr-inventory';
+import { majorIdentityRefusal } from './major-lane';
+import { pinCourierIdentityRefusal, pinCourierVerifiedCommit } from './pin-courier';
+import { PIN_COURIER_PR_QUERY } from './pin-courier-read';
+import { editorMatches, LinkIdentityConflict, LinkSnapshotChanged, outstandingBodyEdit, relinkPinCourier } from './relink-pin-courier';
+
+class UnlinkedReplacementConflict extends LinkIdentityConflict {
+    constructor(message: string, readonly pull: any) { super(message); }
+}
+
+function qualification(store: Store, pull: any, commits: any[]) {
+    return pinCourierIdentityRefusal(store, pull) || majorIdentityRefusal(pull, commits) ||
+        (!commits.length || !commits.every(pinCourierVerifiedCommit) ? 'commits are not exclusively pin-courier authored and GitHub verified' : '');
+}
+
+/** Never combine the inventory head with commits or a description from a newer revision. */
+async function readReplacement(store: Store, execute: Execute, record: DependabotAdoption, redo: BotRedo) {
+    const [owner, name] = store.project.repository.split('/');
+    const pull = await readRepo(store, execute, `pulls/${record.pr}`);
+    if (pull.state === 'closed') return { pull, linked: false };
+    const commits = await readRepo(store, execute, `pulls/${record.pr}/commits?per_page=100`, true);
+    const graph = (await projectGraphql(store, execute, PIN_COURIER_PR_QUERY, { owner, name, number: record.pr })).repository?.pullRequest;
+    const tracker = await findTrackingIssue(store, execute, record.pr, record.issue, 'pin-courier');
+    const links = graph?.closingIssuesReferences;
+    if (!graph?.id || graph.headRefOid !== pull.head?.sha || graph.body !== pull.body || commits.at(-1)?.sha !== pull.head?.sha)
+        throw new LinkIdentityConflict('PR, commits and description do not agree on a current revision');
+    const unlinked = Array.isArray(links?.nodes) && links.nodes.length === 0 && links.pageInfo?.hasNextPage === false;
+    const conflict = (message: string) => unlinked ? new UnlinkedReplacementConflict(message, pull) : new LinkIdentityConflict(message);
+    if (!tracker?.nodeId || tracker.url !== redo.issueUrl || !Array.isArray(links?.nodes) || links.pageInfo?.hasNextPage !== false ||
+        links.nodes.length > 1 || links.nodes.some((issue: any) => issue.number !== record.issue || issue.url !== tracker.url))
+        throw conflict('Original tracking issue or native link identity changed');
+    const refused = qualification(store, pull, commits);
+    if (refused) throw conflict(refused);
+    if (pull.state !== 'open' || pull.merged || pull.merged_at || pull.number !== record.pr || pull.html_url !== record.url ||
+        graph.url !== record.url || graph.state !== 'OPEN' || pull.base?.repo?.full_name !== store.project.repository ||
+        pull.head.ref !== redo.branch || record.majorBranch && record.majorBranch !== redo.branch ||
+        !/^[a-f0-9]{40}$/.test(pull.head.sha))
+        throw conflict('The original PR, branch or replacement head changed');
+    if (unlinked && (!editorMatches(graph.editor) || !Number.isFinite(Date.parse(graph.lastEditedAt)))) {
+        // GitHub can expose our editor before it exposes the native association. The original Effect owns that read-back.
+        const editor = graph.editor;
+        const editingOffice = ['User', 'Bot'].includes(editor?.__typename) && typeof editor.login === 'string' && editor.login &&
+            closesIssue(pull.body ?? '', record.issue) && outstandingBodyEdit(store, record, restLogin(editor, 'description editor'));
+        if (!editingOffice) throw conflict('Preserve a human or unknown edit to the PR description');
+    }
+    return { pull, linked: !unlinked };
+}
+
+/** This is a recheck of a verified request. It never adopts a new PR, tracker or board card. */
+export async function repairRedoLinks(store: Store, execute: Execute, records: DependabotAdoption[], jobs: TicketJob[],
+    pulls: any[], inventory?: PullInventory, underWay?: (record: DependabotAdoption) => boolean) {
+    const handled = new Set<number>();
+    for (const record of records) {
+        if (!['adopted', 'blocked'].includes(record.status)) continue;
+        const row = pulls.find(p => p.number === record.pr);
+        if (jobs.some(j => j.pr === record.pr && j.key === 'GH-' + record.issue && j.mergeCommit)) {
+            if (row) handled.add(record.pr);
+            continue;
+        }
+        const job = jobs.find(j => j.stage === 'merge' && j.pr === record.pr && j.key === 'GH-' + record.issue &&
+            !['cancelled', 'completed'].includes(j.status));
+        const redo = job && record.redos?.find(r => verifiedLinkRedo(store, record, job, r));
+        if (!job || !redo) {
+            // A changed binding must not fall through to ordinary unbound relinking.
+            const changed = record.redos?.find(r => r.linkWait && !r.settled && !r.closed);
+            if (changed?.linkWait && row) {
+                handled.add(record.pr);
+                changed.linkWait.conflict = true;
+                record.status = 'blocked';
+                record.detail = 'The original Pin Courier delivery or redo binding changed during link repair.';
+            }
+            continue;
+        }
+        const repairableStop = () => lostLinkStop(job) || job.stage === 'merge' && job.status === 'watching';
+        if (!repairableStop() && !redo.linkWait) continue;
+        handled.add(record.pr);
+        if (underWay && record.status === 'blocked' && !underWay(record)) continue;
+        const guard = () => {
+            if (!uniqueLinkOwner(jobs, store.state.coordination?.adoptions ?? [], job, record) ||
+                !repairableStop() ||
+                !['adopted', 'blocked'].includes(record.status) || !verifiedLinkRedo(store, record, job, redo))
+                throw new LinkIdentityConflict('The delivery or original Pin Courier request changed or has ambiguous ownership');
+        };
+        const read = () => readReplacement(store, execute, record, redo);
+        let requalifying = false;
+        try {
+            // A stopped job can still own the redo even when its current detail is about something else.
+            if (!repairableStop()) {
+                if (!row && (await readRepo(store, execute, `pulls/${record.pr}`)).state === 'closed') handled.delete(record.pr);
+                continue;
+            }
+            guard();
+            // The usual long wait at the original head needs only the ordinary commits read.
+            if (record.status === 'adopted' && job.status === 'watching' && row?.head?.sha === redo.sha &&
+                closesIssue(row.body ?? '', record.issue) && !outstandingBodyEdit(store, record)) {
+                const commits = await readRepo(store, execute, `pulls/${record.pr}/commits?per_page=100`, true);
+                if (commits.at(-1)?.sha === redo.sha && !qualification(store, row, commits)) {
+                    delete record.relinkError;
+                    continue;
+                }
+            }
+            const { pull, linked } = await read().catch(error => {
+                if (!(error instanceof LinkIdentityConflict)) throw error;
+                inventory?.invalidate();
+                return read();
+            });
+            guard();
+            if (pull.state === 'closed') {
+                inventory?.invalidate();
+                if (!row) handled.delete(record.pr);
+                continue;
+            }
+            if (row?.head?.sha !== pull.head.sha || row?.body !== pull.body) inventory?.invalidate();
+            if (!linked && pull.head.sha !== redo.sha) waitForLink(store, job, record, redo, pull);
+            requalifying = record.status === 'blocked';
+            if (requalifying) record.status = 'adopted';
+            const headGuard = async () => {
+                guard();
+                const fresh = await read().catch(error => {
+                    if (error instanceof LinkIdentityConflict) throw new LinkSnapshotChanged(error.message);
+                    throw error;
+                });
+                if (fresh.pull.state !== 'open' || fresh.pull.head.sha !== pull.head.sha) throw new LinkSnapshotChanged('Replacement changed before link repair');
+            };
+            try {
+                await relinkPinCourier(store, execute, record, { ...dependabotPR(pull), bot: 'pin-courier', branch: redo.branch },
+                    jobs, headGuard, inventory, undefined, false, guard);
+            } catch (error) {
+                if (error instanceof LinkSnapshotChanged) {
+                    inventory?.invalidate();
+                    const fresh = await read();
+                    guard();
+                    if (fresh.pull.state === 'closed' && !row) handled.delete(record.pr);
+                    if (fresh.pull.state === 'open' && !fresh.linked && fresh.pull.head.sha !== pull.head.sha &&
+                        fresh.pull.head.sha !== redo.sha) waitForLink(store, job, record, redo, fresh.pull);
+                }
+                throw error;
+            }
+            delete record.relinkError;
+            const wait = redo.linkWait;
+            if (wait && wait.replacement === pull.head.sha && !wait.conflict && !wait.restored) {
+                // Keep the same deadline in case the link drops before strict observation settles the redo.
+                wait.restored = true;
+                store.save();
+            }
+            if (requalifying) {
+                record.detail = `Pin Courier PR #${record.pr} qualified again for its original tracker #${record.issue}.`;
+                record.at = store.clock.now().toISOString();
+                store.emit('pin-courier-adopted', record.detail, 'pm', job.key);
+            }
+        }
+        catch (error) {
+            if (requalifying && record.status === 'adopted') record.status = 'blocked';
+            const detail = `Pin Courier PR #${record.pr} could not be re-linked to #${record.issue}: ${String(error)}`;
+            if (error instanceof LinkIdentityConflict) {
+                inventory?.invalidate();
+                record.status = 'blocked';
+                record.detail = detail;
+                if (!redo.linkWait && error instanceof UnlinkedReplacementConflict && error.pull.head?.sha !== redo.sha &&
+                    repairableStop() && verifiedLinkRedo(store, record, job, redo))
+                    waitForLink(store, job, record, redo, error.pull, true);
+                if (redo.linkWait) redo.linkWait.conflict = true;
+            }
+            if (record.relinkError !== detail) {
+                record.relinkError = detail;
+                store.emit('pin-courier-blocked', detail, 'pm', job.key);
+            }
+        }
+    }
+    return handled;
+}

@@ -1,3 +1,4 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { isDeepStrictEqual } from 'node:util';
 import { assertIssueOwner } from './issue-owner';
 import { commentMarkdown } from '../../comments/readable-comment';
@@ -14,6 +15,7 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
     if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
     const assertCurrent = () => {
         guard();
+        if (linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
         if (protectedPlanning(job)) throw new Error('A planning handoff cannot post a stopped-card comment.');
     };
     const issue = Number(job.key.slice(3)), path = `repos/${card.repository}/issues/${issue}/comments`;

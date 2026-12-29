@@ -1,3 +1,4 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { activeImplementRefusal } from '../../../src/work/implement-refusal';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { deliveryRetryDecision } from '../attempts/delivery-retry';
@@ -18,7 +19,7 @@ import type { TicketJob } from '../../../src/shared';
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
     const now = store.clock.now();
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
-        job.status === 'blocked' && !protectedPlanning(job) && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
+        job.status === 'blocked' && !linkRepairPending(store.state, job, now) && !protectedPlanning(job) && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
         !!deliveryAdmission(store, job) && (unreplayableQuotaWriter(store, job) || !writerRestartPending(store, job)) &&
