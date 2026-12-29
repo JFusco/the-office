@@ -57,6 +57,29 @@ function fixture() {
     return { f, store, record, pull, openPull, tracker, execute, reads, job, observe, actions, recoverOutbox };
 }
 
+test.each(['open', 'closed'] as const)('a cancelled handoff explains the hold for an unmerged %s PR', async state => {
+    const { store, job, record, pull, openPull, observe, actions } = fixture();
+    const stopped = job(), before = structuredClone(stopped);
+    Object.assign(pull, { merged: false, merged_at: null, merge_commit_sha: null });
+    const inventory = state === 'open' ? [openPull()] : [];
+    await observe(inventory);
+    const observation = structuredClone(record.reservationObservation);
+    const outbox = actions();
+    expect(observation).toMatchObject({ pull: state, reason: state === 'open' ? 'wait' : 'evidence' });
+    expect(outbox).toMatchObject([{ id: 'major-reservation:3', status: 'watching',
+        detail: expect.stringContaining('verified closeout of a matching merge or a verified withdrawal'),
+        nextAction: expect.stringMatching(state === 'open'
+            ? /next poll.*Morgan.*route any decision to the project owner/
+            : /Morgan.*verify who closed the pull request.*route any decision to the project owner/) }]);
+    expect(outbox[0].detail).toContain(state === 'open' ? 'still open' : 'closed without a merge');
+    clockAt(store, later);
+    await observe(inventory);
+    expect(record.reservationObservation).toStrictEqual(observation);
+    expect(actions()).toStrictEqual(outbox);
+    expect(stopped).toStrictEqual(before);
+    expect(majorTurn([record], store.state.coordination!.jobs!, 9)).toBe(false);
+});
+
 test.each([HEAD, BASE])('a cancelled handoff still explains the hold at head %s', async head => {
     const { store, job, record, pull, observe, actions } = fixture();
     const stopped = job(), before = structuredClone(stopped);
@@ -686,20 +709,26 @@ test('a current unconfirmed stop keeps its instructions and accounts for the ori
     expect(actions().find(item => item.id === 'major-reservation:3')?.nextAction).toContain('close it');
 });
 
-test.each(['missing ID', 'empty ID', 'duplicate ID', 'projectId', 'jobId', 'key'] as const)('a conflicting delivery %s cannot own the reservation', async binding => {
-    const { store, record, job, observe, actions } = fixture();
+test.each(['missing ID', 'empty ID', 'duplicate ID', 'projectId', 'jobId', 'key', 'reference'] as const)('a conflicting delivery %s cannot own the reservation', async binding => {
+    const { store, record, job, observe, actions, pull, tracker } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
     const delivery = job({ status: 'blocked' });
+    expect(majorReservation(store.state, record)?.job).toBe(delivery);
+    delivery.admission = { kind: 'linked-pr', projectId: store.project.id, jobId: delivery.id, key: delivery.key,
+        at: start, reference: record.url };
     expect(majorReservation(store.state, record)?.job).toBe(delivery);
     if (binding === 'missing ID') Reflect.deleteProperty(delivery, 'id');
     else if (binding === 'empty ID') delivery.id = '';
     else if (binding === 'duplicate ID') {
         store.state.coordination!.jobs!.push({ ...delivery, pr: 41, key: 'GH-42' });
     } else {
-        delivery.admission = { kind: 'linked-pr', projectId: store.project.id, jobId: delivery.id, key: delivery.key,
-            at: start, reference: record.url, [binding]: 'other' };
+        delivery.admission[binding] = binding === 'reference' ? `https://github.com/${REPOSITORY}/pull/4` : 'other';
     }
     expect(majorReservation(store.state, record)?.job).toBeUndefined();
     await observe();
+    expect(record.reservationObservation).toMatchObject({ pull: 'unknown', reason: 'evidence',
+        detail: expect.stringContaining('delivery history does not match') });
     expect(actions()).toContainEqual(expect.objectContaining({ id: 'major-reservation:3', status: 'watching',
         detail: expect.stringContaining('delivery history does not match') }));
 });
@@ -741,8 +770,10 @@ test('an adoption without a job explains an outstanding parent PR dependency', a
     expect(majorReservation(store.state, record)?.job).toBeUndefined();
 });
 
-test.each(['3', 'pr:3', 'GH-3', 'issue:3'])('an adoption without a job explains a structured PR prerequisite for %s', async id => {
+test.each([['3', false], ['pr:3', false], ['GH-3', false], ['issue:3', false], ['pr:3', true]] as const)(
+    'the reservation explains a structured PR prerequisite for %s (cancelled handoff: %s)', async (id: string, cancelledHandoff) => {
     const { store, record, job, pull, openPull, observe, actions, reads } = fixture();
+    if (cancelledHandoff) job();
     const target = { projectId: 'another-project', kind: 'pr' as const, id };
     const child = job({ status: 'queued', pr: 4, key: 'GH-6', prerequisites: [{
         target, condition: 'pr-merged', evidence: 'Requires the parent PR to merge', observedAt: start,
@@ -768,6 +799,8 @@ test.each(['3', 'pr:3', 'GH-3', 'issue:3'])('an adoption without a job explains 
     const explanation = actions();
     expect(explanation).toMatchObject([{ id: 'major-reservation:3', status: 'watching',
         detail: expect.stringContaining('Other delivery work is still waiting for this pull request.') }]);
+    expect(explanation[0].detail).not.toContain('waiting for this job to complete');
+    expect(pending?.job?.dependentWork).toBeUndefined();
     clockAt(store, '2026-01-02T12:03:00Z');
     await observe([open]);
     expect(record.reservationObservation).toStrictEqual(pending);
@@ -934,23 +967,42 @@ test.each(['queued', 'working'] as const)('a %s intake review owns the tracker e
     expect(tracker.state).toBe('open');
 });
 
-test('verified external retirement explains the reservation without granting delivery credit', async () => {
-    const { f, store, record, job, observe, actions, reads } = fixture();
+test.each(['merged', 'open', 'closed', 'tracker-only'] as const)(
+    'verified external retirement and a %s provider result explain the reservation without granting delivery credit', async state => {
+    const { f, store, record, job, pull, openPull, tracker, observe, actions, reads } = fixture();
     const retired = job();
     retired.steps.push({ stage: 'external-delivery-readback', result: { outcome: 'passed', summary: 'External delivery verified',
         commit: retired.head, evidence: [], findings: [], receipts: [{ id: `external-delivery:${retired.id}`, action: 'external-delivery-readback',
             target: f.issueUrl, verified: true, uncertain: false, detail: 'Verified matching external delivery' }],
-        previewUrl: '', worktree: '', branch: retired.branch, prId: retired.pr, qaRunDir: '', paidRuns: 0, blocker: '' } });
+        previewUrl: '', worktree: '', branch: retired.branch, prId: state === 'tracker-only' ? 0 : retired.pr,
+        qaRunDir: '', paidRuns: 0, blocker: '' } });
     const before = structuredClone(retired);
-    await observe();
+    if (state === 'closed' || state === 'tracker-only') {
+        Object.assign(pull, { merged: false, merged_at: null, merge_commit_sha: null });
+        tracker.state = 'open';
+    }
+    await observe(state === 'open' ? [openPull()] : []);
     expect(record.reservationObservation?.job?.retired).toBe(true);
-    expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining('retired after verified external delivery') }]);
-    expect(actions()[0].detail).toContain('verified closeout for this merge or a verified withdrawal');
-    expect(actions()[0].detail).not.toContain('stopped its delivery');
+    const outbox = actions();
+    expect(outbox).toMatchObject([{ status: state === 'tracker-only' ? 'open' : 'watching',
+        detail: expect.stringContaining('retired after verified external delivery') }]);
+    if (state === 'tracker-only') {
+        expect(record.reservationObservation).toMatchObject({ pull: 'closed', reason: 'decision' });
+        expect(outbox[0].nextAction).toContain('tracker #5 and close it');
+    } else if (state === 'merged') {
+        expect(outbox[0].detail).toContain('verified closeout for this merge or a verified withdrawal');
+    } else {
+        const conflict = 'The verified external merge conflicts with GitHub’s pull request state.';
+        expect(record.reservationObservation).toMatchObject({ pull: state, reason: 'evidence', detail: conflict });
+        expect(outbox[0].detail).toContain(conflict);
+        expect(outbox[0].detail).not.toContain('still open');
+        expect(outbox[0].nextAction).not.toContain('and close it');
+    }
+    expect(outbox[0].detail).not.toContain('stopped its delivery');
     expect(majorTurn([record], store.state.coordination!.jobs!, 9)).toBe(false);
     expect(record.status).toBe('adopted');
     expect(retired).toStrictEqual(before);
-    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+    expect(reads()).toEqual(state === 'open' ? [] : ['pulls/3', 'issues/5']);
 });
 
 test('conflicting inventory rows are order-independent and override an older verified merge', async () => {

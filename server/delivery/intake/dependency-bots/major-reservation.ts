@@ -38,13 +38,25 @@ export function jobIdentity(job: ReservationObservation['job']) {
 
 type ReservationExplanation = Pick<ReservationObservation, 'reason' | 'detail' | 'next'>;
 
-export function reservationFactConflict(facts: ReservationFacts, history: readonly TicketJob[]) {
+function hasExternalDeliveryReadback(job: TicketJob, trackerUrl: string, pr?: number) {
+    return job.steps.some(({ stage, result }) => stage === 'external-delivery-readback' &&
+        (pr === undefined || result.prId === pr) && result.receipts?.some(receipt =>
+            receipt.verified && !receipt.uncertain && receipt.action === 'external-delivery-readback' &&
+            receipt.target === trackerUrl));
+}
+
+export function reservationFactConflict(facts: ReservationFacts, { history, evidence: { pr, issue, repository } }: MajorReservation) {
+    const unmerged = facts.pull === 'open' || facts.pull === 'closed';
     const mergeConflict = history.some(({ mergeCommit }) => mergeCommit &&
-        (facts.pull === 'open' || facts.pull === 'closed' || facts.pull === 'merged' && facts.merge !== mergeCommit));
+        (unmerged || facts.pull === 'merged' && facts.merge !== mergeCommit));
+    // Tracker-only retirements use the same receipt action but carry no PR ID.
+    const externalMergeConflict = unmerged && history.some(job => job.status === 'cancelled' &&
+        hasExternalDeliveryReadback(job, `https://github.com/${repository}/issues/${issue}`, pr));
     return [
         facts.pull === 'conflict' && 'GitHub’s pull request details conflict with each other or with the original adoption.',
         facts.tracker === 'conflict' && 'GitHub’s tracker details conflict with the original adoption.',
         mergeConflict && 'The delivery job’s recorded merge conflicts with GitHub’s pull request state or merge commit.',
+        externalMergeConflict && 'The verified external merge conflicts with GitHub’s pull request state.',
     ].filter(Boolean).join(' ');
 }
 
@@ -105,7 +117,8 @@ export function majorReservation(state: OfficeSnapshot, record: DependabotAdopti
         return typeof jobId === 'string' && !!jobId.trim() && persisted.filter(j => j.id === jobId).length === 1 &&
             candidate.pr === pr && candidate.key === key && candidate.existingPR &&
             candidate.prUrl === url && (discovering || candidate.branch === branch) &&
-            (!admission || admission.projectId === project?.id && admission.jobId === jobId && admission.key === key);
+            (!admission || admission.projectId === project?.id && admission.jobId === jobId && admission.key === key &&
+                (admission.kind !== 'linked-pr' || admission.reference === url));
     };
     const job = current.length <= 1 && history.every(matches) ? jobs.at(-1) : undefined;
     const conflict = !project?.repository || !id || !Number.isSafeInteger(pr) || pr <= 0 ||
@@ -115,25 +128,26 @@ export function majorReservation(state: OfficeSnapshot, record: DependabotAdopti
         : jobs.length && !job ? 'The delivery history does not match one pull request, branch and tracker.' : '';
     const identity = { project: project?.id ?? '', repository: project?.repository ?? '', target: project?.target ?? '',
         adoption: id ?? '', branch, pr, issue: issue ?? 0 };
-    const dependentWork = !conflict && persisted.some(other => !history.includes(other) &&
+    const dependents = conflict ? [] : persisted.filter(other => !history.includes(other) &&
         other.status !== 'completed' && other.status !== 'cancelled' &&
-        (!other.admission || other.admission.projectId === identity.project) &&
-        (other.dependsOnPR === pr || other.prerequisites?.some(({ condition, target }) => {
-            if (target.projectId !== identity.project) return false;
-            if (condition === 'job-completed' && target.kind === 'delivery' && job)
-                return target.id === key || history.some(handoff => handoff.id === target.id);
-            if (condition !== 'pr-merged' || target.kind !== 'pr') return false;
+        (!other.admission || other.admission.projectId === identity.project));
+    // The legacy parent PR field resolves to a job dependency when a matching handoff exists.
+    const dependentWork = !!job && dependents.some(other => other.dependsOnPR === pr ||
+        other.prerequisites?.some(({ condition, target }) => condition === 'job-completed' &&
+            target.kind === 'delivery' && target.projectId === identity.project &&
+            (target.id === key || history.some(handoff => handoff.id === target.id))));
+    const dependentPull = dependents.some(other => !job && other.dependsOnPR === pr ||
+        other.prerequisites?.some(({ condition, target }) => {
+            if (condition !== 'pr-merged' || target.kind !== 'pr' || target.projectId !== identity.project) return false;
             const number = target.id.replace(/^(?:GH-|issue:|pr:)/, '');
             if (!/^\d+$/.test(number) || Number(number) !== pr) return false;
             const observed = coordination?.dependencyObservations?.find(observation =>
                 observation.condition === condition && workKey(observation.target) === workKey(target));
             return !(observed?.exists && observed.complete && !observed.error);
-        })));
-    const evidence = { ...identity, ...(!job && dependentWork && { dependentPull: true }), ...(job && { job: { id: job.id, head: job.head, status: job.status,
+        }));
+    const evidence = { ...identity, ...(dependentPull && { dependentPull }), ...(job && { job: { id: job.id, head: job.head, status: job.status,
         ...(job.mergeCommit && { mergeCommit: job.mergeCommit }), ...(dependentWork && { dependentWork }),
-        retired: job.steps.some(s => s.stage === 'external-delivery-readback' && s.result.receipts?.some(r =>
-            r.verified && !r.uncertain && r.action === 'external-delivery-readback' &&
-            r.target === `https://github.com/${identity.repository}/issues/${issue}`)) } }) };
+        retired: hasExternalDeliveryReadback(job, `https://github.com/${identity.repository}/issues/${issue}`) } }) };
     return { key, url, job, history, evidence, conflict };
 }
 export type MajorReservation = NonNullable<ReturnType<typeof majorReservation>>;

@@ -37,7 +37,7 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
 
     if (!reservations.size) return;
     const unsettled = readUnsettled?.();
-    const work = activeWork?.();
+    let work: readonly WorkRef[] | undefined;
     const check = state.coordination?.listener?.nextCheckAt;
     const schedule = check && Number.isFinite(Date.parse(check)) ? `The listener scheduled a project check for ${officeTime(check)}.` : '';
     for (const { record, reservation, delivery } of reservations.values()) {
@@ -59,7 +59,7 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const original = state.outbox?.find(a => a.id === id);
         let explanation: Pick<ReservationObservation, 'reason' | 'detail' | 'next'> | undefined = observation;
         if (!conflict) {
-            const factConflict = observation ? reservationFactConflict(observation, reservation.history) : '';
+            const factConflict = observation ? reservationFactConflict(observation, reservation) : '';
             const control = reservationHeld(state.project, reservation) ? reservationHold
                 : reservationWriteUnsettled(state, reservation, unsettled) ? unconfirmedReservationWrite : undefined;
             const clearedControl = observation && [reservationHold, unconfirmedReservationWrite]
@@ -74,6 +74,8 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
                 explanation = { reason: 'evidence', detail: factConflict || 'The Office needs to confirm what is still holding this upgrade.',
                     next: checkOnNextPoll };
             } else if (observation?.reason === 'decision' && observation.detail === trackerClosureDetail) {
+                // Only a tracker decision needs the active assignments. Other waits are independent of the scheduler.
+                work ??= activeWork?.();
                 if (hasActiveReservationAssignment(state, reservation, work)) explanation = competingAssignment;
                 else if (!delivery && (job?.status === 'blocked' || job?.status === 'interrupted'))
                     explanation = { reason: 'wait', detail: 'The delivery is waiting to resume.',
