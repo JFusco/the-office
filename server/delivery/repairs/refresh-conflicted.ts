@@ -56,6 +56,15 @@ export function stoppedPublisher(store: Store, job: TicketJob) {
  * `stopped` a stopped review or stale publisher merge (`refresh-stopped-conflicts.ts`).
  */
 export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = false, stopped = false, stale = false): boolean {
+    return conflictRefreshesUsed(job) < MAX_BASE_UPDATES && refreshCandidate(store, job, p, claimed, stopped, stale);
+}
+
+/** Eligibility only. A separate operator request owns the one additional publisher decision. */
+export function exhaustedPublisher(store: Store, job: TicketJob, p: any) {
+    return conflictRefreshesUsed(job) === MAX_BASE_UPDATES && refreshCandidate(store, job, p, false, true, true);
+}
+
+function refreshCandidate(store: Store, job: TicketJob, p: any, claimed: boolean, stopped: boolean, stale: boolean) {
     if (stale && (!stopped || !stoppedPublisher(store, job))) return false;
     if (currentAttestedRecheck(job) || !harnessDelivers(store, job) || !(job.stage === 'merge' ? ['blocked', 'interrupted', 'watching'].includes(job.status)
         : job.stage === 'lead-pr' && (job.status === 'watching' || claimed && job.status === 'working' || stopped && ['blocked', 'interrupted'].includes(job.status))))
@@ -67,8 +76,6 @@ export function refreshEligible(store: Store, job: TicketJob, p: any, claimed = 
     if (!store.state.coordination?.merges?.enabled && job.mergeAuthorization?.head !== job.head)
         return false;
     if (p.state !== 'open' || p.draft || p.merged_at || p.mergeable !== stale || p.head?.sha !== job.head || p.head?.ref !== job.branch || p.base?.ref !== store.project.target)
-        return false;
-    if (conflictRefreshesUsed(job) >= MAX_BASE_UPDATES)
         return false;
     if (job.stage === 'merge')
         return reviewedHead(store, job);

@@ -1,3 +1,4 @@
+import { publisherDispatch } from './publisher/verify';
 import { METADATA_FINDING } from '../publication/metadata-admission';
 import { harnessDelivers } from '../harness/scope';
 import { pendingWikiMerge } from './wiki-base/pending-merge';
@@ -181,6 +182,8 @@ export async function verifyLocalBase(delivery: GitHubDelivery, job: TicketJob, 
 export async function verifyResumedBaseUpdate(delivery: GitHubDelivery, job: TicketJob) {
     const resume = structuredClone(job.baseRefreshResume);
     if (!resume) return;
+    if (resume.publisherDecision || delivery.store.state.coordination?.requests?.some(r => r.id === resume.requestId && r.publisherBase))
+        return publisherDispatch(delivery, job);
     await verifyResume(delivery, job, resume, 'returned');
     if (!resume.wikiBase) return;
     // The normal lane move can advance the return revision. Check the same decision again after preparation.

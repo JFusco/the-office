@@ -16,6 +16,10 @@ export function implementInstruction(project: OfficeProject, job: TicketJob, iss
 }
 
 export function conflictRefreshInstruction(project: OfficeProject, job: TicketJob, root: string, targetSha?: string): string {
+    if (job.baseRefreshResume?.publisherDecision) {
+        if (!targetSha) throw Error('The approved publisher target is missing');
+        return `Read AGENTS.md. In the original checkout ${job.worktree}, verify a clean ${job.branch} at ${job.head}. Fetch origin/${project.target} and stop unless it is ${targetSha}. Merge exactly that commit once with --no-ff and parents ${job.head} and ${targetSha}, in order. Do not reset, rebase or force. Stop on conflict. Install the locked dependencies if needed. Run all required checks on the new commit and save their logs under ${root}. Return the commit, worktree, branch, prId=${job.pr} and evidence kind=checks at the new commit. Full review and independent QA follow. No push, PR edits, board changes, comments or releases.`;
+    }
     const wiki = job.baseRefreshResume?.wikiBase;
     if (wiki) {
         const {local,target,graphBlob} = wiki.selection;
