@@ -14,6 +14,7 @@ The Office keeps its guides, decisions, plans and change history here. Run comma
 - [Feature discovery and planning](./guides/feature-planning.md) · [External sessions](./guides/session-awareness.md)
 - [Harper’s knowledge loop](./guides/knowledge-loop.md) · [How lessons are grouped](./guides/harper-lesson-groups.md)
 - [CMS source handoff](./guides/cms-source-handoff.md) · [Pin Courier companion issues](./guides/pin-courier-companion-issues.md) · [Wiki automation](./guides/wiki-sync-adoption.md)
+- [Offline release comparison](./guides/offline-release-comparison.md)
 
 ## Run and recover the service
 
