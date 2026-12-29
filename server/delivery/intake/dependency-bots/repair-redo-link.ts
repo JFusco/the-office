@@ -12,7 +12,7 @@ import { dependabotPR, readRepo } from '../dependabot/qualify';
 import { findTrackingIssue } from '../dependabot/tracking-issue';
 import type { PullInventory } from '../shared-pr-inventory';
 import { majorIdentityRefusal } from './major-lane';
-import { pinCourierIdentityRefusal, pinCourierVerifiedCommit } from './pin-courier';
+import { pinCourierCommitsMatchHead, pinCourierIdentityRefusal, pinCourierVerifiedCommit } from './pin-courier';
 import { PIN_COURIER_PR_QUERY } from './pin-courier-read';
 import { editorMatches, LinkIdentityConflict, LinkSnapshotChanged, outstandingBodyEdit, relinkPinCourier, savedLinkBodyEdit } from './relink-pin-courier';
 
@@ -34,7 +34,7 @@ async function readReplacement(store: Store, execute: Execute, record: Dependabo
     const graph = (await projectGraphql(store, execute, PIN_COURIER_PR_QUERY, { owner, name, number: record.pr })).repository?.pullRequest;
     const tracker = await findTrackingIssue(store, execute, record.pr, record.issue, 'pin-courier');
     const links = graph?.closingIssuesReferences;
-    if (!graph?.id || graph.headRefOid !== pull.head?.sha || graph.body !== pull.body || commits.at(-1)?.sha !== pull.head?.sha)
+    if (!graph?.id || graph.headRefOid !== pull.head?.sha || graph.body !== pull.body || !pinCourierCommitsMatchHead(pull, commits))
         throw new LinkSnapshotChanged('PR, commits and description do not agree on a current revision');
     const missingExactLink = links?.pageInfo?.hasNextPage === false && Array.isArray(links.nodes) &&
         !links.nodes.some((issue: any) => issue?.number === record.issue && issue.url === redo.issueUrl);

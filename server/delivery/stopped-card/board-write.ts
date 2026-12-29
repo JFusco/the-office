@@ -4,6 +4,7 @@ import { restoredLinkCard } from './eligible';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
+import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { setCardStatus, type Execute } from '../board/project-graphql';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { protectedPlanning } from '../pipeline/planning-reroute';
@@ -67,6 +68,18 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         assertEpisode?.();
         return value.option === option ? { item: route.item, option, revision: value.revision } : null;
     };
+    if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
+        const verified = await reconcileGitHubWrite(store, prior.id, async intent => {
+            const receipt = await read();
+            return {
+                verified: !!receipt && (intent.receipt == null || isDeepStrictEqual(intent.receipt, receipt)),
+                receipt,
+                requireUnchangedIntent: true,
+            };
+        });
+        if (!verified) throw new Error(`github-project-status for ${target} is unverified after read-back; it will not be resent`);
+        return;
+    }
     await harnessEffect(store, job, { key, operation: 'github-project-status', target, payload, board: route.project, field: route.field,
         assertCurrent,
         claim: () => !returning && restoredLinkCard(store, job, card) ? 'The link was restored before the card moved.' : claim?.(),
