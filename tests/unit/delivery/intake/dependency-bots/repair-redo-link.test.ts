@@ -326,6 +326,8 @@ test.each([false, true])('a later qualified head with native link=%s settles wit
     f.state.nativeLinks[200] = linked;
     await f.poll();
     expect(f.redo.linkWait).toMatchObject({ replacement, firstSeenAt, deadline });
+    expect(waiting(f)).toBe(true);
+    expectNoEscalation(f);
     expect(f.adoption.status).toBe('adopted');
     expect(patches(f)).toHaveLength(linked ? 1 : 2);
     await f.observe();
@@ -414,6 +416,64 @@ test.each([false, true])('a snapshot change followed by a mixed reread=%s defers
     expect(f.redo.settled?.replacement).toBe(H2);
 });
 
+test.each([
+    { edit: 'rewrite', restored: false },
+    { edit: 'rewrite', restored: true },
+    { edit: 'uncertain PATCH', restored: false },
+    { edit: 'uncertain PATCH', restored: true },
+] as const)('same-head link loss records the wait after $edit, previously restored=$restored', async ({ edit, restored }) => {
+    const f = await pinReplacement();
+    f.state.nativeLinks[200] = true;
+    if (restored) {
+        f.state.nativeLinks[200] = false;
+        await f.observe();
+        f.state.nativeLinks[200] = true;
+        await f.poll();
+        expect(f.redo.linkWait?.restored).toBe(true);
+    }
+    f.advance(40);
+    const now = f.store.clock.now();
+    const firstSeenAt = f.redo.linkWait?.firstSeenAt ?? now.toISOString();
+    const deadline = f.redo.linkWait?.deadline ?? new Date(now.getTime() + 180_000).toISOString();
+    const rewrite = edit === 'rewrite';
+    let snapshots = 0;
+    f.state.fail = (_, args) => {
+        if (args[1] === 'graphql' && ++snapshots === 2) {
+            f.state.nativeLinks[200] = false;
+            if (rewrite) f.pr.body = 'A new Pin Courier description.';
+        }
+        return false;
+    };
+    f.state.loseResponse = (_, args) => {
+        if (rewrite || !args.includes('PATCH')) return false;
+        f.state.nativeLinks[200] = false;
+        return true;
+    };
+    const inventory = { read: async () => [structuredClone(f.pr)], invalidate: vi.fn() };
+    await f.poll(inventory);
+    expect(snapshots).toBeGreaterThanOrEqual(3);
+    expect(inventory.invalidate).toHaveBeenCalled();
+    expect(f.job).toMatchObject({ head: H1, status: 'blocked', detail: MISSING_NATIVE_LINK });
+    expect(f.redo.linkWait).toMatchObject({ replacement: H2, firstSeenAt, deadline });
+    expect(f.redo.linkWait?.restored).toBeUndefined();
+    expect(waiting(f)).toBe(true);
+    expectNoEscalation(f);
+    expect(patches(f)).toHaveLength(rewrite ? 1 : 2);
+    if (rewrite) {
+        expect(f.adoption.relinkError).toContain('Only a current Pin Courier body rewrite');
+    } else {
+        expect(outstandingBodyEdit(f.store, f.adoption)).toBe(true);
+        const wait = structuredClone(f.redo.linkWait);
+        for (let poll = 0; poll < 2; poll++) {
+            f.advance(30);
+            await f.poll(inventory);
+            expect(f.redo.linkWait).toEqual(wait);
+            expect(patches(f)).toHaveLength(2);
+        }
+        expect(outstandingBodyEdit(f.store, f.adoption)).toBe(true);
+    }
+});
+
 test.each(['human edit', 'wrong target'])('a %s confirmed before the first observation stays actionable', async change => {
     const f = await pinReplacement();
     expect(f.redo.linkWait).toBeUndefined();
@@ -493,11 +553,15 @@ test.each(['delivery', 'adoption', 'cancelled delivery'])('the wait requires uni
     expect(patches(f)).toHaveLength(1);
 });
 
-test('a failed observation after restoration surfaces its own error at the original deadline', async () => {
+test.each([H2, H3])('a failed observation after restoration on %s surfaces its own error at the original deadline', async head => {
     const f = await pinReplacement();
     await f.observe();
     const stop = f.job.detail, { deadline } = f.redo.linkWait!;
     f.advance(130);
+    if (head === H3) {
+        f.publish(H3, { checks: 'pass' });
+        f.state.nativeLinks[200] = true;
+    }
     await f.poll();
     expect(f.redo.linkWait).toMatchObject({ deadline, restored: true });
     const sends = patches(f).length;
@@ -521,11 +585,16 @@ test('a failed observation after restoration surfaces its own error at the origi
     expect(f.redo.settled).toBeUndefined();
 });
 
-test.each([false, true])('restoration before expiry retires escalation pending observation, link drops again=%s', async drops => {
+test.each([
+    { head: H2, drops: false },
+    { head: H2, drops: true },
+    { head: H3, drops: true },
+])('restoration on $head retires escalation pending observation, link drops again=$drops', async ({ head, drops }) => {
     const f = await pinReplacement();
     await f.observe();
     const { firstSeenAt, deadline } = f.redo.linkWait!;
     f.advance(179);
+    if (head === H3) f.publish(H3, { checks: 'pass' });
     await f.poll();
     expect(f.redo.linkWait).toMatchObject({ firstSeenAt, deadline, restored: true });
     f.advance(2);
@@ -535,8 +604,9 @@ test.each([false, true])('restoration before expiry retires escalation pending o
     if (drops) f.state.nativeLinks[200] = false;
     await f.observe();
     if (drops) {
-        expect(f.redo.linkWait).toMatchObject({ firstSeenAt, deadline });
+        expect(f.redo.linkWait).toMatchObject({ replacement: H2, firstSeenAt, deadline });
         expect(f.redo.linkWait?.restored).toBeUndefined();
+        if (head === H3) expect(f.redo.linkWait?.conflict).toBe(true);
         expect(actions(f).map(a => a.id)).toEqual(['ticket-job:' + f.job.id]);
         scheduleStoppedCards(f.store);
         expect(f.job.stoppedCard?.phase).toBe('pending');

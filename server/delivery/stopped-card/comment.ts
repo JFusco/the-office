@@ -1,4 +1,5 @@
 import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { restoredLinkCard } from './eligible';
 import { isDeepStrictEqual } from 'node:util';
 import { assertIssueOwner } from './issue-owner';
 import { commentMarkdown } from '../../comments/readable-comment';
@@ -7,27 +8,55 @@ import { activeEffectId, harnessEffect } from '../harness/effect';
 import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
-import type { TicketJob } from '../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
+const refusal = 'The native link was restored before a stop comment was sent.';
+
+function stopCommentIdentity(store: Store, job: TicketJob, card: StoppedCard) {
+    const key = `stopped-card:${card.id}:comment`;
+    const issuePath = `${card.repository}/issues/${Number(job.key.slice(3))}`;
+    return { key, id: activeEffectId(store, `harness:${job.id}:${key}`), issuePath, target: `https://github.com/${issuePath}` };
+}
+
+/** Retire the exact unsent comment for a card whose missing-link stop has been resolved. */
+export function retirePreparedStopComment(store: Store, job: TicketJob, card: StoppedCard) {
+    if (job.stoppedCard !== card || card.repository !== store.project.repository) return;
+    const { key, id, target } = stopCommentIdentity(store, job, card);
+    const matches = (note: EffectIntent) => note.id === id && !note.dispatchedAt &&
+        note.operation === 'github-issue-comment' && note.target === target && note.authorization === 'office-harness' &&
+        note.work.projectId === store.project.id && note.work.kind === 'delivery' && note.work.id === job.id &&
+        note.attemptId === job.id && isDeepStrictEqual(note.expectedState, { key });
+    const note = store.getEffect(id);
+    if (note?.status !== 'prepared' || !matches(note)) return;
+    store.updateEffect(id, 'prepared', current => {
+        if (!matches(current)) return;
+        current.status = 'rejected';
+        current.error = refusal;
+    });
+}
+
 export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void) {
-    const key = `stopped-card:${card.id}:comment`, id = activeEffectId(store, `harness:${job.id}:${key}`);
+    const { key, id, issuePath, target } = stopCommentIdentity(store, job, card);
     if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
-    const resolvedLink = () => !store.getEffect(id)?.dispatchedAt && store.state.coordination?.adoptions?.some(record =>
-        record.pr === job.pr && job.key === `GH-${record.issue}` && record.redos?.some(redo => redo.settled?.linkStopCard === card.id));
+    const resolvedLink = () => {
+        const note = store.getEffect(id);
+        return (!note || note.status === 'prepared' && !note.dispatchedAt) && restoredLinkCard(store, job, card);
+    };
     // Finish the comment phase so the card can use its normal guarded return.
-    if (resolvedLink()) return true;
+    if (resolvedLink()) {
+        retirePreparedStopComment(store, job, card);
+        return true;
+    }
     const assertCurrent = () => {
         guard();
         if (linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
         if (protectedPlanning(job)) throw new Error('A planning handoff cannot post a stopped-card comment.');
     };
-    const issue = Number(job.key.slice(3)), path = `repos/${card.repository}/issues/${issue}/comments`;
-    const target = `https://github.com/${card.repository}/issues/${issue}`;
+    const path = `repos/${issuePath}/comments`;
     const body = commentMarkdown({ headline: 'Delivery stopped', paragraphs: [`The Office moved this issue to Blocked during ${card.stage}.`, card.reason],
         needed: 'Joe can review the stop in the Office and choose the recovery shown for this ticket.', reference: `Office stop ${card.id}` });
     const read = () => readStopComment(store, execute, target, body, expectedAuthor(store, id, 'github-issue-comment'));
-    const refusal = 'The native link was restored before a stop comment was sent.';
     await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent,
         claim: () => resolvedLink() ? refusal : undefined,
         guard: async () => {

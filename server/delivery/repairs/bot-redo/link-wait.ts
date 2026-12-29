@@ -4,6 +4,7 @@ import { matchesRedo, type RedoPayload } from './ledger';
 import { pinCourierAccount } from '../../intake/dependency-bots/pin-courier-account';
 
 export const MISSING_NATIVE_LINK = 'Error: PR is not natively linked to this exact project issue';
+export const LINK_RESTORED_AWAITING_OBSERVATION = 'Native issue link restored; waiting for replacement checks.';
 export class LinkObservationConflict extends Error {}
 const WINDOW_MS = 3 * 60_000;
 export const missingNativeLink = (detail: string) => [MISSING_NATIVE_LINK, 'PR observation unavailable: ' + MISSING_NATIVE_LINK].includes(detail);
@@ -78,6 +79,7 @@ export function linkRepairEpisode(state: OfficeSnapshot, job: TicketJob): BotRed
 }
 
 export function linkRepairPending(state: OfficeSnapshot, job: TicketJob, now: Date) {
+    if (job.stage === 'merge' && job.status === 'blocked' && job.detail === LINK_RESTORED_AWAITING_OBSERVATION) return true;
     const wait = linkRepairEpisode(state, job);
     return !!wait && (wait.restored === true || now.getTime() < Date.parse(wait.deadline));
 }
