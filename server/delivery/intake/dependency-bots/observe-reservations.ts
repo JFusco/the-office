@@ -15,6 +15,8 @@ import {
 } from './major-reservation';
 import { pinCourierAccount } from './pin-courier-account';
 
+const slotClearance = 'The slot stays occupied until a verified closeout of a matching merge or a verified withdrawal.';
+
 const fullSha = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
 
 function pullFacts(pull: any, subject: MajorReservation): Facts {
@@ -68,7 +70,7 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
         facts = { pull: 'merged', head: prior.head, merge: prior.merge };
     else {
         const response = await readReservationRecord(store, execute, `pulls/${pr}`);
-        if (response === undefined && matchingPrior) {
+        if (response === undefined && matchingPrior && matchingPrior.pull !== 'open') {
             const { pull, tracker, head, merge } = matchingPrior;
             return { pull, ...(tracker && { tracker }), ...(head && { head }), ...(merge && { merge }) };
         }
@@ -92,7 +94,7 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
     const reason = (detail: string, next: string, reason: ReservationObservation['reason'] = 'wait') => ({ reason, detail, next });
     const missing = (detail: string) => reason(detail, 'Morgan needs matching records from GitHub and the original delivery.', 'evidence');
     if (conflict) return missing(conflict);
-    const factConflict = reservationFactConflict(facts, subject.history);
+    const factConflict = reservationFactConflict(facts, subject);
     if (reservationHeld(store.project, subject)) return withReservationConflict(reservationHold, factConflict);
     if (reservationWriteUnsettled(store.state, subject, unsettledEffects(store)))
         return withReservationConflict(unconfirmedReservationWrite, factConflict);
@@ -106,15 +108,19 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
         job && assessDeliveryEligibility(store, job).conflicts.length)
         return competingAssignment;
     if (facts.pull === 'unknown') return missing('GitHub has not confirmed the state of this pull request.');
-    if (facts.pull === 'open') return reason('The pull request is still open.', 'The Office will check for a verified merge or closure on the next poll.');
+    if (facts.pull === 'open') {
+        if (job?.status === 'cancelled') return reason(`The pull request is still open. ${slotClearance}`,
+            'The Office will check the pull request on the next poll. Morgan needs to check the stopped handoff and route any decision to the project owner.');
+        return reason('The pull request is still open.', 'The Office will check for a verified merge or closure on the next poll.');
+    }
     if (facts.tracker === 'open' && job && ['queued', 'working', 'watching'].includes(job.status))
         return reason('The Office is still working on this upgrade.', 'The Office will check its progress on the next poll.');
     if (facts.tracker === 'open') return reason(trackerClosureDetail,
         `Project owner, check tracker #${record.issue} and close it if the work is finished or declined.`, 'decision');
     if (facts.pull === 'merged') return reason('The pull request merged and the tracker closed. The major keeps its place until a verified closeout for this merge or a verified withdrawal.',
         'Morgan needs to verify who merged it, which commit landed and whether its checks passed.', 'evidence');
-    return reason('The pull request and tracker closed without a merge.',
-        'Morgan needs to verify who closed the pull request and whether it stayed closed.', 'evidence');
+    return reason(`The pull request and tracker closed without a merge. ${slotClearance}`,
+        'Morgan needs to verify who closed the pull request and whether it stayed closed, then route any decision to the project owner.', 'evidence');
 }
 
 /** Full Pin Courier polls only. Saving a changed explanation never initiates a delivery or a provider write. */
