@@ -64,14 +64,14 @@ test('human outbox and PM conversation are accessible and preserve ticket contex
   const state=await(await request.get('/api/office')).json();
   state.serverTime=new Date().toISOString();state.messages=[];
   state.outbox=[{id:'ticket:CEC-999:qa',title:'CEC-999 needs your help',detail:'Synthetic browser fixture: lower-environment access is blocked.',role:'qa',ticket:'CEC-999',url:'https://example.org/CEC-999',status:'open',createdAt:state.serverTime,updatedAt:state.serverTime}];
-  state.tickets=[{key:'CEC-999',summary:'Browser interaction fixture',type:'Bug',status:'QA',stage:'qa',activity:'blocked',blocker:'Synthetic access blocker',results:{},findings:[],evidence:[],pilot:true}];
+  state.tickets=[{key:'CEC-999',summary:'Browser interaction fixture',type:'Bug',status:'QA',stage:'qa',activity:'blocked',blocker:'Synthetic access blocker',runId:'synthetic-pilot',results:{},findings:[],evidence:[],pilot:true}];
   const writes:any[]=[];
   await page.route('**/api/office?project=cec',route=>{state.snapshotSequence++;return route.fulfill({json:state});});
   await page.route('**/api/events?project=cec',route=>route.fulfill({contentType:'text/event-stream',body:`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`}));
   await page.route('**/api/messages?project=cec',async route=>{const data=route.request().postDataJSON();writes.push(data);state.messages.push({...data,requestId:data.id,from:'human',to:data.role,status:'queued',createdAt:state.serverTime,sessionId:'',recipients:[],receipts:[],error:''});await route.fulfill({status:202,json:{accepted:true,id:data.id}});});
   await page.goto('/');await page.getByRole('button',{name:/^Open your outbox,/}).click();
   await expect(page.getByRole('complementary',{name:'Your outbox'})).toBeVisible();await page.getByRole('button',{name:/^Needs your reply/}).click();await page.getByRole('button',{name:/CEC-999 needs your help/}).click();
-  await page.getByRole('textbox',{name:'Your reply to Riley'}).fill('Synthetic test reply: please recheck access.');await page.getByRole('button',{name:'Send & recheck',exact:true}).click();
+  await page.getByRole('textbox',{name:'Your reply to Riley'}).fill('Synthetic test reply: please recheck access.');await page.getByRole('button',{name:'Send and request pilot resume',exact:true}).click();
   await expect(page.getByText('Queued · waiting for a free desk')).toBeVisible();expect(writes).toHaveLength(1);expect(writes[0]).toMatchObject({role:'qa',ticket:'CEC-999',actionId:'ticket:CEC-999:qa',recheck:true});
   // Outbox replies go to the item's displayed owner (#188), so the reply is threaded with Riley, not Morgan.
   await expect(page.getByRole('region',{name:'Conversation with Riley'}).getByText('Synthetic test reply: please recheck access.',{exact:true})).toBeVisible();

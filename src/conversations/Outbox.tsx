@@ -1,3 +1,4 @@
+import { conversationRecheck } from './recheck';
 import { ReviewTable } from '../initiative/ReviewTable';
 import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import { useState } from 'react';
@@ -36,7 +37,9 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   const selectedNext=selectedAction?.recorded||'';
   const settledVendorReadback=selected?.status==='resolved'&&selected.maintenanceReadback==='original-vendor';
   const ownerName = (role:Role) => snapshot.agents.find(agent=>agent.id===role)?.name||names[role];
-  const beingHandled = (id:string) => snapshot.messages.some(m=>m.from==='human' && m.actionId===id && ['queued','working'].includes(m.status));
+  const handlingItems = new Set(snapshot.messages.filter(m => m.from === 'human' && m.actionId && m.recheckTarget &&
+    ['queued', 'working'].includes(m.status) && conversationRecheck(snapshot, { role: m.to, ticket: m.ticket, actionId: m.actionId }, m)?.kind === m.recheckTarget.kind
+  ).map(m => m.actionId));
   const rounds=(snapshot.featureQuestions||[]).filter(round=>round.projectId===snapshot.project?.id);
   const question=rounds.find(round=>'feature-round:'+round.roundId===chosen);
   const plan=selected&&savedPlanFollowup(snapshot,selected.id);
@@ -52,7 +55,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
       const group=items.filter(item => {
         if (item.status === 'resolved') return status === 'resolved';
         if (item.status === 'watching') return status === 'handling';
-        if (beingHandled(item.id)) return status === 'handling';
+        if (handlingItems.has(item.id)) return status === 'handling';
         if (item.id.startsWith('merge-approval:')) return status === 'approval';
         return status === 'open';
       });
@@ -60,7 +63,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
       return <DrawerTopic available={group.length > 0} key={status} title={groups[status]} detail={group.length}>
         {!group.length && <p className={mutedCopy}>No items in this group.</p>}
         {rows.map(a=>{
-          const handling=beingHandled(a.id);
+          const handling=handlingItems.has(a.id);
           const checkpointHistory=checkpointWorkHistory(snapshot,a);
           const {recorded,owner}=outboxAction(snapshot,a);
           const stop=outboxStop(a);
@@ -73,7 +76,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
           } else setChosen(a.id);
         }} aria-pressed={chosen===a.id}><span className={cx(eyebrow,'text-9')}>{a.ticket||'Office'} · {a.status==='resolved'?'Resolved':`From ${snapshot.agents.find(agent=>agent.id===a.role)?.name||names[a.role]}`}{a.ownerSteps&&a.status==='open'?<> <Tag tone="waiting">Only you</Tag></>:null}</span><strong className="text-14">{a.title}</strong><span className="text-13 leading-relaxed">{readablePreview(a.detail,240,recorded)}</span>
           {(checkpointHistory||stop||recorded||!handling)&&<small className="mt-1 block text-11 leading-relaxed">{!checkpointHistory&&!stop&&<><b>Action:</b>{' '}</>}{action}</small>}
-          {handling&&<small className="mt-1 block text-11 leading-relaxed"><b>Team handling:</b> Read-back is queued or running.</small>}
+          {handling&&<small className="mt-1 block text-11 leading-relaxed"><b>Team handling:</b> A check was requested.</small>}
           <span className="mt-2 font-semibold underline">{a.status==='resolved'||a.status==='watching'?'View details':isLessonDecision(a.id)?'Review lesson':'Open follow-up'} →</span></button>;
         })}
       </DrawerTopic>;

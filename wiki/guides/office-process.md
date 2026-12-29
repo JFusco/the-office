@@ -946,9 +946,18 @@ entry or an unconfirmed move stays for inspection.
 
 GitHub delivery workers put disposable files and temporary screenshots in
 `ticket-work/<job>/.office-scratch`. Final screenshots, QA reports and other evidence stay
-outside that directory. After completion or cancellation, a regular poll removes only that
-private directory when the job has no pending cleanup, worker or claim and does not cite it.
-A linked directory or a reference to scratch preserves it. The next poll retries failed removals.
+outside that directory. After completion or cancellation, a regular poll considers up to 64 jobs
+in rotation. Immediately before moving a directory it checks the job and head, current authority,
+claims, workers, pending candidate cleanup and every reference to scratch on the job. A link in the
+path or a changed directory preserves the files. A pause or drain prevents a new move.
+
+The harness renames only the checked directory into the project’s private
+`.office-scratch-removals` folder, outside the worker’s evidence directory. A later worker may
+reuse the original path. A separate thread removes the moved directory, checking its filesystem
+identity and unlinking nested links without following them. Polls and shutdown do not wait. At most
+one removal runs per project and two across the service. A later poll can resume an interrupted
+removal by job and directory identity, including after restart. The Office records removal only after
+the thread succeeds and the moved directory is gone.
 
 The remote branch is deleted through the provider API, not by a push, so the repository's pre-push
 hook does not run on a delete. Deleting a merged branch a second time changes nothing more. When an attempted delete is still
@@ -2886,6 +2895,30 @@ flowchart TD
     TIME --> PUB["Configured guarded publication and read-back"]
 ```
 
+A question in chat or the outbox keeps its own draft and submission ID. Talking about a
+stopped GitHub delivery, hours, an assignment or an approval never queues an inventory
+refresh or authorizes a retry. Automatic recovery runs independently of chat.
+
+The composer names each available check. A GitHub inventory alert can request an
+inventory refresh, a mailbox alert can request intake, and a blocked Jira/Azure pilot can
+request its own guarded resume. The Office queues these requests in the transaction
+that finishes the reply. A pause, changed target or competing request prevents the
+handoff while preserving the answer. The pilot offer also depends on the current
+project hold, approval, claims and any unconsumed QA handoff. Ellis reports
+whether a fresh check finished before answering. Maintenance verification
+reads the eligible original run. Slack verification checks the original delivery without
+sending again. Approval, saved-plan and implementation decisions keep their own controls.
+
+While a Slack delivery is uncertain, Morgan's verification owns the original message's
+outbox item. The Office accepts one pending request. A queued reader that finds the
+same delivery already confirmed acknowledges it without another lookup. Confirming a
+delivery leaves any missing Ellis handoff open and preserves Morgan's saved answer.
+
+The CLI's optional `--recheck` uses the same rule. The Office returns an exact duplicate
+before checking current availability and rejects a changed submission under the same ID.
+Queued historical questions remain readable. Their old recheck flag cannot trigger a
+general refresh.
+
 When Morgan asks Ellis to check operational evidence, the Office saves Morgan's answer and
 queues one bound handoff when Morgan finishes the request. The IT scheduler claims the
 handoff with its own conversation ID. Ellis's read-only reply returns to the original
@@ -2953,6 +2986,13 @@ pending and the current total is written with read-back, with growing pauses fro
 five minutes up to six hours and no last try; it stays visible until it posts, and
 a board changed outside the Office is still never overwritten. A reconcile asked
 for such a day does the same at once (`server/time/unsent-time.ts`).
+
+A GitHub board hours update publishes one absolute ticket total. The saved publication lists
+exactly which day revisions and seconds went into that number. Immediate verification and later
+read-back settle all matching days together. Changed revisions and newly accrued days stay
+pending. A matching number alone cannot settle a day. The board, item, field, ticket and saved
+baseline must match the publication. The same check can confirm a late first write before the
+queued retry, retaining the original miss evidence (`server/time/settle-board-hours.ts`).
 
 After two confirmed misses, the ticket stays visible for Joe. Previously dispatched
 corrections retain their original proof and are reconciled by read-back. A missing
