@@ -1,4 +1,4 @@
-import { settleMajors } from '../../../../../server/delivery/intake/dependency-bots/settle-major';
+import { settleMajors, verifyMajorTurn } from '../../../../../server/delivery/intake/dependency-bots/settle-major';
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -463,3 +463,25 @@ test.each(stopped.map(([stop, changed], i) => ({ stop, changed, i })))(
         }
         expect(execute.mock.calls.every(([, , options]) => options.readOnly)).toBe(true);
     });
+
+test.each([false, true])('settlement honors the saved integration mismatch for the same adoption %s', async sameAdoption => {
+    const { a, delivery, store, execute, local, observe } = fixture();
+    store.state.coordination!.enabled = true;
+    Object.assign(delivery, { execute });
+    local.tree = BASE;
+    await observe();
+    expect(a.reservationObservation?.integrationConflict).toBeDefined();
+    if (!sameAdoption) a.id = 'unrelated-adoption';
+    local.tree = '';
+    await settleMajors(delivery);
+    await settleMajors(delivery);
+    if (sameAdoption) {
+        expect(a.majorSettlement).toBeUndefined();
+        expect(a.majorFollowup).toContain('differ from the expected integration');
+        local.tree = tree;
+        await settleMajors(delivery);
+    }
+    expect(a.majorSettlement?.proof.outcome, a.majorFollowup).toBe('merged');
+    local.tree = '';
+    expect(await verifyMajorTurn({ delivery, stores: () => new Map([[store.project.id, store]]) }, [a])).toBe(true);
+});

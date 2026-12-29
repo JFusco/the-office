@@ -75,6 +75,7 @@ export async function retireExternalDeliveries(delivery: GitHubDelivery): Promis
             if (delivery.jobs.find(current => current.id === job.id) !== job ||
                 !isDeepStrictEqual(job, prior) || !(eligible(delivery, job) || byOwner && ownerSettles(delivery, job))) continue;
             store.transaction(() => {
+                if (externalMajor(store, job)) return;
                 job.status = 'cancelled';
                 delete job.parked;
                 job.updatedAt = store.clock.now().toISOString();

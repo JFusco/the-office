@@ -1,3 +1,5 @@
+import { executorActive, observeRedos } from '../repairs/bot-redo/reconcile';
+import { majorReservation } from '../intake/dependency-bots/major-reservation';
 import { externalMajor, settleMajors } from '../intake/dependency-bots/settle-major';
 import { recheckMajorValidation } from '../readiness/major-upgrades/validation-recheck';
 import { rememberMajorStop } from '../readiness/major-upgrades/recheck';
@@ -47,10 +49,21 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     let supplementalHold: QuotaHold | undefined;
     for (const job of this.observableJobs().filter(j => j.status === 'watching' || j.stage === 'merge' && ['blocked', 'interrupted'].includes(j.status))) {
         rememberMajorStop(job);
-        const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis } = job;
+        const { detail: priorDetail, failedCheckDiagnosis: priorDiagnosis, status, stage } = job;
         try {
             const p = await this.verifyPR(job);
-            if ((p.merged_at || p.state === 'closed') && externalMajor(this.store, job)) continue;
+            const major = (p.merged_at || p.state === 'closed') && externalMajor(this.store, job);
+            if (major) {
+                const current = () => {
+                    const subject = majorReservation(this.store.state, major, true);
+                    return !!subject && p.state === 'closed' && p.number === job.pr && p.html_url === subject.url &&
+                        p.head?.ref === subject.evidence.branch && subject.job === job && !subject.conflict &&
+                        !this.store.state.paused && !this.store.state.draining && job.status === status && job.stage === stage &&
+                        this.observableJobs().includes(job) && externalMajor(this.store, job) === major && !executorActive(this, job.pr);
+                };
+                if (p.state === 'closed') await observeRedos(this, job, p, major, false, current);
+                continue;
+            }
             if (p.merged_at) {
                 job.status = 'watching';
                 job.mergeCommit = p.merge_commit_sha;

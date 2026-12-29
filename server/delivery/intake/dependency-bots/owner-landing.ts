@@ -76,7 +76,7 @@ async function completedClosure(source: Source, pull: any, tracker: any): Promis
 }
 
 /** Read-only. A changed head is evidence of what the owner landed, never of what the Office tested. */
-export async function ownerLanding(source: Source, record: DependabotAdoption, pull: any, tracker: any): Promise<LandingVerdict> {
+export async function ownerLanding(source: Source, record: DependabotAdoption, pull: any, tracker: any, settlementOwners?: readonly string[] | null): Promise<LandingVerdict> {
     const { store } = source, { repository, target } = store.project;
     const subject = majorReservation(store.state, record, true), job = subject?.job;
     try {
@@ -86,7 +86,7 @@ export async function ownerLanding(source: Source, record: DependabotAdoption, p
             pull.base?.repo?.full_name !== repository || pull.base.ref !== target ||
             pull.head?.repo?.full_name !== repository || pull.head.ref !== record.majorBranch || !oid(pull.head.sha) ||
             pull.state !== 'closed' || pull.merged !== true || !oid(pull.merge_commit_sha) || !Number.isFinite(Date.parse(pull.merged_at)) ||
-            !tracker?.node_id || !pinCourierTracker(store, tracker, record.pr, record.issue)) return { status: 'identity' };
+            !tracker?.node_id || !pinCourierTracker(store, tracker, record.pr, record.issue, settlementOwners)) return { status: 'identity' };
         if (mergedByOfficeBot(store, pull) || sentOfficeMerge(source, subject.url) ||
             subject.history.some(handoff => handoff.mergeAttempt) ||
             job && (officeMerge(store, job, pull) || harnessMergeAttempted(store, job) || job.mergeCommit))

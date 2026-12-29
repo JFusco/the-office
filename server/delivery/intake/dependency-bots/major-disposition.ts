@@ -7,6 +7,8 @@ import { pinCourierTracker } from '../dependabot/tracking-issue';
 import { pinCourierAccount } from './pin-courier-account';
 import { ownerLanding, sentOfficeMerge } from './owner-landing';
 import { oid } from './landing-integration';
+import { majorReservation, reservationFactConflict } from './major-reservation';
+import { retainIntegrationConflict, sameReservation } from './observe-reservations';
 import { landingExplanation } from './landing-explanation';
 
 export type DispositionRead = { proof: MajorDisposition } | { hold: string } | { open: true };
@@ -15,8 +17,9 @@ export type DispositionRead = { proof: MajorDisposition } | { hold: string } | {
 export function ownerClosure(events: any[], owner: string, closedAt: string) {
     const changes = events.filter(event => ['closed', 'reopened'].includes(event?.event));
     const last = changes.at(-1), time = Date.parse(last?.created_at);
+    const preceding = changes.at(-2);
     if (last?.event !== 'closed' || !last.id || last.actor?.login !== owner || last.actor?.type !== 'User' ||
-        !(Math.abs(time - Date.parse(closedAt)) <= 5000) ||
+        !(Math.abs(time - Date.parse(closedAt)) <= 5000) || preceding?.event === 'closed' ||
         changes.slice(0, -1).some(event => !(Date.parse(event.created_at) < time))) return;
     return String(last.id);
 }
@@ -36,20 +39,32 @@ export async function readDisposition(store: Store, execute: Execute, record: De
         if (pull.state === 'open') return { open: true };
         if (pull.state !== 'closed' || !Number.isFinite(Date.parse(pull.closed_at)))
             return { hold: 'GitHub has not confirmed the pull request closure.' };
+        const reservation = majorReservation(store.state, record, true);
+        if (!reservation || reservation.conflict) return { hold: reservation?.conflict || 'The original adoption could not be verified.' };
+        const handoff = record.majorSettlement
+            ? reservation.history.find(job => job.id === record.majorSettlement!.jobId)
+            : reservation.job;
+        const owners = handoff?.admittedAssignees ?? null;
         const tracker = await api('issues/' + issue);
-        if (!tracker?.node_id || !pinCourierTracker(store, tracker, pr, issue))
+        if (!tracker?.node_id || !pinCourierTracker(store, tracker, pr, issue, owners))
             return { hold: 'The original tracker could not be verified.' };
         if (tracker.state !== 'closed' || !Number.isFinite(Date.parse(tracker.closed_at)))
             return { hold: `Tracker #${issue} still needs a confirmed closure.` };
         const subject = { project, repository, adoption, branch, pr, issue, owner, head: pull.head.sha, prNode: pull.node_id,
             trackerNode: tracker.node_id, closedAt: pull.closed_at, trackerClosedAt: tracker.closed_at };
         if (pull.merged === true && pull.merged_at) {
-            const landing = await ownerLanding({ store, execute, api }, record, pull, tracker);
+            const facts = { pull: 'merged' as const, head: pull.head.sha, merge: pull.merge_commit_sha,
+                landing: await ownerLanding({ store, execute, api }, record, pull, tracker, owners) };
+            const prior = record.reservationObservation;
+            retainIntegrationConflict(facts, sameReservation(prior, reservation.evidence) ? prior : undefined);
+            const { landing } = facts;
             if (landing.status !== 'passed' || !landing.proof) return { hold: landingExplanation(landing.status)[0] };
             return { proof: { ...subject, outcome: 'merged', event: landing.proof.event, landing } };
         }
         if (pull.merged !== false || pull.merged_at !== null || pull.merged_by != null || sentOfficeMerge({ store }, record.url))
             return { hold: 'The Office cannot rule out a merge.' };
+        const conflict = reservationFactConflict({ pull: 'closed', tracker: 'closed', head: pull.head.sha }, reservation);
+        if (conflict) return { hold: conflict };
         const events = await readRepo(store, execute, `issues/${pr}/events?per_page=100`, true);
         const event = ownerClosure(events, owner, pull.closed_at);
         if (!event) return { hold: 'The latest pull request closure could not be attributed to the project owner.' };

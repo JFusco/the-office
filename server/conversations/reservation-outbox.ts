@@ -26,7 +26,9 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
     for (const record of state.coordination?.adoptions ?? []) {
         const reservation = majorReservation(state, record);
         if (!reservation) {
-            if (record.majorSettlement && record.majorFollowup) {
+            const linked = record.majorFollowup && !record.majorSettlement && majorReservation(state, record, true);
+            if (record.majorFollowup && (record.majorSettlement || linked && !linked.conflict &&
+                linked.job && linked.job.status !== 'cancelled')) {
                 const id = `major-followup:${record.id}`;
                 const item = outbox.find(a => a.id === id);
                 current.add(id);
@@ -107,7 +109,7 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const stopDetails = new Set([stopItem?.detail, ...(delivery ? adoptionStops.filter(a => a.pr === record.pr).map(a => a.detail) : [])]);
         const ticket = state.tickets.some(t => t.key === key) ? key : '';
         const tracker = !ticket && key ? `Tracker #${evidence.issue}.` : '';
-        const reservationDetail = [stopItem && title + '.', tracker, context, record.majorFollowup, reason,
+        const reservationDetail = [stopItem && title + '.', tracker, context, record.majorFollowup !== reason && record.majorFollowup, reason,
             'Later major upgrades in this project wait until it clears.',
             evidence.job?.dependentWork && dependentWorkDetail, dependentPull && dependentPullDetail,
             stopItem && next, schedule].filter(Boolean).join(' ');

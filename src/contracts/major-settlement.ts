@@ -22,5 +22,6 @@ export interface MajorSettlement {
     proof: MajorDisposition;
     at: string;
     jobId?: string;
+    priorProofs?: MajorDisposition[];
     successor?: string;
 }

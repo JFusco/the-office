@@ -30,16 +30,18 @@ export function holdsMajor(record: DependabotAdoption, jobs: TicketJob[]) {
 }
 
 /** Preserve original array order for historical admissions. A requalifying refusal acquires a new place. */
-export function admitMajor(records: DependabotAdoption[], record: DependabotAdoption, head?: string) {
+export function admitMajor(records: DependabotAdoption[], record: DependabotAdoption, head?: string, historical = record.status === 'adopted') {
     if (record.majorAdmission || !record.majorBranch || record.bot !== 'pin-courier') return;
-    const order = record.status === 'adopted' ? records.indexOf(record) + 1 :
-        1 + Math.max(records.length, ...records.map(r => r.majorAdmission?.order ?? 0));
+    const courier = records.filter(r => r.bot === 'pin-courier');
+    const order = historical ? courier.indexOf(record) + 1 :
+        1 + Math.max(courier.length, ...courier.map(r => r.majorAdmission?.order ?? 0));
     record.majorAdmission = { order, ...(head && { head }) };
 }
 
 export function majorTurn(records: DependabotAdoption[], jobs: TicketJob[], pr: number) {
-    const active = records.filter(r => holdsMajor(r, jobs));
-    const order = (r: DependabotAdoption) => r.majorAdmission?.order ?? records.indexOf(r) + 1;
+    const courier = records.filter(r => r.bot === 'pin-courier');
+    const active = courier.filter(r => holdsMajor(r, jobs));
+    const order = (r: DependabotAdoption) => r.majorAdmission?.order ?? courier.indexOf(r) + 1;
     const first = active.sort((a, b) => order(a) - order(b))[0];
     return !first || first.pr === pr && active.filter(r => r.pr === pr).length === 1;
 }

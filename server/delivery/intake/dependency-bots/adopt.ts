@@ -1,6 +1,7 @@
 import { admittedMajor, admitMajor, majorBranch, majorTurn } from './major-lane';
 import { guardMajorTurn, verifyMajorTurn, type SettlementContext } from './settle-major';
 import { observeReservations } from './observe-reservations';
+import { hasBackgroundAuthority } from '../../../triage/settings';
 import { holdReason } from '../../../office/project-holds';
 import { handsOff } from '../../harness/scope';
 import { dependabotPR, inPickupLane, readRepo } from '../dependabot/qualify';
@@ -43,7 +44,11 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
     let pulls: any[];
     try { pulls = await bot.openPulls(store, execute, inventory); }
     catch (error) { store.emit(`${bot.id}-unavailable`, `${bot.label} PRs could not be read; adoption skipped this poll: ${String(error)}`, 'pm', ''); return; }
-    for (const r of records) if (r.status === 'adopted') admitMajor(records, r);
+    const historical = records.filter(r => r.bot === 'pin-courier' && r.majorBranch && !r.majorAdmission &&
+        admittedMajor(r, store.state.coordination?.jobs ?? jobs));
+    if (historical.length) store.transaction(() => {
+        for (const r of historical) admitMajor(records, r, undefined, true);
+    });
     withdrawStale(store, records, pulls, bot);
     const taken = (p: any) => !underWay || records.some(record => record.pr === p.number && underWay(record));
     if (pickup.enabled && (!underWay || records.some(underWay))) {
@@ -55,14 +60,25 @@ export async function adoptDependencyBot(store: Store, execute: Execute, jobs: T
         const eligible = ready.filter(taken);
         const ordered = [...eligible.filter(p => !major(p)), ...eligible.filter(major).sort((a, b) => a.number - b.number)];
         for (const p of ordered) {
-            if (major(p)) {
+            const turn = major(p) ? guardMajorTurn(context, records, p.number) : undefined;
+            if (turn) {
                 const prior = records.find(r => r.pr === p.number);
                 if (prior?.majorSettlement || !majorTurn(records, jobs, p.number)) continue;
-                if ((!prior || !admittedMajor(prior, jobs)) && !(await verifyMajorTurn(context, records))) break;
+                if (prior?.status !== 'adopted' && !(await verifyMajorTurn(context, records))) break;
                 if (!majorTurn(records, jobs, p.number) || store.state.paused || store.state.draining) continue;
             }
-            const turn = major(p) ? guardMajorTurn(context, records, p.number) : undefined;
-            await adoptOne(store, execute, records, p, pickup, () => { guard(); turn?.(); }, bot, auto, inventory);
+            await adoptOne(store, execute, records, p, pickup, () => {
+                guard();
+                if (!turn) return;
+                const state = store.state.coordination!;
+                const currentPickup = state.pickup ?? pickup;
+                if (!state.enabled || !hasBackgroundAuthority(state) || !handsOff(store) || !currentPickup.enabled ||
+                    currentPickup.status !== pickup.status || holdReason(store.project, `GH-${p.number}`) || !taken(p))
+                    throw Error('Pickup or adoption authority changed before the upgrade could be admitted');
+                turn();
+                if (!context && !majorTurn(state.adoptions ?? [], state.jobs ?? jobs, p.number))
+                    throw Error('The major upgrade slot changed during pickup');
+            }, bot, auto, inventory);
         }
     }
     await reverify(store, execute, records, pulls, jobs, guard, bot, inventory, pendingLink);
@@ -92,29 +108,49 @@ async function adoptOne(store: Store, execute: Execute, records: DependabotAdopt
         records.push(record = { id: crypto.randomUUID(), pr: pr.number, url: pr.url, title: pr.title, issue: 0, status: 'adopting', detail: `${bot.label} PR #${pr.number} adoption started.`, at: new Date().toISOString(), ...(bot.id !== 'dependabot' ? { bot: bot.id } : {}) });
     if (bot.id === 'pin-courier' && majorBranch(p.head?.ref)) record.majorBranch ??= p.head.ref;
     if (!store.state.coordination!.adoptions!.includes(record)) store.state.coordination!.adoptions!.push(record);
+    const initialStatus = record.status;
+    const current = () => {
+        const matches = store.state.coordination!.adoptions!.filter(r => (r.bot || 'dependabot') === bot.id && r.pr === pr.number);
+        return matches.length === 1 && matches[0] === record && record.status === initialStatus && !record.majorSettlement;
+    };
     try {
         const refused = await bot.refusal(store, execute, p);
+        if (record.majorBranch && !current()) return;
         if (refused) {
             settle(store, record, 'refused', auto ? `${bot.label} PR #${pr.number} was not adopted automatically: ${refused}. Handle it manually.` : `${bot.label} PR #${pr.number} was not adopted: ${refused}. Move its card out of ${pickup.status} or handle it manually.`, `${bot.id}-refused`);
             return;
         }
         if (record.majorBranch && record.majorBranch !== p.head?.ref) throw Error('Major branch changed during adoption');
-        const writeGuard = headGuard(store, execute, p, bot, guard);
+        const writeGuard = headGuard(store, execute, p, bot, () => {
+            guard();
+            if (record.majorBranch && !current()) throw Error('This adoption changed during pickup');
+        });
         const issue = await ensureTrackingIssue(store, execute, record, pr, writeGuard);
+        if (record.majorBranch && !current()) return;
         record.issue = issue.number;
         // Link first: a card moved out of the pickup lane before the link would never be offered again.
         if (!closesIssue(pr.body, issue.number))
             await linkPR(store, execute, record, pr, issue.number, writeGuard, inventory);
         await ensureReviewCards(store, execute, record, issue, pr.number, pickup.status, writeGuard);
+        const detail = `${bot.label} PR #${pr.number} adopted through #${issue.number}; required GitHub checks and repository rules govern its Office merge${record.majorBranch ? ' after paired regression checks and independent review' : ', without an added review or QA cycle'}.`;
         if (record.majorBranch && record.bot === 'pin-courier') {
-            guard();
-            admitMajor(records, record, pr.head);
-            for (const prior of records)
-                if (prior.majorSettlement && !prior.majorSettlement.successor) prior.majorSettlement.successor = record.id;
-        }
-        settle(store, record, 'adopted', `${bot.label} PR #${pr.number} adopted through #${issue.number}; required GitHub checks and repository rules govern its Office merge${record.majorBranch ? ' after paired regression checks and independent review' : ', without an added review or QA cycle'}.`, `${bot.id}-adopted`);
+            const refusal = store.transaction(() => {
+                // A final guard can record a follow-up even when admission cannot proceed.
+                try {
+                    guard();
+                    if (!current()) throw Error('This adoption changed during pickup');
+                } catch (error) { return { error }; }
+                const all = store.state.coordination!.adoptions!;
+                admitMajor(all, record, pr.head);
+                for (const prior of all)
+                    if (prior.majorSettlement && !prior.majorSettlement.successor) prior.majorSettlement.successor = record.id;
+                settle(store, record, 'adopted', detail, `${bot.id}-adopted`);
+            });
+            if (refusal) throw refusal.error;
+        } else settle(store, record, 'adopted', detail, `${bot.id}-adopted`);
     }
     catch (error) {
+        if (record.majorBranch && !current()) return;
         settle(store, record, 'blocked', `${bot.label} PR #${pr.number} adoption stopped: ${String(error)}`, `${bot.id}-blocked`);
     }
 }

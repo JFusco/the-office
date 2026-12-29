@@ -339,8 +339,9 @@ missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 A card add whose result was not confirmed (a lost response, or a restart mid-write) stays
 uncertain, and a later pass that finds the card on the board takes it without returning to that
-add. Once the adoption is `adopted` or `withdrawn`, or an alert record (below) is `tracked` or
-`resolved`, each full assignment poll reads the board the add targeted, under the add's saved
+add. Each full assignment poll reads the board for an `adopted` or `withdrawn` adoption,
+a `blocked` or `refused` major with a saved admission, or a `tracked` or `resolved` alert.
+The read targets the original board and uses the add's saved
 writer, after alert tracking and before discovery (`server/delivery/intake/settle-card-adds.ts`).
 Exactly one card for the issue settles the add as verified; nothing is sent again. A missing card,
 more than one, or a failed read leaves it uncertain, and that add is read again 15 minutes later
