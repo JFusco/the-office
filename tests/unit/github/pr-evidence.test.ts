@@ -265,7 +265,10 @@ test('transient open-count inconsistency retains the snapshot during the next po
         if (kind === 'root' && variables.after) body.data.repository.pullRequests.totalCount++;
         return body;
     }).monitor.poll();
-    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    const failed = { ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory',
+        directFailure: { project: s.project.id, repository: s.project.repository, id: expect.any(String) } };
+    expect(s.state.github).toEqual(failed);
+    const failedAttempt = s.state.github!.directFailure;
     const saved = () => s.state.outbox.find(action => action.id === 'github');
     const served = () => currentOutbox(s).find(action => action.id === 'github');
     const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: expect.stringContaining(legacyPRInventoryCountError),
@@ -288,7 +291,7 @@ test('transient open-count inconsistency retains the snapshot during the next po
         expect(saved()).toMatchObject(open);
     } finally { release(); }
     expect(await refreshing).toEqual({ until });
-    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    expect(s.state.github).toEqual({ ...failed, directFailure: failedAttempt });
     expect(served()).toMatchObject(open);
 
     defer = false;
@@ -301,6 +304,7 @@ test('transient open-count inconsistency retains the snapshot during the next po
     try { await monitor.poll(); } finally { event.mockRestore(); }
     expect(s.state.github).toMatchObject({ status: 'idle', observedAt: '2026-12-03T21:34:04.375Z', error: '' });
     expect(s.state.github?.observationFailure).toBeUndefined();
+    expect(s.state.github?.directFailure).toBeUndefined();
     expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub data refreshed', updatedAt: '2026-12-03T21:34:04.515Z',
         nextAction: 'Last successful check Dec 3, 2026 at 4:34:04 PM EST.' });
     expect(served()).toEqual(saved());

@@ -1,5 +1,5 @@
 import { conversationRecheck } from './recheck';
-import type { HumanAction, OfficeSnapshot } from '../shared';
+import { actionMatchesProject, type HumanAction, type OfficeSnapshot } from '../shared';
 
 export function handlingActions(snapshot: OfficeSnapshot) {
     const handling = new Set<string>();
@@ -16,7 +16,8 @@ export function handlingActions(snapshot: OfficeSnapshot) {
 
 export function actionableCount(snapshot: OfficeSnapshot) {
     const handling = handlingActions(snapshot);
-    return snapshot.outbox.filter(a => a.status === 'open' && !handling.has(a.id) && (!a.delivery || a.delivery.decision || a.adoptionDecision) && (!a.observation || a.observation.needsYou)).length;
+    return snapshot.outbox.filter(a => a.status === 'open' && actionMatchesProject(a, snapshot.project) && !handling.has(a.id) &&
+        (!a.delivery || a.delivery.decision || a.adoptionDecision) && (!a.observation || a.observation.needsYou)).length;
 }
 
 /** The dock and the desk count the same open decisions for the selected project. */

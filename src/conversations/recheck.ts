@@ -1,5 +1,5 @@
 import { isCmsVendorStop } from '../contracts/vendor-review-readback';
-import { STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
+import { actionMatchesProject, STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
 import { isSavedPlanFollowup } from './saved-plan-followup';
 import { savedImplementationFollowup } from './saved-implementation-followup';
 
@@ -38,7 +38,7 @@ function slackBusy(state: OfficeSnapshot, actionId: string, self?: TeamMessage) 
 export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actionId }: Topic, self?: TeamMessage) {
     const { project, coordination } = state;
     if (!project || state.draining) return;
-    const items = state.outbox.filter(row => row.id === actionId);
+    const items = state.outbox.filter(row => row.id === actionId && actionMatchesProject(row, project));
     const action = items[0];
     if (actionId && (items.length !== 1 || action.status !== 'open' || action.ticket !== ticket || action.role !== role)) return;
     const tickets = state.tickets.filter(row => row.key === ticket);

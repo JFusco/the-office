@@ -1,14 +1,12 @@
 import { withoutIdentifiers } from '../office/without-identifiers';
-import type { HumanAction, OfficeSnapshot } from '../shared';
+import { actionMatchesProject, type HumanAction, type OfficeSnapshot } from '../shared';
 import { Notice, summary } from '../ui';
 
 /** The project selector may change before the health panel finishes loading its account probes. */
 export function providerRecord(snapshot: Pick<OfficeSnapshot, 'project' | 'outbox'>) {
     const project = snapshot.project;
     if (!project) return;
-    return snapshot.outbox?.find(item => item.id === project.provider &&
-        item.observation?.provider === project.provider && item.observation.project === project.id &&
-        item.observation.repository === project.repository);
+    return snapshot.outbox?.find(item => item.id === project.provider && item.observation && actionMatchesProject(item, project));
 }
 
 export function providerNotice(snapshot: Pick<OfficeSnapshot, 'project' | 'outbox'>) {

@@ -673,6 +673,8 @@ export interface GitHubRun {
 export interface GitHubState {
     /** A complete direct observation outside the scheduler, such as a mailbox check. */
     directObservation?: { project: string; repository: string; observedAt: string };
+    /** Identity of the direct poll that published the standing inventory failure. */
+    directFailure?: { project: string; repository: string; id: string };
     status: Activity;
     observationFailure?: 'pr-inventory';
     observedAt: string;
@@ -1036,6 +1038,7 @@ export interface AzureBuild {
     linkedTickets?: string[];
     relatedPrIds?: number[];
     timingError?: string;
+    timingObservedAt?: string;
     stages: {
         name: string;
         state: string;
@@ -1089,6 +1092,8 @@ export interface ProviderObservation {
     provider: 'github' | 'azure';
     repository: string;
     requestId?: string;
+    directFailureId?: string;
+    buildId?: number;
     scope: 'inventory' | 'board' | 'staging' | 'timing';
     state: 'queued' | 'working' | 'quota' | 'failed' | 'unknown' | 'fresh';
     observedAt: string;
@@ -1096,6 +1101,12 @@ export interface ProviderObservation {
     owner?: 'IT' | 'Morgan';
     needsYou: boolean;
 }
+
+export function actionMatchesProject(action: HumanAction, project: OfficeSnapshot['project']) {
+    const read = action.observation;
+    return !read || !!project && read.project === project.id && read.provider === project.provider && read.repository === project.repository;
+}
+
 export interface HumanAction {
     observation?: ProviderObservation;
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;

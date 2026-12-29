@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadAttempt } from '../scheduling/read-observation';
 import { workflowComparison } from './workflow-comparison';
 import { projectOwnerQuery } from '../triage/github-cutoff';
@@ -144,6 +145,8 @@ export class GitHubMonitor {
       if(heldBy(e)){if(standing)Object.assign(prior,standing);else delete this.store.state.github;throw e;}
       if(attempt)attempt.read='failed';
       prior.status='blocked';prior.error=String(e);
+      if(attempt)delete prior.directFailure;
+      else prior.directFailure={project:this.store.project.id,repository:this.store.project.repository,id:randomUUID()};
       if(e instanceof PRInventoryError)prior.observationFailure='pr-inventory';else delete prior.observationFailure;
       this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');
     }

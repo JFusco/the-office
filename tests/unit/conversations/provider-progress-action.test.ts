@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { initialSnapshot } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
+import { pruneCompletedReads, RETAINED_PER_ACTION } from '../../../server/operations/request-retention';
 import { projectOutbox } from '../../../server/conversations/outbox';
 import { azureBinding } from '../../../server/office/project-bindings';
 import { projectById } from '../../../server/office/projects';
@@ -54,13 +55,24 @@ test('a timeout, retry, quota and unknown history keep the saved data until a ne
     retry.status = 'working'; s.github.status = 'working';
     expect(show(12).observation?.state).toBe('working');
     s.github.status = 'blocked'; finish(retry, 'failed');
-    expect(show(13).nextAction).toContain('The latest check failed. Ellis owns the follow-up. Next IT check');
+    finish(enqueue(13), 'failed');
+    expect(show(13)).toMatchObject({ status: 'watching', observation: { owner: 'IT' },
+        nextAction: expect.stringContaining('The latest check failed. Ellis owns the follow-up. Next IT check') });
+    expect(outboxSummary(s).count).toBe(0);
     const held = enqueue(14);
     finish(held, 'deferred');
     held.providerRefresh!.quotaUntil = at(20);
-    expect(show(15).nextAction).toContain('quota is on hold until Nov 24, 2026 at 9:20:00 AM EST');
-    expect(show(20).nextAction).not.toMatch(/9:20|Ellis|scheduled/);
+    expect(show(15)).toMatchObject({ observation: { state: 'quota' },
+        nextAction: expect.stringContaining('quota is on hold until Nov 24, 2026 at 9:20:00 AM EST') });
+    for (const minute of [20, 21]) {
+        expect(show(minute)).toMatchObject({ status: 'watching', observation: { state: 'unknown', owner: 'IT', observedAt: at(10) } });
+        expect(show(minute).nextAction).not.toMatch(/9:20|Next IT check|quota/i);
+    }
+    expect(s.coordination!.requests).toHaveLength(4);
     expect(s.github).toEqual(old);
+    s.github.directFailure = { project: s.project!.id, repository: s.project!.repository, id: 'mailbox-failure' };
+    expect(show(21).observation?.state).toBe('failed');
+    delete s.github.directFailure;
     const unverified = enqueue(21);
     unverified.status = 'completed';
     Object.assign(s.github, { status: 'idle', error: '' });
@@ -99,6 +111,17 @@ test('separate reads of a GitHub timeout preserve the offered check until a new 
     expect(revision(18)).toBe(revision(17));
 });
 
+test('a standing timeout after a fresh receipt is a failure while an unbound completion remains unknown', () => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const request = enqueue(10);
+    finish(request, 'fresh', at(11));
+    s.github = { status: 'blocked', observedAt: at(11), error: 'Request timeout', issues: [], prs: [], runs: [] };
+    expect(show(12).observation).toMatchObject({ state: 'failed', observedAt: at(11) });
+    delete request.observation;
+    expect(show(13).observation).toMatchObject({ state: 'unknown', observedAt: at(11) });
+});
+
 test('an Azure outage does not swallow an independent Jira mailbox stop', () => {
     const s = initialSnapshot();
     s.project = projectById('cec');
@@ -123,8 +146,13 @@ test('a current Azure build cannot verify an older retained deployment after a s
     expect(warning.detail).not.toContain('9:12');
     expect(warning.nextAction).not.toMatch(/sign in|credential|Morgan|Ellis|scheduled/);
     expect(outboxSummary(s).count).toBe(0);
+    s.azure.error = 'Azure inventory timed out';
+    finish(enqueue(13), 'failed');
+    expect(show(13)).toMatchObject({ title: 'Azure timed out', detail: expect.stringContaining(s.azure.error),
+        observation: { scope: 'staging', observedAt: at(10) } });
+    expect(show(13).detail).toContain('The running staging version is out of date.');
     s.azure.status = 'idle'; s.azure.error = ''; s.azure.observedAt = at(14);
-    finish(enqueue(13), 'fresh', at(14));
+    finish(enqueue(14), 'fresh', at(14));
     s.azure.deployed.push({ ...deployed, environment: 'another', observedAt: at(14) });
     expect(show(14).status).not.toBe('resolved');
     deployed.observedAt = at(15); s.azure.observedAt = at(16);
@@ -134,7 +162,7 @@ test('a current Azure build cannot verify an older retained deployment after a s
 
 test('only credential evidence asks for sign-in and the IT login item owns the single question', () => {
     const { store } = fakeGitHub(), s = store.state;
-    const { show } = testProject(s);
+    const { enqueue, finish, show } = testProject(s);
     s.github = { status: 'blocked', observedAt: at(10), error: 'HTTP 403', issues: [], prs: [], runs: [] };
     expect(show(11).nextAction).not.toContain('credentials');
     expect(outboxSummary(s).count).toBe(0);
@@ -144,6 +172,58 @@ test('only credential evidence asks for sign-in and the IT login item owns the s
     s.it = { reports: [{ followUps: [{ id: 'login:github', owner: 'You', detail: 'Sign in', ownerSteps: { why: 'Sign in', steps: [] } }] }] } as never;
     expect(show(13).status).toBe('watching');
     expect(outboxSummary(s).count).toBe(1);
+    const lastITCheck = enqueue(14);
+    finish(lastITCheck, 'failed');
+    s.it = { projectId: s.project!.id, reports: [], services: [], checkedAt: at(14), nextCheckAt: '', status: 'needs-attention',
+        followUps: [{ id: 'project-progress', owner: 'Morgan', detail: s.github.error }],
+        recoveries: { 'project-progress': { status: 'needs-human', attempts: 3, detail: s.github.error, requestId: lastITCheck.id, nextAt: '' } } };
+    for (const minute of [15, 16, 17]) {
+        finish(enqueue(minute), 'failed');
+        expect(show(minute)).toMatchObject({ status: 'watching', observation: { owner: 'Morgan' },
+            nextAction: expect.stringContaining('Morgan owns the follow-up.') });
+        expect(outboxSummary(s).count).toBe(0);
+    }
+});
+
+test.each([false, true])('an IT handoff survives refresh retention until a later success (success: %s)', successful => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const error = 'HTTP 401 Bad credentials';
+    s.github = { status: 'blocked', observedAt: at(10), error, issues: [], prs: [], runs: [] };
+    const original = enqueue(11);
+    finish(original, 'failed');
+    s.it = { projectId: s.project!.id, reports: [], services: [], checkedAt: at(11), nextCheckAt: '', status: 'needs-attention',
+        followUps: [{ id: 'project-progress', owner: 'Morgan', detail: error }],
+        recoveries: { 'project-progress': { status: 'needs-human', attempts: 3, detail: error, requestId: original.id, nextAt: '' } } };
+    expect(show(11).observation?.owner).toBe('Morgan');
+    for (let i = 12; i <= 12 + RETAINED_PER_ACTION; ++i) {
+        if (successful && i === 20) finish(enqueue(i), 'fresh', at(21));
+        else finish(enqueue(i), 'failed');
+    }
+    const requests = s.coordination!.requests!;
+    pruneCompletedReads(requests);
+    expect(requests).toHaveLength(RETAINED_PER_ACTION);
+    expect(requests).not.toContain(original);
+    const warning = show(40);
+    expect(warning.observation?.owner).toBe(successful ? undefined : 'Morgan');
+    expect(warning.status).toBe(successful ? 'open' : 'watching');
+    expect(outboxSummary(s).count).toBe(successful ? 1 : 0);
+});
+
+test.each(['replaced', 'retained', 'partial', 'failed', 'other failure'])('Azure timings when a later refresh is %s', scenario => {
+    const s = initialSnapshot();
+    s.project = projectById('cec');
+    const { enqueue, finish, show } = testProject(s);
+    const build = { id: 20, name: 'Build', status: 'completed', result: 'succeeded', commit: 'a', branch: 'main', url: '',
+        stages: [], timingObservedAt: at(10), timingError: 'Timeline timed out' };
+    s.azure = { status: 'idle', observedAt: at(12), error: '', prs: [], builds: [build], deployed: [] };
+    finish(enqueue(11), 'partial', at(12));
+    expect(show(12).observation).toMatchObject({ scope: 'timing', buildId: build.id, observedAt: at(10) });
+    s.azure.builds = scenario === 'retained' ? [{ ...build, timingError: '' }] :
+        scenario === 'other failure' ? [{ ...build, id: 21 }] : [];
+    s.azure.observedAt = at(15);
+    finish(enqueue(14), scenario === 'failed' || scenario === 'partial' ? scenario : 'fresh', at(15));
+    expect(show(16).status).toBe(scenario === 'replaced' ? 'resolved' : 'watching');
 });
 
 test('an updated pull request inventory cannot clear a retained board error or its stale timestamp', () => {
@@ -153,9 +233,14 @@ test('an updated pull request inventory cannot clear a retained board error or i
     s.github = { status: 'idle', error: '', observedAt: at(12), issues: [], prs: [], runs: [], board };
     finish(enqueue(11), 'partial', at(12));
     expect(show(12)).toMatchObject({ status: 'watching', observation: { scope: 'board', observedAt: at(10) } });
-    s.github.observedAt = at(14);
+    Object.assign(s.github, { status: 'blocked', error: 'GitHub inventory timed out' });
+    finish(enqueue(13), 'failed');
+    expect(show(13)).toMatchObject({ title: 'GitHub timed out', detail: expect.stringContaining(s.github.error),
+        observation: { scope: 'board', observedAt: at(10) } });
+    expect(show(13).detail).toContain('The GitHub project board is out of date.');
+    Object.assign(s.github, { status: 'idle', error: '', observedAt: at(14) });
     board.error = '';
-    finish(enqueue(13), 'fresh', at(14));
+    finish(enqueue(14), 'fresh', at(14));
     expect(show(14).status).not.toBe('resolved');
     board.observedAt = at(16);
     s.github.observedAt = at(16);

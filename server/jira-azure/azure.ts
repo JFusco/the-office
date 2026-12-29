@@ -44,13 +44,14 @@ export class AzureMonitor {
       const missing=[...new Set(prs.flatMap(p=>p.policies.map(x=>x.buildId)).filter(id=>id&&!rawBuilds.some(b=>b.id===id)))];
       const fetched=await Promise.all(missing.map(id=>az<any>(azure,['pipelines','build','show','--id',String(id)],true)));
       const observeBuild=async(b:any):Promise<AzureBuild>=>{
-        const observedAt=new Date().toISOString(),cached=this.store.state.ciHistory?.find(x=>x.id===b.id);let stages:AzureBuild['stages']=[],timingError='';
+        const observedAt=new Date().toISOString(),cached=this.store.state.ciHistory?.find(x=>x.id===b.id);
+        let stages:AzureBuild['stages']=[],timingError='',timingObservedAt=cached?.timingObservedAt;
         if(b.status==='completed'&&cached?.status==='completed'&&cached.finishedAt===b.finishTime&&cached.result===(b.result||'')&&cached.stages.some(s=>s.id)&&!cached.timingError)stages=cached.stages;
         else{
-          try{const raw=await az<any>(azure,['devops','invoke','--area','build','--resource','timeline','--route-parameters',`project=${azure.project}`,`buildId=${b.id}`,'--api-version','7.1','--http-method','GET'],true);stages=timelineTiming(raw.records||[],observedAt);}
+          try{const raw=await az<any>(azure,['devops','invoke','--area','build','--resource','timeline','--route-parameters',`project=${azure.project}`,`buildId=${b.id}`,'--api-version','7.1','--http-method','GET'],true);stages=timelineTiming(raw.records||[],observedAt);timingObservedAt=observedAt;}
           catch(e){timingError=`Stage/job timing unavailable: ${sanitize(String(e))}`;stages=cached?.stages||[];}
         }
-        return {id:b.id,name:b.definition?.name||'Build',status:b.status,result:b.result||'',commit:b.sourceVersion||'',branch:b.sourceBranch||'',url:buildUrl(project,b.id),stages,...buildTiming(b,observedAt),timingError};
+        return {id:b.id,name:b.definition?.name||'Build',status:b.status,result:b.result||'',commit:b.sourceVersion||'',branch:b.sourceBranch||'',url:buildUrl(project,b.id),stages,...buildTiming(b,observedAt),timingError,timingObservedAt};
       };
       const builds=await readInPairs([...rawBuilds,...fetched],observeBuild);
       const previous=this.store.state.azure;
@@ -77,7 +78,7 @@ export class AzureMonitor {
       this.store.state.azure={...observation,goalDocuments:evidence.documents,goalEvidenceGaps:evidence.gaps};
       archiveOldTaskDetail(this.store.dataRoot,this.store.state,this.store.clock.now());
       // Deployed images are separate from a green pipeline; never infer the running version from a build result.
-      const stateOf=(b:AzureBuild)=>({...b,observedAt:undefined,queueMs:undefined,durationMs:undefined,stages:b.stages.map(s=>({...s,durationMs:undefined}))});
+      const stateOf=(b:AzureBuild)=>({...b,observedAt:undefined,timingObservedAt:undefined,queueMs:undefined,durationMs:undefined,stages:b.stages.map(s=>({...s,durationMs:undefined}))});
       const changed=JSON.stringify(prs)!==JSON.stringify(previous.prs)||JSON.stringify(builds.map(stateOf))!==JSON.stringify(previous.builds.map(stateOf));
       if(changed)this.store.emit('azure-update','Azure PR, build and deployment observations updated');else this.store.save();
       if(attempt){attempt.read=deploymentError||builds.some(build=>build.timingError)?'partial':'fresh';attempt.observedAt=observedAt;}

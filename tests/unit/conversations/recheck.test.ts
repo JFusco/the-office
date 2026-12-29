@@ -6,6 +6,7 @@ import { Conversations } from '../../../server/conversations/conversations';
 import { actionableCount } from '../../../src/conversations/outbox-summary';
 import { writerOutbox } from '../../../server/conversations/writer-outbox';
 import { githubFollowupPrompt } from '../../../server/github/github-context';
+import { GitHubMonitor } from '../../../server/github/github';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { projectOutbox } from '../../../server/conversations/outbox';
@@ -209,6 +210,53 @@ test('a claimed GitHub inventory check admits one observation with the final ans
     await chat.pump();
     expect(followup).toHaveBeenCalledOnce();
     expect(state.coordination?.requests).toHaveLength(1);
+});
+
+test('a second identical direct mailbox timeout replaces the offered check even at the same clock time', async () => {
+    const { state, store, engine, chat, followup } = fixture();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+        vi.setSystemTime(new Date('2026-10-05T10:00:00Z'));
+        const fresh = enqueueRequest(store, 'refresh');
+        Object.assign(fresh, { status: 'completed', observation: { request: fresh.id, claim: 'fixture', outcome: 'fresh',
+            observedAt: state.github!.observedAt, prior: null } });
+        Object.assign(state.github!, { status: 'idle', error: '' });
+        state.outbox = [];
+        engine.github = new GitHubMonitor(store, async () => { throw new Error('Request timed out'); });
+        const input = request('github');
+        const read = (offset = 0) => ({ ...state, messages: state.messages.filter(message => message.id !== input.id),
+            outbox: projectOutbox(state, new Date(Date.now() + offset)) });
+        const offered: string[] = [];
+        const emit = store.emit.bind(store);
+        vi.spyOn(store, 'emit').mockImplementation((kind, ...args) => {
+            if (kind === 'github-blocked' && !offered.includes(conversationRecheck(read(), input)?.revision ?? '')) {
+                const revision = conversationRecheck(read(), input)!.revision;
+                expect(conversationRecheck(read(1000), input)?.revision).toBe(revision);
+                offered.push(revision);
+            }
+            return emit(kind, ...args);
+        });
+        await engine.checkMail();
+        expect(state.outbox.find(row => row.id === 'github')?.observation).toMatchObject({
+            state: 'failed', observedAt: '2026-10-05T10:00:00Z',
+        });
+        expect(conversationRecheck(read(), input)?.revision).toBe(offered[0]);
+        const message = chat.enqueue({ ...input, recheckRevision: offered[0] });
+        followup.mockImplementation(async () => {
+            await engine.checkMail();
+            return reply;
+        });
+        // The emit spy checks both independent reads before the new revision is saved.
+        await chat.pump();
+        expect(offered).toHaveLength(2);
+        expect(offered[1]).not.toBe(offered[0]);
+        expect(conversationRecheck(read(2000), input)?.revision).toBe(offered[1]);
+        expect(message).toMatchObject({ status: 'answered', recheckNote: expect.stringContaining('No check was queued') });
+        expect(() => chat.enqueue({ ...request('github'), recheckRevision: offered[0] })).toThrow('No check');
+        expect(state.coordination?.requests).toEqual([fresh]);
+    } finally {
+        vi.useRealTimers();
+    }
 });
 
 test.each(['pause', 'newer observation', 'another request', 'lost claim'] as const)('a %s while answering cannot dispatch a stale check', async change => {

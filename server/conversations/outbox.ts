@@ -24,7 +24,7 @@ import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retr
 import { decidedFor } from '../delivery/attempts/delivery-retry';
 import { hoursReadbackPending } from '../time/readback-pending';
 import { knowledgeOutbox } from '../knowledge/knowledge-outbox';
-import { ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
+import { actionMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
 import { ctoInputRecovered } from './cto-input-resolution';
 import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup';
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
@@ -86,7 +86,7 @@ type ReservationReads = {
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: FreezeReads | Pick<FreezeReads, 'unsettled'> | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
     backlogPromotions?: BacklogPromotionAction[], reservationReads?: ReservationReads, pending?: ChangeReader): HumanAction[] {
-    const outbox = (state.outbox || []).map(a => ({ ...a }));
+    const outbox = (state.outbox || []).filter(action => actionMatchesProject(action, state.project)).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
     // Without the project's current writes and prerequisites to read, nothing is hidden.
@@ -280,6 +280,11 @@ ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.r
     }
     return outbox;
 }
-/** Saves the unfiltered projection. A caller that holds the project's store saves `currentOutbox(store)` instead, which hides what a repair wait holds. */
-export function syncOutbox(state: OfficeSnapshot) { state.outbox = projectOutbox(state); }
-export function openActions(state: OfficeSnapshot): HumanAction[] { return state.outbox.filter(a => a.status === 'open'); }
+/** Keep withheld observations on the durable tray with their original identity and status. */
+export function retainProviderHistory(state: OfficeSnapshot, outbox: HumanAction[]) {
+    return [...outbox, ...(state.outbox || []).filter(action => !actionMatchesProject(action, state.project))];
+}
+export function syncOutbox(state: OfficeSnapshot) { state.outbox = retainProviderHistory(state, projectOutbox(state)); }
+export function openActions(state: OfficeSnapshot): HumanAction[] {
+    return state.outbox.filter(a => a.status === 'open' && actionMatchesProject(a, state.project));
+}

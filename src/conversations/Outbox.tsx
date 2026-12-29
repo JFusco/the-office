@@ -6,7 +6,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Send, Check, ExternalLink } from '../ui/icons';
 import { Section, SectionTitle, Tag, cardButton, cardButtonIdle, cardButtonSelected, cx, eyebrow, linkBase, mutedCopy } from '../ui';
 import { PanelHeader } from '../ui/PanelHeader';
-import { ROLE_NAMES, type OfficeSnapshot, type Role } from '../shared';
+import { actionMatchesProject, ROLE_NAMES, type OfficeSnapshot, type Role } from '../shared';
 import { Conversation, type SendMessage } from './Conversation';
 import { OutboxMaintenanceStatus } from './OutboxMaintenanceStatus';
 import { OutboxLessonDecision } from './OutboxLessonDecision';
@@ -41,8 +41,9 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
     composer.current = node;
   }, []);
   const { opened, remember, release } = useDrawerReturnRow<{ id: string; group: keyof typeof groups }>();
-  const pending=snapshot.outbox.some(a=>a.status==='open'||a.status==='watching'),items=ownerStepsFirst(snapshot.outbox);
-  const selected=snapshot.outbox.find(a=>a.id===chosen);
+  const rows = snapshot.outbox.filter(action => actionMatchesProject(action, snapshot.project));
+  const pending=rows.some(a=>a.status==='open'||a.status==='watching'),items=ownerStepsFirst(rows);
+  const selected=rows.find(a=>a.id===chosen);
   const deliveries = selected ? [selected] : items;
   const readings = new Map(deliveries.flatMap(a => a.delivery
     ? [[a.id, JSON.stringify([transitionKey(a.delivery), a.delivery.operation, deliveryQuestion(snapshot, a)])] as const] : []));

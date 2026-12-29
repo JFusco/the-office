@@ -32,7 +32,7 @@ test('a completed poll, historical completion, unclaimed read or mismatched iden
     expect(read().fresh).toBe(false);
 });
 
-test('only the current IT recovery against this project and request provides an owner and unexpired schedule', () => {
+test('a matching recovery survives ordinary failures but ends with verified refresh evidence', () => {
     const { state, request, read } = fixture();
     const failure = 'Request timed out', nextAt = '2026-11-24T14:16:00Z';
     request.observation = { ...request.observation!, outcome: 'failed', observedAt: null };
@@ -43,11 +43,23 @@ test('only the current IT recovery against this project and request provides an 
     expect(read().owner).toBeUndefined();
     state.it.projectId = 'brain';
     expect(read()).toMatchObject({ owner: 'IT', scheduled: nextAt });
+    const laterFailure = { ...request, id: 'later', requestedAt: '2026-11-24T14:14:50Z',
+        observation: { ...request.observation, request: 'later' } };
+    state.coordination!.requests!.push(laterFailure);
+    expect(read()).toMatchObject({ owner: 'IT', scheduled: nextAt });
     recovery.nextAt = prior;
     expect(read().scheduled).toBe('');
     recovery.nextAt = nextAt;
     recovery.attempts = 3;
     expect(read().scheduled).toBe('');
+    state.it.followUps![0].owner = 'Morgan';
+    Object.assign(recovery, { status: 'needs-human' });
+    expect(read()).toMatchObject({ owner: 'Morgan', scheduled: '' });
     recovery.requestId = 'old';
+    expect(read().owner).toBeUndefined();
+    recovery.requestId = request.id;
+    const fresh = { ...request, id: 'fresh', requestedAt: '2026-11-24T14:14:15Z',
+        observation: { ...request.observation, request: 'fresh', outcome: 'fresh' as const, observedAt: '2026-11-24T14:14:30Z' } };
+    state.coordination!.requests!.splice(1, 0, fresh);
     expect(read().owner).toBeUndefined();
 });

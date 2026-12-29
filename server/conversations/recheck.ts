@@ -44,7 +44,7 @@ function slackSubject(chat: Conversations, request: Pick<Topic, 'id' | 'ticket' 
 /** Bind the offered action to its original evidence without copying provider text into the request. */
 function target(chat: Conversations, input: Topic, outbox: HumanAction[], self?: TeamMessage) {
     const { store } = chat, { state, project } = store;
-    if (state.project?.id !== project.id || state.project.provider !== project.provider) return;
+    if (state.project?.id !== project.id || state.project.provider !== project.provider || state.project.repository !== project.repository) return;
     const pilotResumes = resumablePilots(store);
     const route = conversationRecheck({ ...state, outbox, pilotResumes }, input, self);
     if (!route || input.recheckRevision !== undefined && input.recheckRevision !== route.revision) return;
