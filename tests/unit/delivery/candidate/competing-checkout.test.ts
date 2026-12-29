@@ -1,11 +1,13 @@
 import { afterEach, expect, test } from 'vitest';
 import { planningFixture } from '../support/planning-fixture';
-import { checkCompetingCheckout } from '../../../../server/delivery/candidate/competing-checkout';
+import { deliveryRetryDecision } from '../../../../server/delivery/attempts/delivery-retry';
+import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
+import { checkCompetingCheckout, CompetingCheckout } from '../../../../server/delivery/candidate/competing-checkout';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { cleanupFakes, fakeGitHub } from '../support/fake-github';
 import { createCandidate } from '../../../../server/delivery/candidate/create-candidate';
 import { publishCandidate } from '../../../../server/delivery/publication/publish-pr';
-import type { command } from '../../../../server/workers/process';
+import { CommandFailure, type command } from '../../../../server/workers/process';
 
 afterEach(cleanupFakes);
 
@@ -70,9 +72,38 @@ test('a checkout appearing after candidate verification prevents writer dispatch
     expect(f.run).not.toHaveBeenCalled();
 });
 
+test('a checkout read timeout before a developer run leaves the stop eligible for its read retry', async () => {
+    const f = planningFixture(), original = f.delivery.execute;
+    let reads = 0;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === 'git' && args[0] === 'for-each-ref' && args[1].includes('worktreepath')) {
+            if (++reads === 2) throw new CommandFailure('Git read timed out in /private/checkout on codex/5-private', 'transient-read', true);
+            return 'refs/heads/' + f.job.branch;
+        }
+        return original(program, args, options);
+    };
+
+    await f.step();
+
+    expect(reads).toBe(2);
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.job).toMatchObject({ status: 'blocked', stop: { kind: 'transient' } });
+    expect(f.job.detail).toContain('Issue checkout inventory read timed out for GH-5');
+    expect(f.job.detail).not.toMatch(/private|codex\//);
+    const { store } = f.delivery;
+    expect(deliveryRetryDecision(store, f.job, store.clock.now())).toMatchObject({ state: 'pending', mode: 'read' });
+    const writes = structuredClone(f.state.mutations);
+    await scheduleStoppedCards(store, f.delivery);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(store.state.coordination?.requests?.some(request => request.action === 'reconcile-stopped-card')).toBeFalsy();
+    expect(f.state.mutations).toEqual(writes);
+    expect(f.state.comments).toEqual([]);
+});
+
 test('a retained branch without a checkout is ignored, but an unreadable inventory stops work', async () => {
     const f = fakeGitHub(), job = f.candidate();
     await checkCompetingCheckout(async () => '\nrefs/heads/' + job.branch + '\n', f.repo, job);
+    await expect(checkCompetingCheckout(async () => 'refs/heads/codex/5-competing', f.repo, job)).rejects.toBeInstanceOf(CompetingCheckout);
     await expect(checkCompetingCheckout(async () => 'bad output', f.repo, job)).rejects.toThrow('Could not verify');
     await expect(checkCompetingCheckout(async () => { throw Error('read failed'); }, f.repo, job)).rejects.toThrow('read failed');
 });

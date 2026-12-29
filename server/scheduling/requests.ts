@@ -136,6 +136,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await retireIncompleteHistory(store, request, undefined, coordinator?.execute, ticket =>
                     coordinator?.sessionBridge?.forProject(store, ticket, request.id));
                 break;
+            // The delivery's session bridge supplies checkout ownership under the job ID.
+            // These callbacks keep the board continuation bound to the request.
             case 'reconcile-stopped-card': await runStoppedCardRequest(delivery, request, async () => {
                 await coordinator.sessionBridge?.refresh();
                 return coordinator.sessionBridge?.forProject(store, request.key, request.id);

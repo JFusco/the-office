@@ -72,7 +72,7 @@ export class Offices {
     knowledgeCapacity = officeCapacity();
     // One operation per project at a time: a project's observation and poll do not queue behind another project's.
     operationsCapacity = officeCapacity(Math.max(1, PROJECTS.length));
-    scheduler = new Scheduler(this.capacity);
+    scheduler = new Scheduler(this.capacity, systemClock, 'delivery', () => this.fenced());
     ctoScheduler = new Scheduler(this.ctoCapacity, systemClock, 'cto');
     itScheduler = new Scheduler(this.itCapacity, systemClock, 'it');
     knowledgeScheduler = new Scheduler(this.knowledgeCapacity, systemClock, 'knowledge');

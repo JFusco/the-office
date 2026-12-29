@@ -1,4 +1,8 @@
 import { afterEach, expect, test } from 'vitest';
+import { assignmentIntent } from '../../../../server/github/assign-unowned-issue';
+import { backlogIdentity } from '../../../../server/triage/github-backlog';
+import { admitVerifiedCards } from '../../../../server/delivery/intake/verified-pickup';
+import { checkoutFixture } from '../support/checkout-fixture';
 import { promoteBacklog, reconcileBacklogPromotions } from '../../../../server/delivery/intake/backlog-promotion';
 import { promotionBase, type PromotionTarget } from '../../../../server/delivery/intake/backlog-promotion-ledger';
 import { assertFieldSettled } from '../../../../server/delivery/stopped-card/board-write';
@@ -170,6 +174,70 @@ test.each(['owner', 'closing PR'] as const)('a changed %s at final preflight ref
     });
     expect(f.state.mutations.map(action => action.method)).toEqual(['GRAPHQL']);
     expect(c.state.jobs).toEqual([]);
+});
+
+test.each([
+    ['ordinary', 'assignment'], ['ordinary', 'Ready'], ['triage', 'assignment'], ['triage', 'Ready'],
+])('a reservation at %s Backlog %s preflight holds the unsent mutation', async (pickup, phase) => {
+    const f = checkoutFixture();
+    f.state.cards[0].status = 'backlog';
+    f.state.issue.assignees = [];
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    if (pickup === 'triage') {
+        f.office.state.triage = {
+            enabled: true, generation: 1, assignee: 'JFusco', githubCutoff: { project: 'project', time: '2026-10-30T00:00:00Z' },
+            github: { observed: {}, consumed: {}, arrivals: { [issue.key]: backlogIdentity(issue)! }, departureAnchors: { [issue.key]: null } },
+        };
+    }
+
+    let backlogReads = 0, reserved = false;
+    f.delivery.execute = async (program, args, options) => {
+        const result = await f.execute(program, args, options);
+        if (options?.input?.includes('OfficeInitialBacklog') && ++backlogReads > 1 && !reserved &&
+            f.state.mutations.some(write => write.method === 'POST') === (phase === 'Ready')) {
+            reserved = true;
+            f.reserve();
+        }
+        return result;
+    };
+
+    await expect(promoteBacklog(f.office, f.delivery, issue)).rejects.toThrow('Another checkout is reserved');
+    expect(reserved).toBe(true);
+    expect(f.state.mutations.map(write => write.method)).toEqual(phase === 'Ready' ? ['POST'] : []);
+    expect(f.state.cards[0].status).toBe('backlog');
+
+    f.inventory.refs.clear();
+    await promoteBacklog(f.office, f.delivery, issue);
+    expect(f.state.mutations.map(write => write.method)).toEqual(['POST', 'GRAPHQL']);
+    expect(f.state.cards[0].status).toBe('ready');
+});
+
+test('a pending Backlog assignment reads back under its original intent while Ready waits for ownership', async () => {
+    const f = checkoutFixture();
+    f.state.cards[0].status = 'backlog';
+    f.state.issue.assignees = [];
+    const [issue] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    const id = assignmentIntent(f.store, 5);
+    const pickup = (observed = issue) => admitVerifiedCards(f.office, f.delivery, [observed], f.store.clock.now(), new Set());
+    f.state.loseResponse = (_, args) => args.some(arg => arg.endsWith('/assignees'));
+
+    await pickup();
+    const attempted = f.store.getEffect(id);
+    expect(attempted).toMatchObject({ status: 'uncertain', dispatchedAt: expect.any(String) });
+    expect(f.state.mutations.map(write => write.method)).toEqual(['POST']);
+
+    f.state.loseResponse = () => false;
+    f.reserve();
+    const [assigned] = githubIssueInventory([[f.state.issue]], (await f.engine.github.board())!, f.store.project.repository);
+    await pickup(assigned);
+    expect(f.store.getEffect(id)).toMatchObject({ status: 'verified', dispatchedAt: attempted!.dispatchedAt });
+    expect(f.state.mutations.map(write => write.method)).toEqual(['POST']);
+    expect(f.state.cards[0].status).toBe('backlog');
+
+    f.inventory.refs.clear();
+    await pickup(assigned);
+    expect(f.state.mutations.map(write => write.method)).toEqual(['POST', 'GRAPHQL']);
+    expect(f.state.cards[0].status).toBe('ready');
 });
 
 test('overlapping attempts share a single Status dispatch', async () => {

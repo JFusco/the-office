@@ -221,7 +221,7 @@ server/release/launch-controller.ts	process	57a34f560c2fb1dd	delegated	launch-co
 server/release/render-plist.ts	selector	a052503a7a1ca2c4	support	render-plist	non-model	local-or-service-operation
 server/release/service-http.ts	process	d536a6695a88e8b2	support	service-http	non-model	local-or-service-operation
 server/scheduling/coordination-pump.ts	worker	pm/assignment-review/read/8fc64039cf8cbe9b	worker	assignment-review/ordinary	codex	reader
-server/scheduling/scheduled-work.ts	policy	8bd96763e5101272	policy	scheduled-work	codex|claude	by-stage-and-access
+server/scheduling/scheduled-work.ts	policy	3c55e691d6f4885d	policy	scheduled-work	codex|claude	by-stage-and-access
 server/scheduling/scheduled-work.ts	worker	it/selected/selected/9585552f312490f0	worker	IT-investigation/ordinary	codex	by-stage-and-access
 server/scheduling/scheduled-work.ts	worker	knowledge/selected/selected/089f7caca62b50d5	worker	retrospective-or-rollup/ordinary	codex	by-stage-and-access
 server/store/timed-statements.ts	process	634b0f2fd21b8855	support	timed-statements	non-model	local-or-service-operation

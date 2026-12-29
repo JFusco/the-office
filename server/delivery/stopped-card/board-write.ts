@@ -1,4 +1,5 @@
 import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { assertCheckoutSession, type CurrentOwner } from '../candidate/checkout-ownership';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
@@ -27,7 +28,7 @@ export function assertFieldSettled(store: Store, route: Pick<Route, 'project' | 
 
 /** A dispatched move reads only its original item and field, even if the board configuration changed. */
 export async function writeBoard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, route: Route,
-    returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined, assertEpisode?: () => void) {
+    returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined, assertEpisode?: () => void, owner?: CurrentOwner) {
     const option = returning ? route.source : route.block, key = operationKey(card, returning);
     const target = `${route.project}:${route.item}`, payload = { project: route.project, item: route.item, field: route.field, option };
     const prior = priorMove(store, job, card, returning);
@@ -39,6 +40,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         if (!returning && linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
         if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
         if (protectedPlanning(job)) throw new Error('A planning handoff cannot move its stopped card.');
+        assertCheckoutSession(store, job, owner);
     };
     if (prior?.status === 'verified') return;
     const read = async () => {

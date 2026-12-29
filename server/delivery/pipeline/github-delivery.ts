@@ -187,7 +187,7 @@ export class GitHubDelivery {
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
     async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores, retryBoard?: BasePreflightBoardRetry) {
-        if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
+        if (waitingForCard(job)) { await scheduleStoppedCards(this.store, this); return; }
         const alertDecision = writerAdmission(this, job, stores);
         if (alertDecision && !(await alertDecision)()) return;
         bindDelivery(this.store, job, job.id);

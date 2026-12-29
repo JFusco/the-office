@@ -1,3 +1,4 @@
+import { guardCheckoutClaim } from './checkout-claim';
 import { wikiWriterWait } from '../delivery/recovery/wiki-base/ownership';
 import { scheduledLessonCoverage } from '../knowledge/scheduled-lesson-coverage';
 import { scheduledAuthority } from '../triage/work-authority';
@@ -188,8 +189,12 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         return withActiveClaims(store, lane, gateRegisteredDelivery(store, gateFeatureWork(store, items)));
     items.push(...scheduledFeatures(entry), ...scheduledAssessments(entry, now));
     for (const job of c.jobs || []) {
-        const validation = validatePrerequisites(job.prerequisites || [], { projectId: store.project.id, kind: 'delivery', id: job.id }, stores);
-        const dependency = validation ? eligible('blocked', validation, 'Morgan', 'dependency') : dependencyEligibility(job.prerequisites || [], stores, now);
+        const dependencyAt = (at: Date) => {
+            const prerequisites = job.prerequisites || [];
+            const validation = validatePrerequisites(prerequisites, { projectId: store.project.id, kind: 'delivery', id: job.id }, stores);
+            return validation ? eligible('blocked', validation, 'Morgan', 'dependency') : dependencyEligibility(prerequisites, stores, at);
+        };
+        const dependency = dependencyAt(now);
         const repair=deliveryRepairProjection(job),retryAt=repair&&'retryAt' in repair?repair.retryAt:undefined;
         const ownershipWait = () => wikiWriterWait(store,job,coordinator?.sessionBridge);
         const quotaWait = engine?.agents?.quota?.wait(store,job,now);
@@ -207,6 +212,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         items.at(-1)!.slot = deliverySlot(job);
         // A queued automatic retry is claimed only while its decision still holds; the planner withdraws it otherwise.
         items.at(-1)!.claimEligible = () => scheduledAuthority(c, 'delivery', job.id) && !alertWriterWait(store, job, store.clock.now()) && !engine?.agents?.quota?.wait(store,job,store.clock.now()) && !waitingForCard(job) && !ownershipWait() && (!queuedRetry(job) || deliveryRetryDecision(store, job, store.clock.now()).state === 'pending');
+        guardCheckoutClaim(items.at(-1)!, job, () => !dependencyAt(store.clock.now()), coordinator);
     }
     for (const review of [...new Map(c.listener.reviews.map(review => [review.key, review])).values()].filter(review => !(c.jobs || []).some(job => job.key === review.key && job.status !== 'cancelled')))
         add('intake', review, 'assignment-review', review.queuedAt, 3, () => coordinator!.pump({ kind: 'intake', id: review.id }), review.prerequisiteError ? eligible('blocked', review.prerequisiteError, 'Morgan', 'dependency') : ['owned', 'held'].includes(review.status) && deferredPickup(store.state, review.key, defaultPickupStatus(store.project)) ? eligible('waiting', 'Backlog assignment is deferred until its pickup lane or an explicit Start') : null, review.timing);

@@ -1,5 +1,7 @@
 import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { activeEffectId } from '../harness/effect';
+import { mayScheduleCard } from './checkout';
+import type { CheckoutSource } from '../candidate/checkout-ownership';
 import { repeatedMajorStop } from '../readiness/major-upgrades/recheck';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
@@ -19,14 +21,15 @@ export { waitingForCard } from './waiting-for-card';
 export const CARD_ACTION = 'reconcile-stopped-card';
 
 /** The observer only admits local work. The delivery scheduler owns all provider writes. */
-export function scheduleStoppedCards(store: Store) {
+export async function scheduleStoppedCards(store: Store, source?: CheckoutSource) {
     const coordination = store.state.coordination;
     if (!coordination || store.state.paused || store.state.draining) return;
     const requests = coordination.requests ??= [];
     for (const job of coordination.jobs || []) {
         // A retired delivery owns no fresh work on a ticket that may already have been picked up again.
         // Under runtime-only triage a job the project may not run gets no card (jobMayRun allows every job otherwise).
-        if (job.status === 'cancelled' || !jobMayRun(coordination, job) || protectedAlertOriginal(store,job)) continue;
+        const currentJob = () => job.status !== 'cancelled' && jobMayRun(coordination, job) && !protectedAlertOriginal(store, job);
+        if (!currentJob()) continue;
         const previous = job.stoppedCard;
         if (linkRepairPending(store.state, job, store.clock.now())) {
             if (!previous) continue;
@@ -35,6 +38,13 @@ export function scheduleStoppedCards(store: Store) {
                 .some(effect => effect?.dispatchedAt && ['uncertain', 'dispatching'].includes(effect.status))) continue;
         }
         if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
+        if (source && previous?.phase === 'released' && previous.stop === stoppedAt(job) && !job.retry?.withdrawn) continue;
+        if (source && (previous && previous.phase !== 'released' || stoppedCardEligible(store, job))) {
+            if (previous?.phase === 'commented' && ['blocked', 'interrupted'].includes(job.status) && !priorMove(store, job, previous, true)?.dispatchedAt) continue;
+            if (!await mayScheduleCard(source, job)) continue;
+            if (job.stoppedCard !== previous || !coordination.jobs?.includes(job) || store.state.paused || store.state.draining ||
+                !currentJob()) continue;
+        }
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (repeatedMajorStop(store, job)) continue;
             if (store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id) ||

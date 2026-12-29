@@ -766,11 +766,31 @@ QA disposition. A refusal names the findings that are missing
 
 ### Competing issue checkouts
 
-For an ordinary GitHub issue, the harness checks registered local worktrees
-before candidate setup, writer dispatch, initial push and draft creation. A
-different checkout on `codex/<issue>-<slug>` for the same repository and
-issue stops delivery. Compare the edits, preserve both versions and choose
-one owner before resuming. An idle branch without a checkout is insufficient.
+For an ordinary GitHub issue the harness checks registered local worktrees
+at pickup and before a writer claim, candidate setup, writer dispatch, initial
+push and draft creation. A competing checkout on `codex/<issue>-<slug>` for
+the same repository and issue stops delivery. Compare the edits, preserve
+both versions and choose one owner before resuming. The current candidate and
+an idle branch without a checkout do not establish competing ownership.
+Pickup and new writer claims also wait for a fresh, complete session inventory
+that shows no other owner. If ownership is unclear or the inventory is
+unavailable, the Office checks again before it starts work.
+Backlog pickup checks ownership before assigning an issue and again before moving
+it to Ready. Assignment read-back continues under its original intent. After a
+writer's checkout read, the scheduler rechecks the deployment fence and current
+prerequisites before admitting a claim.
+
+The Office checks the same worktrees and its current session inventory before
+scheduling a stopped card and again before a new move or comment. A reservation,
+an ambiguous owner or an unavailable inventory holds those actions locally.
+When ownership clears, the ordinary delivery checks still apply. The Office
+reads back any attempted move or comment under its original intent. Confirmed
+competition after a Block move retires the unsent comment for that stop, including
+after a restart. When the competing owner clears and delivery resumes, the card
+can still return to its saved lane through the ordinary guards. An inconclusive
+ownership read delays the comment until ownership can be verified. The Office
+preserves human moves and keeps checkout paths out of public comments.
+
 Existing PR updates and feature work keep their separate ownership checks.
 A registered checkout can outlive its editor. Verify its owner and contents
 before retiring it. The check cannot lock an editor or detect detached
@@ -2795,7 +2815,9 @@ Morgan or Joe:
     or the original quota writer with missing settings;
   - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
 
-  Other work keeps running. The startup wait ends at the first read with complete coverage.
+  Work that does not need session ownership can continue. Ordinary issue pickup
+  and new writer claims also wait for the first complete inventory after startup.
+  The startup wait ends at the first read with complete coverage.
   A headed recovery of a declined technical review, stale base update, quota base update with
   missing settings or draft-comment omission check also waits before claim for fresh, complete
   inventory that confirms clear candidate ownership. This wait can return as inventory or ownership

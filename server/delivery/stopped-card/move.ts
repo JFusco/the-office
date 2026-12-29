@@ -1,3 +1,4 @@
+import { assertCheckoutOwner, type CurrentOwner } from '../candidate/checkout-ownership';
 import { statusRevision } from './status-revision';
 import { assertIssueOwner } from './issue-owner';
 import { projectCards, statusField, type Execute } from '../board/project-graphql';
@@ -9,7 +10,7 @@ import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
-export async function moveStoppedCard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, returning: boolean, guard: () => void, shouldBlock: () => boolean, beforeReturn?: () => Promise<void>, claimReturn?: () => string | undefined) {
+export async function moveStoppedCard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, returning: boolean, guard: () => void, shouldBlock: () => boolean, beforeReturn?: () => Promise<void>, claimReturn?: () => string | undefined, owner?: CurrentOwner) {
     const prior = priorMove(store, job, card, returning);
     if (prior?.dispatchedAt) {
         if (!card.route) throw new Error('The original card move has no saved lane');
@@ -46,9 +47,10 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
         await assertIssueOwner(store, execute, job);
         if (returning) await beforeReturn?.();
         const observed = await statusRevision(store, execute, item, route.field);
+        await assertCheckoutOwner(store, execute, job, owner);
         guard();
         if (observed.option !== from || observed.revision !== current.revision || !allowed() || config?.number !== store.project.githubProject?.number || config?.owner !== store.project.githubProject?.owner)
             throw new Error('The stopped delivery or its card changed before the board write');
-    }, claimReturn);
+    }, claimReturn, undefined, owner);
     return true;
 }

@@ -1,4 +1,5 @@
 import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { assertCheckoutOwner, assertCheckoutSession, type CurrentOwner } from '../candidate/checkout-ownership';
 import { isDeepStrictEqual } from 'node:util';
 import { assertIssueOwner } from './issue-owner';
 import { commentMarkdown } from '../../comments/readable-comment';
@@ -10,9 +11,12 @@ import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
-export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void) {
+export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void, owner?: CurrentOwner) {
     const key = `stopped-card:${card.id}:comment`, id = activeEffectId(store, `harness:${job.id}:${key}`);
-    if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
+    if (!store.getEffect(id)?.dispatchedAt) {
+        if (protectedPlanning(job)) return false;
+        if (card.commentWithheld) return true;
+    }
     const resolvedLink = () => !store.getEffect(id)?.dispatchedAt && store.state.coordination?.adoptions?.some(record =>
         record.pr === job.pr && job.key === `GH-${record.issue}` && record.redos?.some(redo => redo.settled?.linkStopCard === card.id));
     // Finish the comment phase so the card can use its normal guarded return.
@@ -20,7 +24,8 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
     const assertCurrent = () => {
         guard();
         if (linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
-        if (protectedPlanning(job)) throw new Error('A planning handoff cannot post a stopped-card comment.');
+        if (protectedPlanning(job) || card.commentWithheld) throw new Error('The original stop cannot post a stopped-card comment.');
+        assertCheckoutSession(store, job, owner);
     };
     const issue = Number(job.key.slice(3)), path = `repos/${card.repository}/issues/${issue}/comments`;
     const target = `https://github.com/${card.repository}/issues/${issue}`;
@@ -31,7 +36,10 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
     await harnessEffect(store, job, { key, operation: 'github-issue-comment', target, payload: { body }, assertCurrent,
         claim: () => resolvedLink() ? refusal : undefined,
         guard: async () => {
-            guard(); await assertIssueOwner(store, execute, job); guard();
+            guard();
+            await assertIssueOwner(store, execute, job);
+            await assertCheckoutOwner(store, execute, job, owner);
+            guard();
             if (resolvedLink()) throw new Error(refusal);
         }, readBack: read,
         dispatch: async () => {

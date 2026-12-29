@@ -11,6 +11,8 @@ import { admitsWork, canDispatch, foreignWork, type WorkSlot } from './slot-poli
 export interface ScheduledWork extends ProgressionItem {
     store: Store;
     allowPaused?: boolean;
+    /** Optional local read under the synchronous slot reservation. The transaction still rechecks claim eligibility. */
+    beforeClaim?(): Promise<boolean>;
     claimEligible?(): boolean;
     execute(): Promise<unknown>;
     timing?: QueueTiming[];
@@ -39,7 +41,8 @@ export class Scheduler {
     private slottedCursor = 0;
     /** Concurrent delivery only: exclusive starts since the last slotted start, at most EXCLUSIVE_BOUND. */
     private exclusiveStreak = 0;
-    constructor(private capacity: OfficeCapacity, private clock: Clock = systemClock, private lane: ExecutionLane = 'delivery') { }
+    constructor(private capacity: OfficeCapacity, private clock: Clock = systemClock, private lane: ExecutionLane = 'delivery',
+        private fenced: () => boolean = () => false) { }
     private state(store: Store) {
         return this.lane === 'delivery' ? store.state.scheduler! : ((store.state.schedulerLanes ??= {})[this.lane] ??= { noticeClaims: 0, lastClaimAt: '', lastProgressAt: '', undispatchedCycles: 0 });
     }
@@ -135,17 +138,30 @@ export class Scheduler {
                         this.exclusiveStreak = Math.min(EXCLUSIVE_BOUND, this.exclusiveStreak + 1);
                     }
                 });
-                // A declined or interrupted claim has released its slot; the next head of the class is tried.
+                // A synchronous refusal frees the slot for the next head. An asynchronous refusal ends this pump.
+                // The checkout guard's 10-second wait lets other heads pass on the next pump.
                 if (started)
                     return started;
             }
         }
     }
     /**
-     * Claims synchronously. Returns null when the claim is declined or interrupted, its reservation already released,
-     * and otherwise the running stage. `committed` runs once the claim holds, before the stage starts.
+     * Without a pre-claim read, claims synchronously and returns null on refusal after releasing the slot.
+     * With a read, the returned promise ends this pump even if admission is later refused.
+     * `committed` runs once the claim holds, before the stage starts.
      */
     private dispatch(store: Store, items: ScheduledWork[], item: ScheduledWork, release: () => void, committed: () => void): Promise<void> | null {
+        if (item.beforeClaim) {
+            const check = item.beforeClaim;
+            return (async () => {
+                let ready = false;
+                try {
+                    const expected = item.identity();
+                    ready = await check() && item.identity() === expected && !store.state.paused && !store.state.draining && !this.fenced();
+                } finally { if (!ready) release(); }
+                if (ready) await this.dispatch(store, items, { ...item, beforeClaim: undefined }, release, committed);
+            })();
+        }
         const scheduling = this.state(store);
         let claim: ReturnType<Store['claimWork']> = null;
         try {
