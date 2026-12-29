@@ -3,6 +3,7 @@ import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
 import { settledSlackReadback } from './slack/settled-readback';
+import { digest } from '../store/readback-evidence';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
@@ -65,12 +66,19 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
-        if (old) {
-            if (old.detail !== detail || old.title !== title || old.status !== 'open' || old.nextAction !== nextAction || !sameOwnerSteps(old.ownerSteps, ownerSteps))
-                Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction }, ownerSteps && { ownerSteps });
-        }
+        if (old && old.detail === detail && old.title === title && old.status === 'open' &&
+            old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
+        // Reads can surface checkable items before any save. Bind the revision to the projected evidence
+        // and the saved version it came from so independent reads produce the same revision.
+        const projectedRevision = id === 'intake' || id === 'github' || /^(maintenance|ticket|question|message):/.test(id)
+            ? { updatedAt: now, value: digest([old?.status, old?.updatedAt, title, detail, role, ticket, url, ownerSteps, nextAction]) }
+            : undefined;
+        if (old)
+            Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction },
+                ownerSteps && { ownerSteps }, projectedRevision && { projectedRevision });
         else
-            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now, ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
+            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now,
+                ...(projectedRevision && { projectedRevision }), ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
     }
     // A follow-up with steps only the owner can do is its own item; the others stay joined below.
     const { items: onlyYou, rest: itFollowUps } = ownerStepItems(state.it?.reports.at(-1)?.followUps.filter(f => f.owner === 'You') || []);

@@ -40,8 +40,8 @@ try{
     const file=option('--file');const body=file?await readFile(file,'utf8'):await new Response(Readable.toWeb(process.stdin) as ReadableStream).text();
     const id=option('--id')||crypto.randomUUID();
     const recheck=args.includes('--recheck');
-    const topic={role:recheck&&action?action.role:'pm',ticket:action?.ticket||option('--ticket'),actionId:action?.id||''};
-    const prior=s.messages?.find((message:any)=>message.id===id);
+    const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
+    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket:action?.ticket||option('--ticket'),actionId:action?.id||''};
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
     const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision})});
     console.log(JSON.stringify(await r.json(),null,2));if(!r.ok)process.exitCode=1;

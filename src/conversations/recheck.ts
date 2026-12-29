@@ -1,5 +1,5 @@
 import { isCmsVendorStop } from '../contracts/vendor-review-readback';
-import { STAGE_ROLE, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
+import { STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
 import { isSavedPlanFollowup } from './saved-plan-followup';
 import { savedImplementationFollowup } from './saved-implementation-followup';
 
@@ -14,6 +14,8 @@ export const recheckLabels = {
 export type RecheckKind = keyof typeof recheckLabels;
 type Topic = { role: Role; ticket: string; actionId: string };
 const pending = (row: { status: string }) => row.status === 'queued' || row.status === 'working';
+const actionRevision = (action?: HumanAction) => action?.projectedRevision && action.projectedRevision.updatedAt === action.updatedAt
+    ? action.projectedRevision.value : action?.updatedAt;
 
 export function originalSlackDelivery(state: OfficeSnapshot, requestId: string) {
     const rows = state.slackDeliveries ?? [];
@@ -48,7 +50,7 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
                 kind === 'pilot' ? !!ticket && row.ticket === ticket && row.to !== 'it' &&
                     (!row.actionId || row.actionId === `ticket:${ticket}:${tickets[0].stage}`) : row.actionId === actionId));
         if (occupied) return;
-        const revision = JSON.stringify([project.id, project.provider, role, ticket, actionId, action?.updatedAt, kind, ...version]);
+        const revision = JSON.stringify([project.id, project.provider, role, ticket, actionId, actionRevision(action), kind, ...version]);
         const bound = self?.recheckTarget?.revision ?? self?.recheckTarget?.requestedRevision;
         if (bound !== undefined && bound !== revision) return;
         return { kind, revision };
@@ -77,13 +79,14 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
             if (!run.id || run.retirement || run.vendorReadback || !['blocked', 'interrupted'].includes(run.status) ||
                 !vendor && run.readbackRetry || run.reconciliation && pending(run.reconciliation) ||
                 requests.some(row => row.key === run.id || !!run.checkpointId && row.key === run.checkpointId)) return;
+            if (state.workLog?.some(row => (row.requestId === run.id || row.requestId === run.checkpointId) &&
+                ['running', 'stopping'].includes(row.status))) return;
             const workers = state.workLog?.filter(row => row.requestId === run.id && row.stage !== 'maintenance-readback') ?? [];
             const last = workers.at(-1);
             const ordinary = !vendor && !(run.stage === 'issue-handoff' && run.issueHandoff) &&
                 !['source-scan', 'source-scan-failed'].includes(run.stage);
             if (ordinary && (!last?.endedAt || !last.sessionId || !last.claimId || last.lane !== 'delivery' ||
-                !['failed', 'blocked', 'interrupted', 'completed'].includes(last.status) ||
-                workers.some(w => ['running', 'stopping'].includes(w.status)))) return;
+                !['failed', 'blocked', 'interrupted', 'completed'].includes(last.status))) return;
             return route('maintenance', [run.stage, run.status, run.endedAt, run.steps.length, run.steps.at(-1)?.at, vendor,
                 ...(ordinary ? [last?.id, last?.status, last?.endedAt] : [])]);
         }
@@ -102,6 +105,6 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
     const stops = state.outbox.filter(item => item.id === stop);
     if (stops.length !== 1 || stops[0].ticket !== ticket || stops[0].role !== STAGE_ROLE[pilot.stage] || stops[0].status !== 'open') return;
     if (actionId ? actionId !== stop : role !== 'pm') return;
-    return route('pilot', [stops[0].updatedAt, pilot.runId, pilot.stage, pilot.attempt, pilot.commit, pilot.updated,
+    return route('pilot', [actionRevision(stops[0]), pilot.runId, pilot.stage, pilot.attempt, pilot.commit, pilot.updated,
         pilot.parked?.marker, pilot.parked?.published, pilot.parked?.resumeRequestedAt, state.pilotResumes?.[ticket] ?? '']);
 }

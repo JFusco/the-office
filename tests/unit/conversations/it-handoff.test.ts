@@ -506,8 +506,10 @@ test.each(['current', 'historical', 'historical outbox'])('an exact answer retir
     await ask({ reply: 'The listener restarted.', receipts: [{ ...proof, target: direct.id }] });
     expect(tray()).toEqual([]);
     expect(f.store.state.outbox.find(row => row.id === actionId)?.status).toBe('resolved');
+    direct.recheckNote = 'Ellis answered from the saved report. No new IT check finished.';
     const html = render();
     expect(html).toContain('Verified answer');
+    expect(html).toContain(direct.recheckNote);
     expect(html).toContain(reply.body);
     expect(html).toContain(proof.detail);
     expect(html).not.toContain('Needs your reply');

@@ -7,6 +7,8 @@ import { resolve } from 'node:path';
 import { projectById } from '../../../../server/office/projects';
 import { Store } from '../../../../server/store/store';
 import { Engine } from '../../../../server/scheduling/engine';
+import { coordination } from '../../../../server/scheduling/coordination';
+import { enqueueRequest } from '../../../../server/scheduling/requests';
 import { Conversations } from '../../../../server/conversations/conversations';
 import { LEGACY_JIRA_CONNECTION, DATA } from '../../../../server/office/config';
 import type { Ticket } from '../../../../src/shared';
@@ -229,15 +231,18 @@ test('Ellis uses durable chat, deduplicates requests and reports through Morgan'
     expect(store.state.messages.some(m => m.from === 'it' && m.recipients.includes('pm'))).toBe(true);
     store.close();
 });
-test('Ellis recheck invokes operational recovery once without resuming ticket delivery', async () => {
+test.each([false, true])('Ellis answers a recheck question with a competing IT request: %s', async competing => {
     const { store, engine, chat } = setup();
-    let checks = 0;
+    let checks = 0, answers = 0;
     chat.checkIT = async () => { checks++; };
-    engine.itAgents.followup = async () => response;
+    engine.itAgents.followup = async () => { answers++; return response; };
     engine.observe = async () => { throw new Error('IT chat must not resume delivery'); };
+    store.state.coordination = coordination();
     const m = chat.enqueue(input('Check connections', { role: 'it', recheck: true }));
+    if (competing) enqueueRequest(store, 'check-it');
     await chat.pump();
-    expect(checks).toBe(1);
+    expect(checks).toBe(competing ? 0 : 1);
+    expect(answers).toBe(1);
     expect(m.status).toBe('answered');
     expect(m.recheckNote).toContain('No new IT check finished');
     store.close();

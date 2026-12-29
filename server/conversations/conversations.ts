@@ -81,7 +81,7 @@ export class Conversations {
             throw new Error('There are already 20 messages waiting for the team');
         const m: TeamMessage = { id: data.id, requestId: data.id, from: 'human', to: data.role, ticket: data.ticket, actionId: data.actionId, body: sanitize(data.body), submittedBodyDigest: digest([data.id, data.body]), status: 'queued', createdAt: new Date().toISOString(), sessionId: '', recheck: data.recheck, ...(admission && { recheckTarget: admission.target }), ...(data.slackReplacement ? { slackReplacement: data.slackReplacement } : {}), error: '', recipients: [], receipts: [] };
         return this.store.transaction(() => {
-            // Newly surfaced actions get their first timestamp in this projection. Keep that exact revision.
+            // Keep the projected action used at admission so dispatch reads the same revision.
             if (admission) this.store.state.outbox = admission.outbox;
             this.store.state.messages.push(m);
             this.store.emit('message-queued', `Your message is waiting for ${ROLE_NAMES[m.to]}.`, m.to, m.ticket);

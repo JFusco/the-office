@@ -1082,6 +1082,8 @@ export interface AzurePR {
 }
 export interface HumanAction {
     maintenanceReadback?: 'original-vendor';
+    /** Revision of the evidence used to project this item, paired with the resulting display timestamp. */
+    projectedRevision?: { updatedAt: string; value: string };
     id: string;
     title: string;
     detail: string;

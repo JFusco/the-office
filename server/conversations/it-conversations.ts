@@ -34,11 +34,12 @@ export async function pumpIT(this: Conversations, id?: string) {
     try {
         if (this.finishScopedVendorAlias(message)) return;
         if (message.recheck) {
-            if (dispatchRecheck(this, message) !== 'it' || !this.checkIT)
-                throw new Error('The IT check is no longer available. Ask Ellis a question without a check.');
             const prior = this.store.state.it?.checkedAt;
-            await this.checkIT();
-            const latest = this.store.state.it?.checkedAt;
+            let latest: string | undefined;
+            if (dispatchRecheck(this, message) === 'it' && this.checkIT) {
+                await this.checkIT();
+                latest = this.store.state.it?.checkedAt;
+            }
             if (!latest || !Number.isFinite(Date.parse(latest)) || prior && !(Date.parse(latest) > Date.parse(prior)))
                 message.recheckNote = 'Ellis answered from the saved report. No new IT check finished.';
         }

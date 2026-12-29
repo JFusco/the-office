@@ -10,11 +10,12 @@ import { supersessionFixture } from './fixture';
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(close => close()));
 
-function fixture() {
+function fixture(error = 'Slack delivery could not be confirmed.') {
     const { store, advance, close, delivery, replacement, human, root } = supersessionFixture();
     cleanup.push(close);
     const state = store.state, engine = new Engine(store), chat = new Conversations(store, engine, root);
-    const request: TeamMessage = { ...human, id: crypto.randomUUID(), status: 'failed', error: 'Slack delivery could not be confirmed.' };
+    const request: TeamMessage = { ...human, id: crypto.randomUUID(), status: 'failed', error };
+    if (error.startsWith('Session interrupted')) request.status = 'interrupted';
     request.requestId = delivery.requestId = request.id;
     state.messages.push(request);
     state.outbox = currentOutbox(store);
@@ -40,7 +41,7 @@ function fixture() {
         state.messages.push(row);
         return row;
     }
-    return { store, state, advance, engine, chat, data, delivery, verify, noDispatch, legacyReader };
+    return { store, state, advance, engine, chat, data, delivery, verify, send, followup, noDispatch, legacyReader };
 }
 
 test.each([true, false])('a failed human send keeps one stable verification through dispatch (explicit check %s)', async explicit => {
@@ -69,6 +70,37 @@ test.each(['new', 'legacy'])('a %s reader acknowledges a confirmation that arriv
     expect(reader.status, reader.error).toBe('answered');
     expect(verify).toHaveBeenCalledExactlyOnceWith(delivery);
     noDispatch();
+});
+
+test('legacy readers of an interrupted send share the saved confirmation of that exact delivery', async () => {
+    const { chat, delivery, verify, noDispatch, legacyReader } = fixture('Session interrupted before completion.');
+    const first = legacyReader(), second = legacyReader();
+    await chat.pump(first.id);
+    await chat.pump(second.id);
+    expect(first.status, first.error).toBe('answered');
+    expect(second.status, second.error).toBe('answered');
+    expect(verify).toHaveBeenCalledExactlyOnceWith(delivery);
+    noDispatch();
+});
+
+test('a confirmed delivery without a matching prior read-back preserves ordinary follow-up for an unrelated failure', async () => {
+    const { chat, delivery, verify, send, followup, legacyReader, state } = fixture('An unrelated conversation failure.');
+    const first = legacyReader();
+    await chat.pump(first.id);
+    expect(first.status, first.error).toBe('answered');
+    const savedReply = state.messages.find(row => row.requestId === first.id && row.from === 'pm')!;
+    savedReply.receipts.find(row => row.action === 'slack-send')!.id = 'another-delivery';
+    const second = legacyReader();
+    followup.mockResolvedValue({
+        reply: 'Ordinary follow-up', handoffProject: '', pickupChange: null, question: '', notifyRoles: [],
+        goalChanges: [], slackRequests: [], notes: [], receipts: [],
+    });
+    await chat.pump(second.id);
+    expect(second.status, second.error).toBe('answered');
+    expect(followup).toHaveBeenCalledExactlyOnceWith('pm', second);
+    expect(verify).toHaveBeenCalledExactlyOnceWith(delivery);
+    expect(send).not.toHaveBeenCalled();
+    expect(state.coordination?.requests ?? []).toEqual([]);
 });
 
 test.each(['payload', 'revision', 'different confirmation', 'duplicate', 'legacy duplicate', 'legacy wrong role', 'legacy wrong ticket'])(

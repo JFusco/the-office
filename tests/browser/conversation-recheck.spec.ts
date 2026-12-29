@@ -18,6 +18,7 @@ test('stopped delivery and hours keep their blank questions and drafts separate 
         if (writes.length === 1) return route.fulfill({ status: 503, json: { error: 'Try again' } });
         state.messages.push({ ...data, requestId: data.id, from: 'human', to: 'pm', status: 'queued', createdAt: state.serverTime,
             sessionId: '', recipients: [], receipts: [], error: '' });
+        if (data.recheck) return route.abort('failed');
         return route.fulfill({ status: 202, json: { accepted: true, id: data.id } });
     });
     await page.goto('/');
@@ -50,7 +51,14 @@ test('stopped delivery and hours keep their blank questions and drafts separate 
     await open('Inventory needs attention');
     await expect(body).toHaveValue('');
     await body.fill('Is the inventory current?');
-    await detail.getByRole('button', { name: 'Send and refresh GitHub inventory' }).click();
-    await expect(body).toHaveValue('');
+    const refresh = detail.getByRole('button', { name: 'Send and refresh GitHub inventory' });
+    await refresh.click();
+    await expect(detail.getByRole('alert')).toBeVisible();
+    await expect(refresh).toHaveCount(0);
     expect(writes[2]).toMatchObject({ actionId: 'github', recheck: true, recheckRevision: expect.any(String) });
+    await expect(body).toHaveValue('Is the inventory current?');
+    await send.click();
+    await expect(body).toHaveValue('');
+    await expect(detail.getByRole('alert')).toHaveCount(0);
+    expect(writes).toHaveLength(3);
 });

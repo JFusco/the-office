@@ -19,12 +19,17 @@ export async function readbackRequest(chat: Conversations, message: TeamMessage,
     if (finishSupersededReadback(store, message, reply => chat.record(reply))) return true;
     if (delivery?.status !== 'uncertain') {
         if (finishLegacyItReadback(store, message, originalId, reply => chat.record(reply))) return true;
-        // Older PM readers had no binding. Only an actual Slack failure or notice identifies
-        // their subject. A different conversation failure retains its normal follow-up.
+        // Older PM readers had no binding. A saved read-back can identify the subject even
+        // when the original failure only recorded a generic session interruption.
+        if (message.from !== 'human' || message.to !== 'pm' || delivery?.status !== 'confirmed') return false;
         const original = state.messages.find(row => row.id === originalId);
-        if (message.from !== 'human' || message.to !== 'pm' || delivery?.status !== 'confirmed' ||
-            !authorized && !(original && settledSlackReadback(state, original)) &&
-                !state.coordination?.notices?.entries.some(row => row.id === originalId)) return false;
+        if (!authorized && !(original && settledSlackReadback(state, original)) &&
+            !state.coordination?.notices?.entries.some(row => row.id === originalId) &&
+            !(delivery.permalink && state.messages.some(row => row.from === 'pm' && row.status === 'answered' &&
+                row.actionId === message.actionId && row.ticket === message.ticket &&
+                row.receipts.some(r => r.action === 'conversation-readback' && r.target === originalId && r.verified && !r.uncertain) &&
+                row.receipts.some(r => r.action === 'slack-send' && r.id === delivery.id && r.target === delivery.permalink &&
+                    r.verified && !r.uncertain)))) return false;
     } else {
         if (message.from === 'human' && !authorized)
             throw new Error('The original Slack delivery changed. No message was sent.');

@@ -29,3 +29,20 @@ test('a stale CLI hours reply surfaces the refusal and cannot queue a refresh', 
         expect(store.state.coordination?.requests ?? []).toEqual([]);
     } finally { store.close(); }
 });
+
+test('a CLI retry keeps the saved human recipient and omits a revision for a legacy check', () => {
+    const id = crypto.randomUUID();
+    const preload = 'data:text/javascript,' + encodeURIComponent(`
+        globalThis.fetch = async (_url, init) => {
+            if (!init) return Response.json({ messages: [{ id: ${JSON.stringify(id)}, from: 'human', to: 'pm', recheck: true }],
+                outbox: [{ id: 'ticket:CEC-12:qa', ticket: 'CEC-12', role: 'qa', status: 'open' }] });
+            return Response.json(JSON.parse(init.body));
+        };
+    `);
+    const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', 'ticket:CEC-12:qa',
+        '--project', 'cec', '--recheck', '--id', id], { encoding: 'utf8', input: 'What happened?', timeout: 20000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+        id, role: 'pm', ticket: 'CEC-12', actionId: 'ticket:CEC-12:qa', body: 'What happened?', recheck: true,
+    });
+});

@@ -17,7 +17,7 @@ export type SendMessage=(input:{id:string;role:Role;ticket:string;actionId:strin
 
 type ConversationDraft = {
   body: string;
-  pending?: { id: string; content: string };
+  pending?: { id: string; content: string; body: string };
   sending?: boolean;
   error?: string;
 };
@@ -95,10 +95,17 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
   async function send(recheck: boolean) {
     const current = drafts.get(key);
     const text = current?.body ?? body;
-    if (!text.trim() || current?.sending || disabled || recheck && !check) return;
+    if (!text.trim() || current?.sending || disabled) return;
+    const previous = current?.pending;
+    if (previous?.body === text.trim() && snapshot.messages.some(m => m.id === previous.id && m.from === 'human')) {
+      follow.current = true;
+      drafts.set(key, { body: '' });
+      return;
+    }
+    if (recheck && !check) return;
     const payload = { role, ticket, actionId, body: text.trim(), recheck, ...(recheck && check && { recheckRevision: check.revision }) };
     const content = JSON.stringify(payload);
-    const pending = current?.pending?.content === content ? current.pending : { content, id: crypto.randomUUID() };
+    const pending = previous?.content === content ? previous : { content, body: payload.body, id: crypto.randomUUID() };
     drafts.set(key, { body: text, pending, sending: true });
     try {
       await sendMessage({ id: pending.id, ...payload });
@@ -139,6 +146,7 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
       {!messages.length?<div className="rounded-9 border border-dashed border-chat-empty-line p-5 text-chat-empty"><MessageCircle size={23}/><p className="text-13 leading-relaxed">{role==='it'?`Ask ${displayName('it')} about connections, service failures, or recovery.`:role==='knowledge'?`Ask ${displayName('knowledge')} what the team has learned, why something keeps recurring, or how last week went.`:role==='cto'?'Bring an idea, refine a project goal, or discuss what should come next.':`Talk to ${displayName('pm')} about requirements, priorities, or anything the team needs to know.`}</p><small className="block text-11 leading-relaxed">{role==='it'?`${displayName('it')} checks operational evidence and tells you exactly what to do when human action is needed.`:role==='knowledge'?`${displayName('knowledge')} learns from accepted work, follows blockers through their owners and reports research availability. Change lessons with the buttons below.`:role==='cto'?`${displayName('cto')} holds goals and priorities, and gives direction to the Delivery Team through ${displayName('pm')}.`:snapshot.project?.provider==='github'?`Ask ${displayName('pm')} to draft or create a GitHub issue, inspect Actions, or coordinate CMS maintenance.`:`Ask ${displayName('pm')} to send a Slack message to a person or channel, including anyone to @mention.`}</small></div>:null}
       {messages.map(m=><article key={m.id} data-chat-message={m.from==='human'?'human':'team'} className={cx('rounded-11 border px-4 py-3',m.from==='human'?'ml-4 border-chat-human-line bg-chat-human':'mr-4 border-chat-team-line bg-chat-team')}><header className="flex justify-between gap-2.5 text-12"><strong>{m.from==='human'?'You':displayName(m.from)}</strong><time className="text-10 text-chat-time">{officeTime(m.createdAt)}</time></header><MessageText body={m.body} team={m.from!=='human'}/>
         {m.from==='human'?<small className={cx('block text-10 leading-relaxed',!recoveredHandoffs.has(m.id)&&!resolvedSlack(m)&&(m.status==='failed'||m.status==='interrupted')?'text-delivery-failed':'text-delivery-state')}>{supersededSlack(m)?'Superseded · verified follow-up':resolvedSlack(m)?'Delivery confirmed':m.status==='queued'?(snapshot.paused?'Queued · office paused':m.to==='cto'?`Queued · ${displayName('cto')} will read this after the current CTO reply`:'Queued · waiting for a free desk'):m.status==='working'?'Being read by the team':recoveredHandoffs.has(m.id)?'Resolved · Ellis replied':historicalHandoffs.has(m.id)?'Ellis’s handoff is unconfirmed':resolvedByRetry(m)?'Resolved · completed retry verified':requests.get(m.id)?handoffStatusLabel[requests.get(m.id)!.status]:m.status==='answered'?m.recheckNote||(m.actionId&&snapshot.outbox.some(a=>a.id===m.actionId&&a.status==='open')?'Reply received · follow-up still open':'Handled'):m.status==='interrupted'?'Interrupted · check the saved session':'Could not finish'}</small>:null}
+        {m.from==='human'&&m.status==='answered'&&m.recheckNote&&requests.get(m.id)?<small className="block text-10 leading-relaxed text-delivery-state">{m.recheckNote}</small>:null}
         {m.recipients.some(role=>role!=='it'||!handoffStates.get(m.id))?<div className="my-2 flex items-center gap-1.5 text-11 leading-normal text-chat-receipt"><ArrowRight size={12}/> Passed to {m.recipients.filter(role=>role!=='it'||!handoffStates.get(m.id)).map(displayName).join(', ')}</div>:null}
         {handoffStates.get(m.id)?<div className="my-2 flex items-center gap-1.5 text-11 leading-normal text-chat-receipt"><ArrowRight size={12}/> {displayName('it')} · {handoffStatusLabel[handoffStates.get(m.id)!.status]}{handoffStates.get(m.id)?.error?<span className={errorText}>{withoutIdentifiers(handoffStates.get(m.id)!.error!)}</span>:null}</div>:null}
         {needsReply(m)?<div className="rounded-5 bg-chat-question p-2 text-12">Needs your reply: {m.question}</div>:null}
