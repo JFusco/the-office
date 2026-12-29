@@ -157,7 +157,7 @@ test.each(['before', 'after'] as const)('a stdout-only %s failure is saved and p
     expect(record).toMatchObject({ step: 'test', side, exit: 1, signal: null, group: 999999, terminated: true,
         sha: side === 'before' ? live.base : pr.merge_commit_sha, head: job.head, candidate: expect.stringMatching(/^[a-f0-9]{64}$/),
         executable: expect.stringContaining('node'), packageManager: 'pnpm@12.29.0', runtime: process.version,
-        command: ['--test', '--test-reporter=tap', 'usage.test.ts'], stderr: '',
+        command: expect.arrayContaining(['--test', '--test-reporter=tap', '--test-reporter=./.test-home/events.mjs', 'usage.test.ts']), stderr: '',
         cases: [{ id: 'positive', title: 'supports usage' }, { id: 'negative', title: 'rejects invalid' }] });
     expect(record.stdout.includes('not ok 3 - unrelated sibling\n'), 'saved stdout includes the failing TAP point').toBe(true);
     expect(record.stdout).toContain('expected a valid result');
@@ -213,6 +213,23 @@ function pendingEffect({ store, job }: ReturnType<typeof majorFixture>, status: 
         verifiedAt: '', receipt: null, error: '', elapsedMs: null,
     };
 }
+
+test('a write unsettled during QA owns the stop when the selection is invalid', async () => {
+    const f = await scheduledMajor(), { store, job, delivery, engine } = f;
+    const effect = pendingEffect(f, 'uncertain'), run = engine.agents.run;
+    vi.spyOn(engine.agents, 'run').mockImplementationOnce(async (...args) => {
+        const result = await run(...args) as StageResult;
+        store.putEffect(effect);
+        result.evidence[1].summary = result.evidence[0].summary;
+        return result;
+    });
+    const execute = vi.spyOn(delivery, 'execute');
+    await claimedDelivery(store, job, () => delivery.step(job));
+    expect(job).toMatchObject({ status: 'blocked', stop: { kind: 'uncertain-effect' }, steps: [] });
+    expect(stoppedDeliveryTitle(job)).toMatch(/^Read back /);
+    expect(execute.mock.calls.some(([program]) => program === '/usr/bin/sandbox-exec')).toBe(false);
+    expect(store.getEffect(effect.id)).toEqual(effect);
+});
 
 test.each([
     ['an unsent preparation', ['prepared'], 'unclassified'],

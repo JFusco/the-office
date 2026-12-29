@@ -4,6 +4,7 @@ import { assertAutomationEffects, automationEffectsRefusal, UnresolvedAutomation
 import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import { requirePreviousTermination } from './qa-process';
 import { previousQA } from './qa-diagnostics';
+import { pairedSelection } from './paired-selection';
 import { pairedTests } from './paired-tests';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -44,7 +45,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         ].join('\n') : [
             previousQA(parent, input),
             `Inspect the Office archives under ${scratch}/before and ${scratch}/after. Identify the affected features. The harness will run the same focused existing tests on both revisions. Select a representative success case and a negative control covering the affected behavior. Block if coverage does not exist.`,
-            'Provide two checks evidence items, ids positive and negative, commit equal to the PR head. Each path must be a relative .test file path, each summary the exact test title as printed in TAP, and environment node or vitest. For a named node project in vitest.config.js alongside browser projects use vitest-node. Select the same runner for both cases. Explain coverage in the overall result summary.',
+            'Provide two checks evidence items, ids positive and negative, commit equal to the PR head. Each path must be a relative .test file path, each summary the exact test leaf title unique in that file across all suites, and environment node or vitest. For a named node project in vitest.config.js alongside browser projects use vitest-node. Select the same runner for both cases. Explain in the overall summary what success the positive case verifies and what invalid input or failure the negative control detects. Do not use a duplicate title, skipped case, todo or suite name.',
         ].join('\n'),
     ].join('\n');
     const options = { artifactsRoot: root, cwd: root, ticket: job.key, requestId: job.id, enqueuedAt: job.requestedAt,
@@ -77,7 +78,8 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
             assertAutomationEffects(store, job);
         };
         try {
-            await pairedTests(delivery, job, scratch, root, input, result, guard);
+            const selection = pairedSelection(result, input.head);
+            await pairedTests(delivery, job, scratch, root, input, selection, guard);
         } catch (error) {
             if (error instanceof EffectUncertainError) throw error;
             // A concurrent unresolved operation still owns its read-back, even if a local test failed.

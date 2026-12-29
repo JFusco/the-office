@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CommandFailure } from '../../../../../server/workers/process';
 import { lifecycleRecorder } from '../../../../../server/workers/lifecycle/recorder';
@@ -62,7 +62,11 @@ test.each([
     ['a selected TODO case', 'ok 1 - supports usage # TODO\nok 2 - rejects invalid', 'incomplete'],
 ] as const)('a zero-exit report with %s', async (_case, report, outcome) => {
     const f = majorFixture(), original = f.delivery.execute;
-    f.delivery.execute = async (program, args, options) => args.includes('--test') ? report : original(program, args, options);
+    f.delivery.execute = async (program, args, options) => {
+        if (!args.includes('--test')) return original(program, args, options);
+        if (outcome === 'passed') await original(program, args, options);
+        return report;
+    };
     await f.gate();
     if (outcome === 'passed') {
         await f.step();
@@ -73,6 +77,32 @@ test.each([
     expect(f.job.steps).toHaveLength(0);
 });
 
+test.each(['duplicate', 'missing', 'malformed'])('a %s native report leaves a private reason with passing TAP', async mode => {
+    const f = majorFixture(), execute = f.delivery.execute;
+    f.delivery.execute = async (program, args, options) => {
+        if (!args.includes('--test')) return execute(program, args, options);
+        if (mode === 'missing') return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        const output = await execute(program, args, options);
+        const path = resolve(options!.cwd!, '.test-home/paired-results.json');
+        const [positive, negative, summary] = JSON.parse(readFileSync(path, 'utf8'));
+        summary.data.counts.tests = summary.data.counts.passed = 3;
+        writeFileSync(path, mode === 'duplicate' ? JSON.stringify([positive, negative, negative, summary]) : '{"apiKey":"fixtureValue"');
+        return output;
+    };
+    await f.gate();
+    await expect(f.step()).rejects.toMatchObject({ evidence: { step: 'test', outcome: 'incomplete', exit: 0 } });
+    const parent = resolve(f.store.dataRoot, 'ticket-work', f.job.id);
+    const { diagnostic } = JSON.parse(readFileSync(resolve(parent, 'last-major-qa-failure.json'), 'utf8'));
+    const path = resolve(parent, diagnostic);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(path, 'utf8')).not.toContain('fixtureValue');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ outcome: 'incomplete', exit: 0,
+        failureMessage: mode === 'duplicate' ? 'Expected one passing leaf for usage.test.ts titled "rejects invalid"'
+            : mode === 'missing' ? 'Native test report is missing or empty' : 'Native test report is malformed JSON' });
+    expect(existsSync(resolve(path, '../..', 'before.json'))).toBe(false);
+    expect(f.job.steps).toHaveLength(0);
+});
+
 test.each([false, true])('paired reports retain selected TAP lines beyond the receipt cutoff (failing after sibling %s)', async fails => {
     const f = majorFixture(), original = f.delivery.execute;
     const prefix = '# earlier test output\n'.repeat(51000);
@@ -80,6 +110,7 @@ test.each([false, true])('paired reports retain selected TAP lines beyond the re
     expect(prefix.length).toBeGreaterThan(1024 * 1024);
     f.delivery.execute = async (program, args, options) => {
         if (!args.includes('--test')) return original(program, args, options);
+        await original(program, args, options);
         const report = prefix + selected + (fails && options!.cwd!.endsWith('/after') ? 'not ok 3 - sibling\n' : '');
         options!.onOutput!('stdout', 'apiKey=fixture');
         options!.onOutput!('stdout', 'PrivateValue\n' + report);

@@ -11,7 +11,7 @@ import type { StageResult, WorkTime } from '../../../../../src/shared';
 
 afterEach(() => vi.unstubAllEnvs());
 
-export function majorFixture() {
+export function majorFixture(select?: (evidence: StageResult['evidence']) => void) {
     const f = fakeGitHub(), { store, delivery, engine } = f, { repository, id: project } = store.project;
     vi.stubEnv('HOME', f.root);
     const bin = resolve(f.root, 'Library/pnpm/.tools/pnpm/12.29.0/node_modules/pnpm/bin');
@@ -40,7 +40,17 @@ export function majorFixture() {
             writeFileSync(resolve(options!.cwd!, args.at(-1)!, 'usage.test.ts'), 'test code');
             return '';
         }
-        if (program === '/usr/bin/sandbox-exec') return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        if (program === '/usr/bin/sandbox-exec') {
+            if (args.includes('--test')) {
+                const cwd = options!.cwd!;
+                const records = ['supports usage', 'rejects invalid'].map((name, index) => ({ type: 'test:pass', data: {
+                    name, file: resolve(cwd, 'usage.test.ts'), details: { type: 'test' }, line: index + 1, column: 1, nesting: 0,
+                } }));
+                const counts = { tests: 2, passed: 2, failed: 0, cancelled: 0 };
+                writeFileSync(resolve(cwd, '.test-home/paired-results.json'), JSON.stringify([...records, { type: 'test:summary', data: { success: true, counts } }]));
+            }
+            return 'ok 1 - supports usage\nok 2 - rejects invalid';
+        }
         throw Error(program);
     };
     const run = async (role: 'qa' | 'lead', _task: string, _schema: unknown, opts: { stage: string; readOnly: boolean; cwd: string }) => {
@@ -53,6 +63,7 @@ export function majorFixture() {
             const title = key === 'positive' ? 'supports usage' : 'rejects invalid';
             return { id: key, commit, path, kind: review ? 'review' : 'checks', summary: review ? summary : title, environment: live.runner, url: 'https://example.org/releases', observedAt: at };
         });
+        if (!review) select?.(evidence);
         const result: StageResult = { summary, evidence, outcome: live.refuse ? 'blocked' : 'passed', commit: job.head,
             blocker: live.refuse ? 'Migration required' : '', findings: [], receipts: [], previewUrl: '', worktree: '', branch,
             prId: job.pr, qaRunDir: '', paidRuns: 0, approach: null };

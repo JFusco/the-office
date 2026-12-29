@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { command } from '../../../../../server/workers/process';
@@ -26,11 +26,19 @@ test('supports a committed Git fixture', () => {
     const ref = readFileSync('.git/HEAD', 'utf8').trim().slice(5);
     assert.ok(valid(readFileSync('.git/' + ref, 'utf8').trim()));
 });
+test('deferred BigInt check', { todo: 'later' }, () => assert.equal(1n, 2n));
 `);
     if (commit) {
         git('add', 'package.json', 'usage.test.ts', 'check.cjs');
         git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-m', 'Fixture');
     }
+}
+
+function runNodeFixture(program: string, args: string[], options: Parameters<typeof command>[2]) {
+    if (process.platform === 'darwin') return command(program, args, options);
+    // Hosted Linux has no sandbox-exec. Restrict the fixture to its own files and no child processes.
+    return command(args[2], ['--permission', '--allow-fs-read=' + options!.cwd,
+        '--allow-fs-write=' + resolve(options!.cwd!, '.test-home/paired-results.json'), '--test-isolation=none', ...args.slice(3)], options);
 }
 
 test.each([true, false])('paired ESM tests use the installed Node, a .cjs mock and Git metadata (after commit %s)', async commit => {
@@ -45,14 +53,16 @@ test.each([true, false])('paired ESM tests use the installed Node, a .cjs mock a
         expect(args[1]).not.toContain('network-outbound');
         expect(options?.replaceEnv).not.toHaveProperty('GITHUB_TOKEN');
         expect(args[2]).toBe(realpathSync(process.execPath));
-        if (process.platform === 'darwin') return command(program, args, options);
-        // Hosted Linux has no sandbox-exec. Restrict the synthetic fixture to its own files and no child processes.
-        return command(args[2], ['--permission', '--allow-fs-read=' + options!.cwd, '--test-isolation=none', ...args.slice(3)], options);
+        return runNodeFixture(program, args, options);
     };
     await f.gate();
     if (commit) {
         await f.step();
         expect(f.job.stage).toBe('lead-pr');
+        for (const side of ['before', 'after']) {
+            const path = resolve(f.job.steps[0].major!.root, side + '.json');
+            expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 2, side });
+        }
         return;
     }
     await expect(f.step()).rejects.toMatchObject({ evidence: { side: 'after', step: 'test', outcome: 'failed', exit: 1 } });
@@ -61,4 +71,39 @@ test.each([true, false])('paired ESM tests use the installed Node, a .cjs mock a
     const { stdout } = JSON.parse(readFileSync(resolve(dir, diagnostic), 'utf8'));
     expect(stdout).toContain('ok 2 - rejects invalid');
     expect(stdout).toContain('not ok 3 - supports a committed Git fixture');
+});
+
+test.each(['empty file', 'nested empty file', 'parent', 'two leaves'])('installed Node distinguishes %s from a selected leaf', async mode => {
+    const empty = mode === 'nested empty file' ? 'pkg/empty.test.ts' : 'empty.test.ts';
+    const f = majorFixture(evidence => {
+        if (mode.endsWith('empty file')) Object.assign(evidence[1], { path: empty, summary: empty });
+        if (mode === 'parent') evidence[1].summary = 'parent';
+    });
+    const execute = f.delivery.execute;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === '/usr/bin/tar') {
+            await execute(program, args, options);
+            const cwd = resolve(options!.cwd!, args.at(-1)!);
+            if (mode === 'nested empty file') mkdirSync(resolve(cwd, 'pkg'), { recursive: true });
+            writeFileSync(resolve(cwd, empty), '');
+            const children = mode === 'two leaves' ? "await t.test('rejects invalid', () => {});" : '';
+            writeFileSync(resolve(cwd, 'usage.test.ts'), `import test from 'node:test';
+test('parent', async t => { await t.test('supports usage', () => {}); ${children} });`);
+            return '';
+        }
+        return program === '/usr/bin/sandbox-exec' && args.includes('--test')
+            ? runNodeFixture(program, args, options) : execute(program, args, options);
+    };
+    await f.gate();
+    if (mode === 'two leaves') {
+        await f.step();
+        const root = f.job.steps[0].major!.root;
+        for (const side of ['before', 'after']) {
+            const receipt = JSON.parse(readFileSync(resolve(root, side + '.json'), 'utf8'));
+            expect(receipt).toMatchObject({ version: 2, side, observed: [{ nesting: 1 }, { nesting: 1 }] });
+        }
+    } else {
+        await expect(f.step()).rejects.toMatchObject({ evidence: { outcome: 'incomplete', exit: 0 } });
+        expect(f.job.steps).toHaveLength(0);
+    }
 });

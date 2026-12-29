@@ -247,8 +247,19 @@ positive test and a negative control. The harness exports both revisions,
 installs frozen dependencies with install scripts disabled and runs the
 same Node or Vitest tests in disposable copies on the Office Mac. It denies
 network during test execution and checks both cases passed on each revision.
-A separate
-read-only Lead checks release notes, breaking changes, migration work,
+
+QA supplies a canonical relative test path and exact leaf title for each
+case, with the same runner for both. Select `node`, `vitest` or `vitest-node`
+for a named Node project. The harness compares each file's bytes across
+revisions, after installation and after execution. It uses Node test events
+or Vitest's JSON report to require one passing leaf in that exact file.
+A skipped, todo or duplicated leaf cannot count, even in a different
+nested suite in the same file. TAP remains available for diagnosis.
+Version 2 receipts bind both observations to their runner, test hashes,
+candidate, side and revision. Merge preflight reopens the pair and its
+seal. Existing unversioned pairs keep their original seal calculation.
+
+A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
 stops delivery. The merge stage and its final preflight reopen the worker
 receipts and evidence for this candidate. Changed inputs, including a bot
