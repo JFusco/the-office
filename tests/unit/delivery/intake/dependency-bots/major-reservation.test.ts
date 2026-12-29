@@ -7,6 +7,8 @@ import { majorReservation } from '../../../../../server/delivery/intake/dependen
 import { observeReservations } from '../../../../../server/delivery/intake/dependency-bots/observe-reservations';
 import { adoptDependencyBot } from '../../../../../server/delivery/intake/dependency-bots/adopt';
 import { pinCourier } from '../../../../../server/delivery/intake/dependency-bots/pin-courier';
+import { HOLDS } from '../../../../../server/office/config';
+import { outboxAction } from '../../../../../src/conversations/outbox-action';
 import { officeTime } from '../../../../../src/contracts/office-time';
 import type { AssignmentReview, DependabotAdoption, TicketJob } from '../../../../../src/shared';
 import type { Store } from '../../../../../server/store/store';
@@ -76,7 +78,8 @@ test('a no-job explanation retains the recorded check and owner action across cl
     const first = structuredClone(record.reservationObservation);
     const original = saveOutbox(store);
     const bytes = persistedOutbox(store);
-    expect(original).toMatchObject([{ status: 'watching', detail: expect.stringContaining('no delivery job') }]);
+    expect(original).toMatchObject([{ status: 'watching', title: 'PR #3 holds the major upgrade slot',
+        detail: expect.stringContaining('no delivery job') }]);
     expect(original[0].detail).toContain('verified closeout for this merge or a verified withdrawal');
     expect(original[0].detail).toContain(`The listener scheduled a project check for ${officeTime(check)}.`);
     clockAt(store, later);
@@ -172,7 +175,7 @@ test.each(['delivery', 'adoption'] as const)('a coalesced %s stop survives start
     await observe();
     const original = saveOutbox(store);
     const active = original.filter(item => item.status !== 'resolved');
-    expect(active).toMatchObject([{ id, status: 'open', detail: expect.stringContaining('Later major upgrades') }]);
+    expect(active).toMatchObject([{ id, status: 'open', detail: expect.stringContaining('PR #3 holds the major upgrade slot') }]);
     expect(active[0]).not.toHaveProperty('nextAction');
     const reopened = recoverOutbox();
     expect(currentOutbox(reopened)).toStrictEqual(original);
@@ -192,7 +195,7 @@ test('a replacement owns the reservation and keeps its first stop time through r
     const combined = saveOutbox(store);
     const stoppedAt = new Date(later).toISOString();
     expect(actions()).toMatchObject([{ id: 'ticket-job:' + replacement.id, status: 'open',
-        detail: expect.stringContaining('Later major upgrades'), createdAt: stoppedAt, updatedAt: stoppedAt }]);
+        detail: expect.stringContaining('PR #3 holds the major upgrade slot'), createdAt: stoppedAt, updatedAt: stoppedAt }]);
     const after = '2026-01-02T12:04:00Z';
     clockAt(store, after);
     expect(saveOutbox(store)).toStrictEqual(combined);
@@ -222,7 +225,7 @@ test('coalescing both stops preserves the delivery instructions and the resolved
     expect(delivery).toMatchObject({ id: 'ticket-job:' + stopped.id, ticket: stopped.key, url: stopped.prUrl, status: 'open' });
     expect(delivery.detail).toContain('The regression test failed.\n\nConfirm the expected result.');
     expect(delivery.detail).toContain(record.detail);
-    expect(delivery.detail.match(/Later major upgrades/g)).toHaveLength(1);
+    expect(delivery.detail.match(/holds the major upgrade slot/g)).toHaveLength(1);
     expect(history).toEqual({ ...adoption, status: 'resolved', updatedAt: new Date(start).toISOString() });
     const saved = persistedOutbox(store);
     clockAt(store, later);
@@ -243,7 +246,19 @@ test('a combined stop retains a writer action and a withdrawn adoption no longer
         nextAction: 'Reconcile the original writer.', detail: expect.stringContaining(record.detail) }]);
     expect(saveOutbox(store).some(item => item.id === 'dependabot:3')).toBe(false);
     record.status = 'withdrawn';
-    expect(actions()).toMatchObject([{ id: 'ticket-job:' + stopped.id, detail: expect.not.stringContaining('Later major') }]);
+    expect(actions()).toMatchObject([{ id: 'ticket-job:' + stopped.id, detail: expect.not.stringContaining('major upgrade slot') }]);
+});
+
+test('a published delivery park keeps its own card move instruction when combined with a reservation', () => {
+    const { store, job, actions } = fixture();
+    store.state.coordination!.pickup = { enabled: true, status: 'Ready' };
+    const stopped = job({ status: 'blocked', detail: 'Decision needed after failed checks.',
+        parked: { stage: 'review', reason: 'The regression test failed.', at: start, published: true } });
+    const [action] = saveOutbox(store);
+    expect(actions()).toMatchObject([{ id: 'ticket-job:' + stopped.id, status: 'open' }]);
+    expect(outboxAction(store.state, action)).toEqual({ owner: 'Joe', recorded: 'Move the card back to Ready to resume review.' });
+    clockAt(store, later);
+    expect(actions()).toStrictEqual([action]);
 });
 
 test('missing PR data or contradictory adoption records cannot prove closure or admission', async () => {
@@ -255,7 +270,7 @@ test('missing PR data or contradictory adoption records cannot prove closure or 
     store.state.coordination!.adoptions!.push({ ...record, id: 'conflicting', majorBranch: 'renovate/office-major-other' });
     await observe();
     expect(actions()).toMatchObject([{ id: 'dependabot:3', detail: expect.stringContaining('do not identify one adoption') }]);
-    expect(actions()[0].detail.match(/Later major upgrades/g)).toHaveLength(1);
+    expect(actions()[0].detail.match(/holds the major upgrade slot/g)).toHaveLength(1);
     expect(execute).toHaveBeenCalledTimes(1);
     const original = saveOutbox(store);
     const reopened = recoverOutbox();
@@ -343,6 +358,210 @@ test('conflicting tracker proof stays visible during Office closeout until a mat
     await observe();
     expect(record.reservationObservation).toMatchObject({ tracker: 'closed', reason: 'wait' });
     expect(actions()).toMatchObject([{ status: 'watching', nextAction: expect.stringContaining('during closeout') }]);
+});
+
+test.each(['queued', 'working', 'watching', 'blocked'] as const)('an unclaimed %s delivery keeps tracker closure informational', async status => {
+    const { store, record, job, pull, tracker, observe, actions } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
+    const delivery = job({ status, stage: 'review',
+        ...(status === 'blocked' && { detail: 'Error: gh exited 1: gh: HTTP 499', stop: { kind: 'transient', at: start } }) });
+    expect(store.activeClaims()).toHaveLength(0);
+    if (status === 'blocked')
+        expect(deliveryRetryDecision(store, delivery, store.clock.now())).toMatchObject({ state: 'pending', mode: 'read' });
+    await observe();
+    expect(actions()).toMatchObject([{ id: 'major-reservation:3', status: 'watching' }]);
+    expect(actions()[0].nextAction).not.toContain('and close it');
+    delivery.status = 'cancelled';
+    await observe();
+    expect(record.reservationObservation?.reason).toBe('decision');
+    expect(actions()).toMatchObject([{ status: 'open', nextAction: expect.stringContaining('tracker #5 and close it') }]);
+});
+
+test.each(['merged', 'closed', 'open', 'unknown'] as const)('a recorded merge is compared with a %s PR', async state => {
+    const { job, record, pull, openPull, tracker, execute, observe, actions } = fixture();
+    tracker.state = 'open';
+    const delivery = job({ status: state === 'merged' ? 'watching' : 'cancelled', stage: 'closeout', mergeCommit: BASE });
+    if (state === 'closed') Object.assign(pull, { merged: false, merged_at: null });
+    if (state === 'unknown') execute.mockRejectedValueOnce(new Error('Unavailable'));
+    const inventory = state === 'open' ? [{ ...openPull(), head: { ...pull.head, sha: BASE } }] : [];
+    await observe(inventory);
+    expect(record.reservationObservation).toMatchObject({ pull: state, reason: 'evidence', job: { mergeCommit: BASE } });
+    expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining(state === 'unknown'
+        ? 'has not confirmed the state' : 'recorded merge conflicts') }]);
+    expect(actions()[0].nextAction).not.toContain('and close it');
+    if (state === 'unknown') return;
+    if (state === 'merged') delivery.mergeCommit = pull.merge_commit_sha;
+    else delete delivery.mergeCommit;
+    await observe(inventory);
+    expect(actions()).toMatchObject([{ status: state === 'closed' ? 'open' : 'watching',
+        ...(state === 'open' ? { detail: expect.stringContaining('still open') } :
+            { nextAction: expect.stringContaining(state === 'merged' ? 'during closeout' : 'tracker #5 and close it') }) }]);
+});
+
+test('tracker and PR holds replace a saved closure decision at a stable time', async () => {
+    const { store, record, pull, tracker, observe, actions, reads } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
+    await observe();
+    const saved = structuredClone(record.reservationObservation);
+    for (const key of ['GH-3', 'GH-5']) {
+        const before = HOLDS[key];
+        try {
+            HOLDS[key] = 'Synthetic hold';
+            const held = actions();
+            expect(held).toMatchObject([{ status: 'open', detail: expect.stringContaining('project hold applies'),
+                nextAction: 'The project owner must lift the hold first.' }]);
+            clockAt(store, later);
+            expect(actions()).toStrictEqual(held);
+        } finally {
+            if (before === undefined) delete HOLDS[key];
+            else HOLDS[key] = before;
+        }
+    }
+    expect(record.reservationObservation).toStrictEqual(saved);
+    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+});
+
+test.each(['adoption', 'delivery', 'tracker'] as const)('unsettled writes on the %s suppress a saved closure decision', async binding => {
+    const { store, record, job, pull, tracker, observe, actions, reads, execute } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
+    const stopped = job();
+    const project = store.project.id;
+    const relevant = binding === 'tracker' ? `${project}:issue:5` : `${project}:delivery:${binding === 'adoption' ? record.id : stopped.id}`;
+    const add = store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)');
+    const update = store.db.prepare('UPDATE effects SET status = ? WHERE id = ?');
+    const rejected = JSON.stringify({ dispatchedAt: start, notLandedAt: start });
+    add.run('write', relevant, 'rejected', rejected);
+    await observe();
+    const saved = structuredClone(record.reservationObservation);
+    const original = actions();
+    expect(original).toMatchObject([{ status: 'open', nextAction: expect.stringContaining('tracker #5 and close it') }]);
+    add.run('other-issue', `${project}:issue:6`, 'uncertain', '{}');
+    add.run('other-project', 'other-project:issue:5', 'dispatching', '{}');
+    expect(actions()).toStrictEqual(original);
+    for (const status of ['dispatching', 'uncertain']) {
+        update.run(status, 'write');
+        expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining('earlier change is still unconfirmed'),
+            nextAction: 'The Office must verify the original change before moving on.' }]);
+    }
+    expect(record.reservationObservation).toStrictEqual(saved);
+    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+    await observe();
+    expect(record.reservationObservation).toMatchObject({ reason: 'evidence', detail: 'An earlier change is still unconfirmed.' });
+    update.run('rejected', 'write');
+    await observe();
+    expect(actions()).toStrictEqual(original);
+    expect(execute.mock.calls.every(([, , options]) => options.readOnly)).toBe(true);
+    expect(majorTurn([record], [stopped], 9)).toBe(false);
+});
+
+test('a write or hold keeps conflicting provider identity visible on the same item', async () => {
+    const { store, record, openPull, observe, actions, reads } = fixture();
+    store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)').run(
+        'write', `${store.project.id}:delivery:${record.id}`, 'uncertain', '{}');
+    const open = openPull();
+    const bad = { ...open, head: { ...open.head, ref: 'different-branch' } };
+    await observe([bad]);
+    expect(record.reservationObservation).toMatchObject({ reason: 'evidence',
+        detail: expect.stringMatching(/unconfirmed.*pull request details conflict/) });
+    expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringMatching(/unconfirmed.*pull request details conflict/) }]);
+    try {
+        HOLDS['GH-3'] = 'Synthetic hold';
+        expect(actions()).toMatchObject([{ status: 'open', detail: expect.stringMatching(/hold applies.*pull request details conflict/),
+            nextAction: 'The project owner must lift the hold first.' }]);
+        await observe([bad]);
+        expect(record.reservationObservation).toMatchObject({ reason: 'decision',
+            detail: expect.stringMatching(/hold applies.*pull request details conflict/) });
+    } finally { delete HOLDS['GH-3']; }
+    await observe([open]);
+    expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining('still unconfirmed') }]);
+    expect(actions()[0].detail).not.toContain('conflict');
+    expect(reads()).toEqual([]);
+});
+
+test('matching cancelled replacements keep the latest handoff and still check the tracker', async () => {
+    const { store, record, job, observe, reads } = fixture();
+    const first = job(), latest = job();
+    expect(first.id).not.toBe(latest.id);
+    expect(majorReservation(store.state, record)).toMatchObject({ job: latest, conflict: '' });
+    await observe();
+    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+    for (const stopped of [first, latest]) {
+        stopped.branch = 'different-branch';
+        expect(majorReservation(store.state, record)).toMatchObject({ job: undefined,
+            conflict: expect.stringContaining('delivery history does not match') });
+        stopped.branch = record.majorBranch!;
+    }
+});
+
+test.each(['dispatching', 'uncertain', 'board', 'receipt'] as const)('an earlier cancelled delivery still owns its %s change', async source => {
+    const { store, record, pull, tracker, job, observe, actions, reads } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
+    const earlier = job(), latest = job();
+    await observe();
+    expect(actions()).toMatchObject([{ status: 'open', nextAction: expect.stringContaining('tracker #5') }]);
+    if (source === 'board') {
+        earlier.boardUpdates = [{ stage: 'validate', head: earlier.head, project: 'board', item: 'card', field: 'lane',
+            option: 'ready', target: 'Ready', at: start, status: 'pending', detail: 'Waiting for verification' }];
+    } else if (source === 'receipt') {
+        earlier.steps.push({ stage: 'validate', result: { outcome: 'blocked', summary: 'Waiting for verification',
+            commit: earlier.head, evidence: [], findings: [], receipts: [{ id: 'write', action: 'update PR',
+                target: earlier.prUrl, verified: false, uncertain: true, detail: 'No response' }],
+            previewUrl: '', worktree: '', branch: earlier.branch, prId: earlier.pr, qaRunDir: '', paidRuns: 0, blocker: '' } });
+    } else {
+        store.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)').run(
+            'write', store.project.id + ':delivery:' + earlier.id, source, '{}');
+    }
+    const detail = 'An earlier change is still unconfirmed.';
+    expect(actions()).toMatchObject([{ status: 'watching', detail: expect.stringContaining(detail) }]);
+    expect(reads()).toEqual(['pulls/3', 'issues/5']);
+    await observe();
+    expect(record.reservationObservation).toMatchObject({ job: { id: latest.id }, reason: 'evidence', detail });
+    expect(majorTurn([record], [earlier, latest], 9)).toBe(false);
+});
+
+test('an old adoption missing its tracker keeps the same timestamp after reopening', async () => {
+    const { record, execute, observe, actions, recoverOutbox } = fixture();
+    Reflect.deleteProperty(record, 'issue');
+    await observe();
+    const saved = structuredClone(record.reservationObservation);
+    const original = actions();
+    expect(original).toMatchObject([{ status: 'watching', detail: expect.stringContaining('no confirmed tracker') }]);
+    const reopened = recoverOutbox();
+    await observeReservations(reopened, execute, []);
+    const [adoption] = reopened.state.coordination!.adoptions!;
+    expect(adoption).not.toHaveProperty('issue');
+    expect(adoption.reservationObservation).toStrictEqual(saved);
+    expect(currentOutbox(reopened)).toStrictEqual(original);
+    expect(execute).not.toHaveBeenCalled();
+});
+
+test.each(['id', 'key'] as const)('a live job waiting on the stopped job’s %s stays visible in the explanation', async field => {
+    const { store, record, job, pull, tracker, observe, actions } = fixture();
+    Object.assign(pull, { merged: false, merged_at: null });
+    tracker.state = 'open';
+    const stopped = job();
+    const dependent: TicketJob = { ...stopped, id: 'dependent', key: 'GH-6', pr: 4, status: 'queued', prerequisites: [{
+        target: { projectId: 'another-project', kind: 'delivery', id: stopped[field] }, condition: 'job-completed',
+        evidence: '', observedAt: start,
+    }] };
+    const jobs = store.state.coordination!.jobs!;
+    jobs.push(dependent);
+    await observe();
+    expect(actions()[0].detail).not.toContain('Other delivery work');
+    dependent.prerequisites![0].target.projectId = store.project.id;
+    const before = structuredClone(jobs);
+    await observe();
+    expect(record.reservationObservation?.job?.dependentWork).toBe(true);
+    expect(actions()).toMatchObject([{ detail: expect.stringContaining('Other delivery work is still waiting') }]);
+    expect(jobs).toStrictEqual(before);
+    expect(majorTurn([record], jobs, 9)).toBe(false);
+    dependent.status = field === 'id' ? 'completed' : 'cancelled';
+    await observe();
+    expect(actions()[0].detail).not.toContain('Other delivery work');
 });
 
 test.each(['queued', 'working'] as const)('a %s intake review owns the tracker even without a job', async status => {

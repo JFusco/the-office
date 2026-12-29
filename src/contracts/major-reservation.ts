@@ -8,7 +8,7 @@ export interface ReservationObservation {
     branch: string;
     pr: number;
     issue: number;
-    job?: { id: string; status: string; head: string; retired: boolean };
+    job?: { id: string; status: string; head: string; retired: boolean; mergeCommit?: string; dependentWork?: boolean };
     pull: 'open' | 'merged' | 'closed' | 'unknown' | 'conflict';
     head?: string;
     merge?: string;

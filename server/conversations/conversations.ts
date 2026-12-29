@@ -71,7 +71,8 @@ export class Conversations {
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
                 throw new Error('Submit this read-back to Morgan through the original maintenance action.');
-            const action = (admission?.outbox ?? (data.actionId.startsWith('ticket-job:') || vendor ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
+            const served = /^(ticket-job|dependabot|major-reservation):/.test(data.actionId) || vendor;
+            const action = (admission?.outbox ?? (served ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
             if (!action || action.ticket !== data.ticket)
                 throw new Error('Outbox item does not match this conversation');
             if (action.status !== 'open')

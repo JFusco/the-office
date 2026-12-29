@@ -1,19 +1,20 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { DependabotAdoption } from '../../../../src/shared';
 import type { ReservationObservation } from '../../../../src/contracts/major-reservation';
-import { holdReason } from '../../../office/project-holds';
 import type { Store } from '../../../store/store';
 import { currentOutbox } from '../../../conversations/current-outbox';
+import { unsettledEffects } from '../../../operations/unsettled-effects';
 import type { Execute } from '../../board/project-graphql';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
-import { deliveryEffectsSettled } from '../../recovery/delivery-effects-settled';
-import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import { readRepo } from '../dependabot/qualify';
 import { pinCourierTracker } from '../dependabot/tracking-issue';
-import { competingAssignment, hasActiveReservationAssignment, majorReservation, trackerClosureDetail, type MajorReservation } from './major-reservation';
+import {
+    competingAssignment, hasActiveReservationAssignment, majorReservation, reservationFactConflict, reservationHeld,
+    reservationHold, reservationWriteUnsettled, trackerClosureDetail, unconfirmedReservationWrite, withReservationConflict,
+    type MajorReservation, type ReservationFacts as Facts,
+} from './major-reservation';
 import { pinCourierAccount } from './pin-courier-account';
 
-type Facts = Pick<ReservationObservation, 'pull' | 'tracker' | 'head' | 'merge'>;
 const fullSha = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
 
 function pullFacts(pull: any, subject: MajorReservation): Facts {
@@ -91,14 +92,11 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
     const reason = (detail: string, next: string, reason: ReservationObservation['reason'] = 'wait') => ({ reason, detail, next });
     const missing = (detail: string) => reason(detail, 'Morgan needs matching records from GitHub and the original delivery.', 'evidence');
     if (conflict) return missing(conflict);
-    if (holdReason(store.project, key) || holdReason(store.project, `GH-${record.pr}`))
-        return reason('A project hold applies.', 'The project owner must lift the hold first.', 'decision');
-    if (!deliveryEffectsSettled(store, record.id) || job && (!deliveryEffectsSettled(store, job.id) ||
-        job.boardUpdates?.some(update => update.status !== 'verified') ||
-        job.steps.some(s => s.result.receipts && hasUncertainEffects(s.stage, s.result))))
-        return reason('An earlier change is still unconfirmed.', 'The Office must verify the original change before moving on.', 'evidence');
-    if (facts.pull === 'conflict') return missing('GitHub’s pull request details conflict with each other or with the original adoption.');
-    if (facts.tracker === 'conflict') return missing('GitHub’s tracker details conflict with the original adoption.');
+    const factConflict = reservationFactConflict(facts, job?.mergeCommit);
+    if (reservationHeld(store.project, subject)) return withReservationConflict(reservationHold, factConflict);
+    if (reservationWriteUnsettled(subject, unsettledEffects(store).workKeys))
+        return withReservationConflict(unconfirmedReservationWrite, factConflict);
+    if (factConflict) return missing(factConflict);
     if ((facts.pull === 'closed' || facts.pull === 'merged') && facts.tracker !== 'open' && facts.tracker !== 'closed')
         return missing('GitHub has not confirmed the matching tracker.');
     if (job && job.status !== 'completed' && job.status !== 'cancelled' &&
@@ -109,6 +107,8 @@ function explain(store: Store, record: DependabotAdoption, subject: MajorReserva
         return competingAssignment;
     if (facts.pull === 'unknown') return missing('GitHub has not confirmed the state of this pull request.');
     if (facts.pull === 'open') return reason('The pull request is still open.', 'The Office will check for a verified merge or closure on the next poll.');
+    if (facts.tracker === 'open' && job && ['queued', 'working', 'watching'].includes(job.status))
+        return reason('The Office is still working on this upgrade.', 'The Office will check its progress on the next poll.');
     if (facts.tracker === 'open') return reason(trackerClosureDetail,
         `Project owner, check tracker #${record.issue} and close it if the work is finished or declined.`, 'decision');
     if (facts.pull === 'merged') return reason('The pull request merged and the tracker closed. The major keeps its place until a verified closeout for this merge or a verified withdrawal.',

@@ -39,7 +39,7 @@ export const outboxItems: IncidentCollector = observation => {
     const { projectId, provider, state, unsettled, now } = observation;
     // Read directly, the collector reads stopped work itself; the sync supplies what stopped work reported this pass.
     const covered = observation.covered ?? stoppedCoverage(observation, stoppedWork(observation), [], new Set());
-    return projectOutbox(state, now)
+    return projectOutbox(state, now, { unsettled: () => unsettled })
         .filter(item => {
             const kind = item.id.split(':')[0];
             if (item.status !== 'open') return false;

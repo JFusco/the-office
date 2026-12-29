@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
+import { projectOutbox } from '../../../server/conversations/outbox';
+import { trackerClosureDetail } from '../../../server/delivery/intake/dependency-bots/major-reservation';
 import { projectById } from '../../../server/office/projects';
 import { coordination, type Coordinator } from '../../../server/scheduling/coordination';
 import { Engine } from '../../../server/scheduling/engine';
@@ -12,7 +14,8 @@ import { Store } from '../../../server/store/store';
 import { withAssignment } from '../../../server/workers/assignment-context';
 import { conversationRecheck } from '../../../src/conversations/recheck';
 import { resumablePilots } from '../../../server/conversations/recheck';
-import type { Ticket } from '../../../src/shared';
+import type { DependabotAdoption, Ticket } from '../../../src/shared';
+import { MARKED_AT, markAwaitingRepair } from '../incidents/repair/mark-fixture';
 import { supersessionFixture } from './slack/fixture';
 
 const cleanup: (() => void)[] = [];
@@ -44,6 +47,51 @@ function fixture(project = 'brain') {
     state.outbox = currentOutbox(store);
     return { store, state, engine, chat, followup };
 }
+
+function majorAdoption(store: Store, status: 'adopted' | 'blocked', issue = 42): DependabotAdoption {
+    const { id: project, repository, target } = store.project;
+    const branch = 'renovate/office-major-synthetic', pr = 41;
+    return { id: 'major', bot: 'pin-courier', majorBranch: branch, pr, issue, at: MARKED_AT, status, title: '',
+        detail: 'The tracker linkage could not be verified.', url: `https://github.com/${repository}/pull/${pr}`,
+        ...(status === 'adopted' && { reservationObservation: {
+            at: MARKED_AT, project, repository, target, adoption: 'major', branch, pr, issue, pull: 'closed', tracker: 'open',
+            reason: 'decision', detail: trackerClosureDetail, next: `Project owner, check tracker #${issue} and close it if appropriate.`,
+        } }) };
+}
+
+test('a major adoption stop can be answered while the matching delivery waits for repair', () => {
+    const { store, state, chat } = fixture();
+    const record = majorAdoption(store, 'blocked', 12);
+    const job = state.coordination!.jobs![0];
+    Object.assign(job, { pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true,
+        stop: { kind: 'unclassified', at: MARKED_AT } });
+    state.coordination!.adoptions = [record];
+    store.clock = { ...store.clock, now: () => new Date(MARKED_AT) };
+    markAwaitingRepair(state, store.project.id, { kind: 'delivery', id: job.id }, job.stage);
+    expect(projectOutbox(state).some(item => item.id === 'ticket-job:stopped' && item.status === 'open')).toBe(true);
+    const served = currentOutbox(store).find(item => item.id === 'dependabot:41')!;
+    expect(served).toMatchObject({ ticket: 'GH-12', status: 'open' });
+    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
+});
+
+test.each(['adopted', 'blocked'] as const)('a %s major can be answered before its tracker exists locally', status => {
+    const { store, state, chat } = fixture();
+    const record = majorAdoption(store, status);
+    state.coordination!.adoptions = [record];
+    const id = status === 'adopted' ? 'major-reservation:41' : 'dependabot:41';
+    const action = () => currentOutbox(store).find(item => item.id === id)!;
+    const served = action();
+    expect(served).toMatchObject({ ticket: '', status: 'open', detail: expect.stringContaining('Tracker #42'),
+        role: 'pm', url: record.url });
+    if (status === 'blocked') expect(served.detail).toContain(record.detail);
+    expect(() => chat.enqueue({ ...request(id, 'GH-12'), recheck: false })).toThrow('Outbox item does not match');
+    expect(() => chat.enqueue(request(id))).toThrow('No check is available');
+    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false })).toMatchObject({ actionId: id, ticket: '' });
+    state.tickets.push({ ...state.tickets[0], key: 'GH-42' });
+    expect(action().ticket).toBe('GH-42');
+    expect(() => chat.enqueue({ ...request(id), recheck: false })).toThrow('Outbox item does not match');
+    expect(chat.enqueue({ ...request(id, 'GH-42'), recheck: false })).toMatchObject({ actionId: id, ticket: 'GH-42' });
+});
 
 test.each(['ticket-job:stopped', 'time:hours', ''])('an old tab cannot request a check for "%s", but a queued old question remains readable', async action => {
     const { state, chat, followup } = fixture();

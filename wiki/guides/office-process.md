@@ -243,12 +243,14 @@ matching merge has a verified closeout. A verified withdrawal frees the slot.
 
 The Outbox explains which earlier PR is holding later major upgrades, even
 if its delivery stopped or never started. A full Pin Courier poll saves a
-new explanation when the evidence changes. When the open list omits the PR,
+new explanation when the evidence changes. The Office reuses a matching open
+inventory row without reading the tracker. When the open list omits the PR,
 the Office reads it directly or reuses a verified merge for the same adoption,
-repository and target. It still checks the tracker on each full poll. Office
-closeout and active intake reviews keep responsibility for the tracker while
-their work is pending. After a confirmed PR closure, an open tracker calls for
-its owner's decision when the Office has no work in progress for it.
+repository and target. Each full poll checks the tracker after a confirmed PR
+closure or when it reuses a verified merge. Office closeout and active intake
+reviews keep responsibility for the tracker while their work is pending.
+After a confirmed PR closure, an open tracker calls for its owner's decision
+when the Office has no work in progress for it.
 The explanation grants no permission to admit another upgrade or change
 GitHub, and a missing PR in a list proves neither a merge nor a decline.
 

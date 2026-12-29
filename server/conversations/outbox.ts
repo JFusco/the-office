@@ -6,6 +6,7 @@ import { ownerCompletionDetail } from '../../src/work/owner-completion-detail';
 import { settledSlackReadback } from './slack/settled-readback';
 import { digest } from '../store/readback-evidence';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
+import type { FreezeReads } from '../incidents/repair/freeze-reads';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
 import { deferredPickup } from '../../src/work/pickup-state';
@@ -50,14 +51,15 @@ export function backlogPromotionActionFields({ id, key, url, detail }: BacklogPr
         role: 'pm' as const, ticket: key, url };
 }
 // Reconcile a durable tray against observable work, never against an acknowledgement.
-export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: import('../incidents/repair/freeze-reads').FreezeReads | null,
+export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: FreezeReads | Pick<FreezeReads, 'unsettled'> | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
     backlogPromotions?: BacklogPromotionAction[]): HumanAction[] {
     const outbox = (state.outbox || []).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
     // Without the project's current writes and prerequisites to read, nothing is hidden.
-    const awaitingRepair = (kind: Parameters<typeof repairFreeze>[1]['kind'], id: string) => !!repairFreeze(state, { kind, id }, at, reads);
+    const freezeReads = reads && 'gated' in reads ? reads : undefined;
+    const awaitingRepair = (kind: Parameters<typeof repairFreeze>[1]['kind'], id: string) => !!repairFreeze(state, { kind, id }, at, freezeReads);
     // A delivery stop the Office retries by itself is not a person's. With the owning store's current decision it is
     // hidden exactly while that decision is positive for this stop; without one, the saved timer stands as before.
     const retrying = (j: TicketJob) => retries
@@ -220,7 +222,8 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: im
     const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
         a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
     reservationOutbox(state, outbox, current, now, adoptionStops, a =>
-        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url));
+        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url),
+        reads?.unsettled);
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
