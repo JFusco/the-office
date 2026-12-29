@@ -111,7 +111,7 @@ server/delivery/publication/pr-body.ts	process	15ff15edd27e086d	delegated	pr-bod
 server/delivery/publication/shipped-paths.ts	selector	1f44bb80d3c2e4fd	support	shipped-paths	non-model	local-or-service-operation
 server/delivery/readiness/major-upgrades/assignment.ts	worker	lead/github-major-review/read/e224119dfff294e2	worker	github-major-review/ordinary	codex	reader
 server/delivery/readiness/major-upgrades/assignment.ts	worker	qa/github-major-checks/read/a935676ddfe81ade	worker	github-major-checks/ordinary	codex	reader
-server/delivery/readiness/major-upgrades/qa-command.ts	process	2e80b220877ec16b	delegated	qa-command	project-or-build-tool	external
+server/delivery/readiness/major-upgrades/qa-command.ts	process	a3bf3e760edec528	delegated	qa-command	project-or-build-tool	external
 server/delivery/readiness/major-upgrades/sources.ts	process	a6795b9eb3e45eea	support	sources	non-model	local-or-service-operation
 server/delivery/readiness/major-upgrades/sources.ts	process	c2eec7b48e5fb295	support	sources	non-model	local-or-service-operation
 server/delivery/recovery/closeout/closeout-recovery.ts	worker	lead/closeout-original-readback/read/1b23224c5367acde	worker	closeout-original-readback/ordinary	codex	reader
