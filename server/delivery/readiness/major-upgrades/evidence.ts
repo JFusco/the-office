@@ -1,3 +1,4 @@
+import { supplementalSeal } from './supplemental-evidence';
 import { pairedEvidence } from './paired-receipt';
 import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -44,7 +45,10 @@ export function majorSeal(store: Store, job: TicketJob, step: Step, input: Candi
     if (!isDeepStrictEqual(proof.result, step.result) || review && (!qa?.major ||
         store.state.workLog?.find(w => w.id === qa.workerId)?.claimId === worker.claimId))
         throw Error('Major review requires a separate assignment and unchanged native result');
-    return digest([input, worker.id, worker.claimId, proof.files, majorEvidence(store, step, input), qa?.major?.seal]);
+    const files = majorEvidence(store, step, input);
+    const supplemental = !review && step.result.evidence.some(item => item.id === 'supplemental');
+    return digest([input, worker.id, worker.claimId, proof.files, files, qa?.major?.seal,
+        ...(supplemental ? [supplementalSeal(store, job, input, worker, root)] : [])]);
 }
 
 export function majorNext(store: Store, job: TicketJob, input: Candidate) {

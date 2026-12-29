@@ -9,7 +9,7 @@ import { candidateProof } from './candidate-proof';
 export function needsMajorReview(delivery: GitHubDelivery, job: TicketJob, pr?: any) {
     return majorBranch(job.branch) || majorBranch(pr?.head?.ref) ||
         !!delivery.store.state.coordination?.adoptions?.some(a => a.pr === job.pr && a.majorBranch) ||
-        job.steps.some(step => step.major);
+        job.steps.some(step => step.major || step.supplementalQA);
 }
 
 /** A saved major never falls through to ordinary or green-only merge when the live identity changes. */

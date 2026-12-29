@@ -33,7 +33,7 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
 }
 
 /** Keep the hosted-check shortcut for ordinary automation only. */
-export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob) {
+export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, stores?: () => import('../pipeline/dependencies').DependencyStores) {
     const automatic = job.stage === 'validate' && job.stoppedCard?.validation;
     if (automatic && (!job.existingPR || !harnessMayMerge(delivery.store) || !needsMajorReview(delivery, job)))
         throw Error('Automatic validation no longer has major delivery authority');
@@ -50,7 +50,7 @@ export async function routeAutomationMerge(delivery: GitHubDelivery, job: Ticket
     assertDeliveryMayMutate(delivery.store, delivery.jobs, job, head);
     job.head = pr.head.sha; job.branch = pr.head.ref;
     delete job.reviewContext; delete job.reviewInputSha256;
-    if (major) return routeMajor(delivery, job, pr);
+    if (major) return routeMajor(delivery, job, pr, stores);
     job.stage = 'merge'; job.status = 'queued';
     job.detail = `${bot} PR goes directly to required GitHub checks and merge rules; no additional review or local QA cycle.`;
     delivery.store.emit('automation-merge-queued', job.detail, 'pm', job.key);

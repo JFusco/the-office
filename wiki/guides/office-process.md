@@ -259,6 +259,34 @@ Version 2 receipts bind both observations to their runner, test hashes,
 candidate, side and revision. Merge preflight reopens the pair and its
 seal. Existing unversioned pairs keep their original seal calculation.
 
+Existing tests come first. Supplemental QA defaults to off. Enabling
+`OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
+A read-only QA worker can return one `missing-coverage` check with its
+specific gap repeated as the blocker. The Office keeps the blocked
+result and reserves at most two proposals per job and candidate on the
+validate lane. Each new assignment gets its own claim. The Office
+rechecks ownership, holds, prerequisites, pending writes and the
+candidate before dispatch and acceptance.
+
+A restart reuses an unused reservation or verifies the saved response
+and any completed pair before assigning more work. A failed or incomplete
+baseline test or another explicit gap can spend the second attempt. QA
+receives the previous proposal and a pointer to bounded private diagnostics
+when available. Redrafting cannot reset the allowance. Installation and
+environment problems go to IT. A regression on the upgrade goes to the PM
+for an authorized writer. Exhaustion leaves one decision for the PM.
+
+QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
+JSON or text fixtures. The proposal is limited to 32 KiB. After each
+frozen installation the harness creates a fresh `office-qa`
+directory in the isolated copy, verifies identical bytes and runs the tests
+without network access. It keeps the proposal, expected behavior, file
+hashes, runtime and both observations with the job. The merge check
+reopens the original refusal, any failed baseline, the worker proofs and
+the paired results. Independent review must check that both cases exercise
+the affected behavior. Proposals grant no rights to change the project or
+its PR.
+
 A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
 stops delivery. The merge stage and its final preflight reopen the worker

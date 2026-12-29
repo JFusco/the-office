@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { writeProposal, type Proposal } from './supplemental-files';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifact } from '../../../store/readback-evidence';
 import { withPairedWork } from './qa-process';
@@ -35,13 +36,13 @@ export function testSandbox(directory: string, tools: string[], install: boolean
 /** Each command and receipt belongs to the harness. Models select test files and judge coverage only. */
 export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'store' | 'engine'>,
     job: Pick<TicketJob, 'id' | 'key'>, scratch: string, root: string, input: Candidate, selection: Selection,
-    guard: () => void) {
+    guard: () => void, proposal?: Proposal) {
     const { cases, runner, files } = selection;
-    const node = realpathSync(process.execPath), inputs = testInputs(resolve(scratch, 'before'), files);
+    const node = realpathSync(process.execPath), inputs = proposal?.inputs ?? testInputs(resolve(scratch, 'before'), files);
     const checkInputs = (cwd: string) => {
-        if (!isDeepStrictEqual(inputs, testInputs(cwd, files))) throw Error('Regression inputs changed between revisions or during execution');
+        if (!isDeepStrictEqual(inputs, testInputs(cwd, inputs.map(i => i.file)))) throw Error('Regression inputs changed between revisions or during execution');
     };
-    checkInputs(resolve(scratch, 'after'));
+    if (!proposal) checkInputs(resolve(scratch, 'after'));
     for (const [side, sha] of [['before', input.base], ['after', input.after]] as const) {
         const cwd = resolve(scratch, side), home = resolve(cwd, '.test-home');
         const install = ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'];
@@ -68,15 +69,17 @@ export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'st
             qaCommand(delivery.execute, control, root, { ...check, command: [pnpm, ...install], step: 'install' },
                 { profile: testSandbox(cwd, tools, true), cwd, replaceEnv }));
         guard();
+        if (proposal) writeProposal(cwd, proposal);
         checkInputs(cwd);
         const report = prepareReporter(cwd, selection);
-        const profile = testSandbox(cwd, tools, false, [...files.map(file => resolve(cwd, file)), ...report.protectedPaths]);
+        const profile = testSandbox(cwd, tools, false, [...inputs.map(({ file }) => resolve(cwd, file)), ...report.protectedPaths]);
         const { output, observed } = await withPairedWork(delivery, job, side, 'test', control =>
             qaCommand(delivery.execute, control, root, { ...check, command: testCommand(selection, cwd), step: 'test' },
                 { profile, cwd, replaceEnv }, { onOutput: report.onOutput, readCases: () => observedCases(cwd, selection, report.read()) }));
         checkInputs(cwd);
         const command = testCommand(selection);
-        const receipt = { version: 2, candidate: input.candidate, head: input.head, side, sha, inputs, runner, cases, command, observed, exit: 0, output };
+        const receipt = { version: 2, candidate: input.candidate, head: input.head, side, sha, inputs, runner, cases, command, observed, exit: 0, output,
+            ...(proposal && { runtime: process.version, packageManager: check.packageManager }) };
         writeFileSync(resolve(root, side + '.json'), JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
     }
 }
