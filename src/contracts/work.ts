@@ -321,6 +321,14 @@ export interface HarnessRequest {
     markerReview?: { selected: { job: string; episode: string; commit: string; target: string }; binding: string };
     /** One verified pre-dispatch ownership stop on an already preserved wiki decision. */
     wikiOwnershipReturn?: { episode: string; stop: string; binding: string; at: string };
+    /** One explicitly selected stale publisher after exhaustion of normal base updates. */
+    publisherBase?: {
+        selection: { approved: true; job: string; episode: string; pr: number; target: string; testMerge: string };
+        binding: string; decision?: string;
+        /** Stable board operation across an ownership or quota wait before model dispatch. */
+        laneClaim?: string;
+        writerClaim?: string; accepted?: string;
+    };
     /** One operator decision for a completed conflict merge overtaken only by a direct wiki merge. */
     wikiBase?: {
         selection: { job: string; worker: string; published: string; local: string; target: string; episode: string; graphBlob: string };

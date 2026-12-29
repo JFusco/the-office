@@ -201,6 +201,15 @@ export function nextJobStage(job: TicketJob): TicketJob['stage'] {
 export function acceptConflictRepair(job: TicketJob, result: StageResult, advisoryFindings = false, head = job.head) {
     if (job.repairReason !== 'conflicts' || result.outcome !== 'passed' || result.commit !== head || !result.evidence.some(e => e.kind === 'checks' && e.commit === head) || result.receipts.some(r => r.uncertain || !r.verified) || !advisoryFindings && result.findings.some(f => f.status === 'open' && f.id !== 'draft-blocks-merge'))
         throw new Error('A verified conflict repair with current-head checks is required');
+    if (job.baseRefreshResume?.publisherDecision) {
+        recordJobApproach(job, { plan: 'none', review: 'full',
+            validation: job.approach?.validation === 'browser' ? 'browser' : 'independent-checks',
+            checks: job.approach?.checks ?? ['Repository checks on the integrated head'],
+            reason: 'An operator-approved publisher recovery requires full review and independent QA.' }, 'pm');
+        delete job.skippedStages?.review;
+        delete job.skippedStages?.validate;
+        return;
+    }
     const reason = 'Joe requested no repeated source review after conflict repair. Retain prior review history and the repair’s passing exact-head developer checks; publication, readiness and merge gates still apply.';
     const approach: WorkApproach = { plan: 'none', review: 'none', validation: 'developer-checks', checks: job.approach?.checks || ['Required repository checks on the repaired head'], reason };
     job.approach = approach;

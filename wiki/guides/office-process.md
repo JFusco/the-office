@@ -1143,6 +1143,21 @@ A conflict that develops after the readiness review stopped (`blocked` or `inter
   receipt), or any unsettled write.
 - **Recheck after the read.** The job must still be the same, unchanged record.
 
+**Operator recovery after three updates.** Only for an Office-created publisher PR
+with a proven stale test merge, an operator may submit `reconcile-base-update` with
+the exact project, issue key, published `head` and
+`publisherBase: { approved: true, job, episode, pr, target, testMerge }`. The saved
+request binds one stopped job and published commit. Resubmitting the identical
+selection requeues a blocked or interrupted request while the qualifying evidence
+still holds, after its claim retires and before a decision is recorded. A decided
+request returns its saved status. A missing checkout can be repopulated only at its
+original registered path from its clean published index. A collision or partial
+restore stops for inspection. Ownership and account quota waits before the worker
+starts can preserve the decision and its verified board move. Other refusals after
+the decision require manual intervention. The writer must merge the selected target
+into the published head. Full technical review, independent QA and fresh readiness
+are required. The automatic limit stays at three.
+
 The refresh clears the stale stop and supersedes the stopped review, whose verdict stays in the
 saved steps. Preparation and a fresh readiness review on the repaired head then decide again on
 whatever stopped it. A parked job's conflict is refreshed when the park resumes, through the

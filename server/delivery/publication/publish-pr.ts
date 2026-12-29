@@ -1,3 +1,4 @@
+import { publisherChecks, publisherPush } from '../recovery/publisher/verify';
 import { checkCompetingCheckout } from '../candidate/competing-checkout';
 import { readCorrection } from './corrected-metadata';
 import { correctionPush } from './correction-push';
@@ -32,6 +33,7 @@ type Candidate = Readonly<{ head: string; branch: string; worktree: string }>;
 function assertCandidate(store: Store, jobs: TicketJob[], job: TicketJob, candidate: Candidate): void {
     assertDeliveryMayMutate(store, jobs, job, candidate.head);
     assertCandidateScope(store,job);
+    publisherChecks(store, job);
     if (job.branch !== candidate.branch || job.worktree !== candidate.worktree)
         throw new Error('Candidate branch or worktree changed before a harness write');
 }
@@ -62,6 +64,7 @@ async function pushOnce(store: Store, execute: Execute, jobs: TicketJob[], job: 
             guard();
             if (marked) await marked();
             if (preflight) await preflight();
+            await publisherPush(store, job, execute);
         },
         // An App push proves its destination, helper and hooks before the claim, so a refusal is never sent.
         credentialCheck: () => assertPushCredential(store, execute, candidate.worktree),

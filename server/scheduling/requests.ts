@@ -261,6 +261,12 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 const original = delivery.jobs.find(job => job.key === request.key && job.status !== 'cancelled');
                 if (original && blockedBoardId(original) && request.boardPreflightId !== blockedBoardId(original))
                     throw new Error('The original board recovery cannot authorize this later stop');
+                if (request.publisherBase) {
+                    const { resumePublisher } = await import('../delivery/recovery/publisher/request');
+                    await resumePublisher(delivery, request);
+                    break;
+                }
+                if (original?.baseRefreshResume?.publisherDecision) throw Error('The original approved publisher writer is required');
                 if (request.wikiBase) {
                     if (!original || request.boardPreflightId || request.supervisedWriter || request.repairResume)
                         throw Error('The original operator wiki recovery is required');

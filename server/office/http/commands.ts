@@ -277,6 +277,12 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             case 'reconcile-activation':
             case 'reconcile-review': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-base-update': {
+                if (parsed.publisherBase !== undefined) {
+                    if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id ||
+                        !coordinator || offices.fenced() || parsed.boardMiss !== undefined) throw Error('Exact publisher project and open fence required');
+                    const { enqueuePublisher } = await import('../../delivery/recovery/publisher/request');
+                    return json({ accepted: true, id: enqueuePublisher(store, key, head, parsed.publisherBase).id }, 202);
+                }
                 if (parsed.boardMiss !== undefined) {
                     if (url.searchParams.get('project') !== store.project.id) throw Error('Exact project required');
                     return json({ accepted: true, id: enqueueMissedBoard(store, key, head, parsed.boardMiss).id }, 202);

@@ -5,6 +5,7 @@ import { draftCommentOmitted } from '../publication/link-draft-issue';
 import { assertDraftHandoffPR } from '../recovery/preparation/read-draft-handoff';
 import { publisherReviewEvidence } from '../readiness/publisher-review-evidence';
 import { publisherReviewStart } from '../readiness/publisher-target';
+import { publisherLane, publisherQuotaRetry, retainPublisherOwnershipWait } from '../recovery/publisher/verify';
 import { verifyResumedBaseUpdate } from '../recovery/stale-base-update';
 import { deliveryHints } from '../../knowledge/delivery-hints';
 import { AttestedCloseoutWait } from '../closeout/attested-closeout-cards';
@@ -261,7 +262,7 @@ export class GitHubDelivery {
                 const head = job.head;
                 const authority = () => assertDeliveryMayMutate(this.store, this.jobs, job, head);
                 const guard = () => { preflight.guard(); authority(); };
-                const operation = recoveredBoard ? recoveredBoard.operation : preflight.operation;
+                const operation = job.baseRefreshResume?.publisherDecision ? publisherLane(this, job) : recoveredBoard ? recoveredBoard.operation : preflight.operation;
                 await moveLane(this.store, preflight.lane, job, 'In progress', guard, job.pr,
                     recoveredBoard || !operation ? operation : { ...operation, claim: guard, readBackGuard: () => { preflight.guardClaim(); authority(); } });
             }
@@ -372,7 +373,8 @@ export class GitHubDelivery {
             if (harnessDelivers(this.store, job) && job.stage === 'implement' && !technicalPhase)
                 instructions = implementInstruction(project, job, issue.number, root);
             if (harnessDelivers(this.store, job) && job.stage === 'update-base' && job.repairReason === 'conflicts' && job.pr && !job.repairCycle?.pendingFindingIds?.length)
-                instructions = conflictRefreshInstruction(project, job, job.baseRefreshResume?.wikiBase ? createWikiChecks(this.store,job) : root, recoveredBoard?.target);
+                instructions = conflictRefreshInstruction(project, job, job.baseRefreshResume?.wikiBase ? createWikiChecks(this.store,job) : root,
+                    recoveredBoard?.target ?? this.store.state.coordination?.requests?.find(r => r.id === job.baseRefreshResume?.requestId)?.publisherBase?.selection.target);
             instructions += `\n${scopeRepairResumeInstruction(this.store,job)}`;
             if (!job.baseRefreshResume) instructions += `\n${writerRestartInstruction(job, !technicalPhase && harnessDelivers(this.store, job))}`;
             instructions += `\n${dependabotReviewGuidance(this.store, job)}`;
@@ -477,10 +479,12 @@ export class GitHubDelivery {
             }
             if (preserveDisposition) throw error;
             if (preflight.displaced(error)) { preserveDisposition = true; return; }
-            if (!workerDispatched && retainWikiWait(this.store, job, error)) return;
+            if (!workerDispatched && (retainWikiWait(this.store, job, error) || retainPublisherOwnershipWait(this.store, job, error))) return;
             if (error instanceof QuotaWait && recordWait) {
-                const disposition = recordWait(error);
+                const retryPublisher = publisherQuotaRetry(this.store, job, error);
+                const disposition = retryPublisher === false ? error : recordWait(error);
                 if (!(disposition instanceof Error)) {
+                    if (disposition === 'queued' && retryPublisher) retryPublisher();
                     preserveDisposition = disposition === 'displaced';
                     return;
                 }

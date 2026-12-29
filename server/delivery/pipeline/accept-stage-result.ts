@@ -1,3 +1,4 @@
+import { publisherResult } from '../recovery/publisher/verify';
 import { captureWikiAdoption, hasWikiContinuation, verifyWikiResult } from '../recovery/wiki-base/verify';
 import { readAttestedLeadResult } from '../publication/attested-lead-result';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
@@ -456,6 +457,11 @@ export async function acceptStageResult(this: GitHubDelivery, context: StageCont
             if (!assertWikiAdoption || !await verifyWikiResult(this, job, result, currentTarget || '')) throw Error('The original wiki decision changed');
             await revalidateWriterAdoption(this, context);
             assertWikiAdoption();
+        }
+        if (job.baseRefreshResume?.publisherDecision) {
+            await revalidateWriterAdoption(this, context);
+            const approve = await publisherResult(this, job, result, currentTarget);
+            approve();
         }
         if (recoveredBoard) return acceptRecoveredBaseUpdate(this, job, result, recoveredBoard, deliveryNextStage, learn);
         if (job.stage === 'update-base' && job.repairReason === 'conflicts')
