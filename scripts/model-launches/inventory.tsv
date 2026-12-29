@@ -95,6 +95,7 @@ server/delivery/closeout/successor-publication/npm-proof.ts	process	79337df4925b
 server/delivery/harness/validate-stage.ts	process	877fc5aa6d4747af	delegated	validate-stage	project-or-build-tool	external
 server/delivery/parking/release-unpark.ts	process	5bf645e6efa04558	support	release-unpark	non-model	local-or-service-operation
 server/delivery/parking/resume-provider-review.ts	process	2e694236c939d7c7	support	resume-provider-review	non-model	local-or-service-operation
+server/delivery/intake/dependency-bots/observe-reservations.ts	process	1610b8f4be09f09c	support	observe-reservations	non-model	local-or-service-operation
 server/delivery/pipeline/github-delivery.ts	worker	selected/selected/selected/af77a269c771a7a0/2d09d492b97dc127	worker	github-delivery/ordinary	codex|claude	by-stage-and-access
 server/delivery/pipeline/review-plan.ts	worker	lead/plan-review/read/c791dc1d6f4de8ff	worker	plan-review/ordinary	codex	reader
 server/delivery/pipeline/technical-review/run-review.ts	worker	lead/github-review/read/d568b28d4efb92dd	worker	github-review/ordinary	codex	reader

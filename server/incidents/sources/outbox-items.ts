@@ -4,7 +4,8 @@ import { projectOutbox } from '../../conversations/outbox';
 import { touchesUnsettled } from '../../operations/stale-records';
 import { boundedEvidence } from '../bounded-evidence';
 import { normalizeCause } from '../normalize-cause';
-import type { IncidentCollector } from '../observation';
+import type { IncidentCollector, ProjectObservation } from '../observation';
+import { freezePrerequisites } from '../repair/freeze-reads';
 import { stoppedCoverage } from '../stopped-coverage';
 import { outboxCoverage } from './outbox-coverage';
 import { stoppedRecord } from './stopped-record';
@@ -15,7 +16,8 @@ const COVERED = ['ticket-job', 'checkpoint', 'maintenance', 'maintenance-blocker
 /** Outbox items that stand for records stopped work may already hold; they are kept only while it does not. */
 const FALLBACK = ['ticket', 'assignment', 'ownership-capability'];
 /** Outbox items that are a person's own step, by the kind of item. */
-const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval', time: 'uncertain-effect', 'lesson-digest': 'decision', 'lesson-issue': 'decision', 'office-lesson': 'decision' };
+const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval', time: 'uncertain-effect',
+    'major-reservation': 'decision', 'lesson-digest': 'decision', 'lesson-issue': 'decision', 'office-lesson': 'decision' };
 
 /** The record behind a ticket's or intake review's item, which binds its subject. */
 function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string) {
@@ -35,10 +37,23 @@ function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string
  * record: its saved stop, head and last run, which it takes in, and the record's unsettled writes.
  */
 export const outboxItems: IncidentCollector = observation => {
-    const { projectId, provider, state, unsettled, now } = observation;
+    const { projectId, provider, state, unsettled, now, retry } = observation;
     // Read directly, the collector reads stopped work itself; the sync supplies what stopped work reported this pass.
     const covered = observation.covered ?? stoppedCoverage(observation, stoppedWork(observation), [], new Set());
-    return projectOutbox(state, now)
+    const reads = { unsettled: () => unsettled };
+    const deliveryStops = state.project?.id === projectId && retry
+        ? { reads: { ...reads, gated: freezePrerequisites({ state, project: state.project }, now) }, retries: retry }
+        : null;
+    return projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, {
+        // Stopped work can be unreadable while the Outbox is still the only source for an intake review.
+        activeWork: () => {
+            let progression: ProjectObservation['progression'];
+            try { progression = observation.progression; }
+            catch { return []; }
+            return progression.filter(item => item.eligibility.state === 'running').map(item => item.work);
+        },
+        deliveryStops,
+    })
         .filter(item => {
             const kind = item.id.split(':')[0];
             if (item.status !== 'open') return false;

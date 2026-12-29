@@ -514,6 +514,8 @@ export interface TimeEntry {
 export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: string; pr: number; url: string; title: string; issue: number; status: 'adopting' | 'adopted' | 'refused' | 'blocked' | 'withdrawn'; detail: string; at: string; relinkError?: string;
     /** Pinned at adoption so a renamed branch cannot downgrade a major. */
     majorBranch?: string;
+    /** Last material observation only. Never grants admission or merge authority. */
+    reservationObservation?: import('./contracts/major-reservation').ReservationObservation;
     /** Each conflicted head of this PR and its bot-owned redo (`server/delivery/repairs/bot-redo/`). */
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a Dependabot command or Renovate's own rebase control. */

@@ -1,11 +1,48 @@
 import { afterEach, expect, test } from 'vitest';
 import { outboxItems } from '../../../../server/incidents/sources/outbox-items';
+import { trackerClosureDetail } from '../../../../server/delivery/intake/dependency-bots/major-reservation';
 import type { Store } from '../../../../server/store/store';
 import { AT, item, observe, projectStore } from '../incident-fixture';
 
 const stores: Store[] = [];
 afterEach(() => stores.splice(0).forEach(store => store.close()));
 function store(id?: string) { const s = projectStore(id); stores.push(s); return s; }
+
+test('a major waiting for its owner is an expected decision and a routine wait is absent', () => {
+    const s = store(), { repository, target, id: project } = s.project;
+    const branch = 'renovate/office-major-example', at = AT.toISOString();
+    const url = `https://github.com/${repository}/pull/41`;
+    s.state.coordination!.jobs = [{ id: 'delivery', key: 'GH-42', stage: 'review', status: 'cancelled', pr: 41, prUrl: url,
+        branch, existingPR: true, head: 'h', worktree: '', detail: '', requestedAt: at, steps: [] }];
+    s.state.coordination!.adoptions = [{ id: 'adoption', bot: 'pin-courier', majorBranch: branch,
+        status: 'adopted', pr: 41, issue: 42, at, title: '', detail: '', url,
+        reservationObservation: { project, repository, target, adoption: 'adoption', branch, pr: 41, issue: 42, at,
+            job: { id: 'delivery', status: 'cancelled', head: 'h', retired: false },
+            pull: 'closed', tracker: 'open', reason: 'decision', detail: trackerClosureDetail, next: 'Check the tracker.' } }];
+    const read = (progression: Parameters<typeof observe>[1] = []) =>
+        outboxItems(observe(s, progression)).map(row => [row.subject.id, row.expected]);
+    expect(read()).toEqual([['major-reservation:41', 'decision']]);
+    const add = s.db.prepare('INSERT INTO effects(id, work_key, status, body) VALUES (?, ?, ?, ?)');
+    add.run('unrelated', `${project}:issue:43`, 'uncertain', '{}');
+    expect(read()).toEqual([['major-reservation:41', 'decision']]);
+    expect(read([item('delivery', 'unrelated', 'review', 'running', '')])).toEqual([['major-reservation:41', 'decision']]);
+    expect(read([item('delivery', 'delivery', 'review', 'running', '')])).toEqual([]);
+    for (const [key, status, attemptId] of [[`${project}:delivery:adoption`, 'dispatching'],
+        [`${project}:delivery:delivery`, 'uncertain'], [`${project}:issue:42`, 'uncertain'],
+        [`${project}:issue:43`, 'uncertain', 'delivery'], [`${project}:issue:43`, 'dispatching', 'adoption']]) {
+        add.run('relevant', key, status, JSON.stringify({ attemptId }));
+        expect(read()).toEqual([]);
+        s.db.prepare("DELETE FROM effects WHERE id = 'relevant'").run();
+        expect(read()).toEqual([['major-reservation:41', 'decision']]);
+    }
+    const saved = s.state.coordination!.adoptions[0].reservationObservation!;
+    saved.reason = 'wait';
+    expect(read()).toEqual([]);
+    saved.reason = 'decision';
+    saved.pull = 'merged';
+    delete saved.target;
+    expect(read()).toEqual([]);
+});
 
 test('only what no other collector reads, by title, with a person\'s own steps expected', () => {
     const s = store();

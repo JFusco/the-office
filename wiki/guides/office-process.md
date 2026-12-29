@@ -241,6 +241,19 @@ qualification. The Office saves the branch on adoption. Each project admits
 one major at a time. Following majors wait through any CI repair until the
 matching merge has a verified closeout. A verified withdrawal frees the slot.
 
+The Outbox explains which earlier PR is holding later major upgrades, even
+if its delivery stopped or never started. A full Pin Courier poll saves a
+new explanation when the evidence changes. The Office reuses a matching open
+inventory row without reading the tracker. When the open list omits the PR,
+the Office reads it directly or reuses a verified merge for the same adoption,
+repository and target. Each full poll checks the tracker after a confirmed PR
+closure or when it reuses a verified merge. Office closeout and active intake
+reviews keep responsibility for the tracker while their work is pending.
+After a confirmed PR closure, an open tracker calls for its owner's decision
+when the Office has no work in progress for it.
+The explanation grants no permission to admit another upgrade or change
+GitHub, and a missing PR in a list proves neither a merge nor a decline.
+
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
 positive test and a negative control. The harness exports both revisions,
@@ -4789,8 +4802,10 @@ to these reads and always gates. For a held record:
   outbox is saved or served it is projected as it reads now, at one time sampled from the
   project's clock and with the project's current reads (`server/conversations/current-outbox.ts`):
   on every event, at start-up recovery, after assignment polling, in the messages endpoint, the
-  project summaries and the snapshot. The incident ledger's own reading of the outbox is not given
-  those reads, so a held stop keeps its identity there.
+  project summaries and the snapshot. A held stop keeps its identity in the incident ledger.
+  When a major reservation also has an adoption stop, the ledger uses the served repair-wait
+  and retry rules to decide whether to fold that item into the delivery stop. It keeps the
+  adoption stop separate when it cannot establish delivery stop visibility.
 
 Nothing is reset, resumed or rewritten: recovery attempts, read-back counts, restart counts and
 investigation attempts are exactly what they were. When the wait ends or expires each path
