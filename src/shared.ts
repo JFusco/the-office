@@ -434,6 +434,13 @@ export interface TicketJob {
             artifacts?: Record<string, string> };
         supplementalRefusal?: { candidate: string; root: string; source: string };
         supplementalEnvironment?: { attempt: number; diagnostic: string };
+        /** The complete stopped review is history. Only a new lead-pr assessment can supply a verdict. */
+        reviewCitation?: {
+            reviewer: string; request: string; at: string; claim: string; execution: string; input: string;
+            context: NonNullable<TicketJob['reviewContext']>; original: StageResult; stop: NonNullable<TicketJob['stop']>;
+            detail: string; binding: string;
+            settlement: { kind: 'approved-refusal' | 'missed-board'; source: string; reconciliation: string; proof: string };
+        };
         /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
@@ -1545,6 +1552,8 @@ export interface ITReport {
 }
 export interface ITState {
     investigations?: import('./contracts/it-investigations').ITInvestigation[];
+    /** First confirmed approved-refusal receipt per investigation, retained when active confirmation is withdrawn. */
+    approvedRefusalReceipts?: Record<string, string>;
     projectId?: string;
     followUps?: ITFollowUp[];
     checkedAt: string;

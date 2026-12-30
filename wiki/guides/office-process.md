@@ -1591,6 +1591,46 @@ remains uncertain until Avery decides the established recovery path. Repeated ob
 keep older receipts and reuse identical evidence. The audit changes only its local receipt
 list. Existing jobs, board state, original receipts and recovery ownership are preserved.
 
+### Review citations of settled operations
+
+A blocked `lead-pr` assessment after an accepted base update can cite an older
+operation as uncertain. Morgan can request a fresh independent review when the
+sealed read-only result has just one unverified receipt and its fields match one
+of these records.
+
+- For a worker refusal, `id` is the IT evidence reference `worker:<original worker ID>`,
+  `action` is `github-update-base` and `target` is the exact investigation ID. The
+  receipt must be uncertain. Wait for IT to [confirm the approved refusal](./it-investigations.md#approved-refusal-before-a-writer-used-tools)
+  on this job. The harness rereads the original assignment, completed claim, provider
+  refusal and native transcript before accepting the citation.
+- For a board miss, `id` is the exact Effect ID or its IT reference `effect:<Effect ID>`,
+  `action` is `github-project-status` and `target` is the Effect's original target.
+  Check that the dispatched Effect remains rejected with its confirmed miss time.
+  Its saved board preflight, completed `reconcile-base-update` request, reader and
+  writer claims, original subject and accepted head must all agree.
+
+Submit `POST /api/commands?project=<project>` with the existing fields
+`{"action":"reconcile-review","key":"GH-<issue>","head":"<reviewer worker ID>"}`.
+Use the latest **reviewer's** worker ID in `head`. The writer ID and commit SHA cannot
+select this recovery. Check the returned request ID for completion. Missing or
+ambiguous references stay blocked. Never edit a saved result to make it qualify.
+
+The claimed request checks the reviewer's original read-only assignment and sealed
+execution, fresh clear issue and PR ownership, open assigned issue, current comments,
+human inputs, unique linked PR, unchanged head, configured target branch, clean
+checkout, settled writes and any Office-owned stop. The target tip, recorded PR base
+and PR metadata can differ from the stopped review. After refreshing ownership, the
+harness repeats the current candidate and provider checks and requires matching
+observations. It verifies local evidence again before queueing. A changed transcript,
+unrelated receipt, stale settlement or competing owner keeps the stop in place.
+
+On success, the blocked `lead-pr` step retains the entire original result under
+`reviewCitation.original`, along with the stop, reviewer, request, evidence binding
+and settlement. The active history keeps the blocked assessment so PR preparation
+still requires a fresh Lead verdict before merge. Repeating the request returns its saved
+disposition. The normal scheduler handles any stopped card and the fresh independent
+review. The reconciliation sends no write, reruns no writer and grants no merge.
+
 ### Office model assignments
 
 For new work, Alex uses Claude Opus 5.6 at high effort. Avery and Sam use
@@ -2944,7 +2984,8 @@ Morgan or Joe:
   - `reconcile-preparation` and `reconcile-closeout` with a head;
   - `reconcile-base-update` for a bound board preflight, the completed writer of a stale base update,
     or the original quota writer with missing settings;
-  - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job.
+  - `reconcile-review` whose head names the exact declined technical-review worker for the stopped job,
+    or a reviewer for a blocked PR review that cited an uncertain operation.
 
   Work that does not need session ownership can continue. Ordinary issue pickup
   and new writer claims also wait for the first complete inventory after startup.

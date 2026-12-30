@@ -8,6 +8,9 @@ import { sanitizeObject } from '../../office/security';
 import type { Store } from '../../store/store';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 
+export const workerEvidenceRef = (id: string) => `worker:${id}`;
+export const effectEvidenceRef = (id: string) => `effect:${id}`;
+
 type InvestigationEvidenceRow = { ref: string; facts: unknown };
 
 export function investigationEvidenceDigests(evidence: readonly InvestigationEvidenceRow[]) {
@@ -27,7 +30,7 @@ export function investigationEvidence(store: Store, entry: ITInvestigation) {
         if (!work) continue;
         const scoped = !!vendorRejectionWorker(store.state, store.project, work);
         const failure = scoped && work.failure ? { ...work.failure, detail: VENDOR_REJECTION_DIAGNOSTIC } : work.failure;
-        evidence.push({ ref: `worker:${id}`, facts: { stage: work.stage, status: work.status, failure, provider: work.provider, processId: work.processId, startedAt: work.startedAt, endedAt: work.endedAt, executionStatus: work.executionStatus } });
+        evidence.push({ ref: workerEvidenceRef(id), facts: { stage: work.stage, status: work.status, failure, provider: work.provider, processId: work.processId, startedAt: work.startedAt, endedAt: work.endedAt, executionStatus: work.executionStatus } });
         if (!/^[a-zA-Z0-9-]+$/.test(id)) continue;
         for (const name of ['error.json', 'execution-completion.json', 'process-lifecycle.json', 'launch-policy.json', ...(work.stage === 'slack-verify' ? ['result.json'] : [])]) {
             try {
@@ -46,7 +49,7 @@ export function investigationEvidence(store: Store, entry: ITInvestigation) {
     for (const row of rows) {
         const effect = JSON.parse(row.body);
         if (effect.work?.projectId === store.project.id && effect.work?.id === entry.source.requestId)
-            evidence.push({ ref: `effect:${effect.id}`, facts: { operation: effect.operation, status: effect.status, dispatchedAt: effect.dispatchedAt, verifiedAt: effect.verifiedAt } });
+            evidence.push({ ref: effectEvidenceRef(effect.id), facts: { operation: effect.operation, status: effect.status, dispatchedAt: effect.dispatchedAt, verifiedAt: effect.verifiedAt } });
     }
     return sanitizeObject({ projectId: store.project.id, investigationId: entry.id, source: { ...entry.source, workerIds: entry.source.workerIds.slice(-8) }, coverage: { workerCount: entry.source.workerIds.length, omittedWorkers: Math.max(0, entry.source.workerIds.length - 8) }, evidence });
 }
