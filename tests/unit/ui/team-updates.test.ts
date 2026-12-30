@@ -10,7 +10,8 @@ const snapshot=(jobs:any[])=>({project:{id:'brain'},tickets:[{key:'GH-263',summa
 const job={id:'j',key:'GH-263',status:'working',stage:'closeout',pr:269,detail:'Queued for review',updatedAt:'2026-10-28T18:35:00Z',steps:[]};
 const repairCycle={owner:'developer' as const,findingAttempts:{F1:1},attempts:1,pendingFindingIds:['F1'],sourceStage:'lead-pr',sourceHead:'a'.repeat(40),phase:'review' as const};
 test('completed source repair yields merge approval to the human and returns to ordinary scheduling priority',()=>{
- const candidate={...job,admission:{kind:'manual',projectId:'brain',jobId:job.id,key:job.key,reference:'isolated-original:'+job.id,at:job.updatedAt},status:'watching',stage:'lead-pr',mergeApprovalRequired:true,repairReason:'source',repairCycle:{...repairCycle,phase:'verify',pendingFindingIds:[]}};
+ const head=repairCycle.sourceHead;
+ const candidate={...job,head,reviewContext:{head},steps:[{stage:"lead-pr",result:{outcome:"passed",commit:head,findings:[]}}],admission:{kind:'manual',projectId:'brain',jobId:job.id,key:job.key,reference:'isolated-original:'+job.id,at:job.updatedAt},status:'watching',stage:'lead-pr',mergeApprovalRequired:true,repairReason:'source',repairCycle:{...repairCycle,phase:'verify',pendingFindingIds:[]}};
  const row=ticketUpdates(snapshot([candidate]))[0];
  expect(row.next).toBe('You: approve this exact reviewed head.'); expect(row.next).not.toContain('Alex');
  expect(deliveryRepairProjection(candidate as any)).toBeUndefined();
@@ -27,7 +28,7 @@ test('blocked repair review reports the stopped delivery while diagnosis retains
 test.each(['ci','parent','readiness'])('active repair projection preserves the %s dependency next action',dependency=>{
  const candidate={...job,status:'queued',stage:'review',repairCycle,...(dependency==='ci'?{ciFollowupKey:'GH-264'}:dependency==='parent'?{dependsOnPR:270}:{status:'watching',mergeApprovalRequired:true})};
  const next=ticketUpdates(snapshot([candidate]))[0].next;
- expect(next).toContain(dependency==='ci'?'The team owns GH-264':dependency==='parent'?'Waiting for parent PR #270':'You: approve this exact reviewed head.');
+ expect(next).toContain(dependency==='ci'?'The team owns GH-264':dependency==='parent'?'Waiting for parent PR #270':'Next needed: Morgan reads the current PR requirements and assigns the remaining work.');
  expect(next).not.toContain('Delivery owner: Alex');
 });
 test.each(['draft','lead-pr','merge','closeout'])('repair ownership projection ends before %s',stage=>{

@@ -67,7 +67,8 @@ test('a CLI retry keeps the saved human recipient and omits a revision for a leg
     const id = crypto.randomUUID();
     const preload = 'data:text/javascript,' + encodeURIComponent(`
         globalThis.fetch = async (_url, init) => {
-            if (!init) return Response.json({ messages: [{ id: ${JSON.stringify(id)}, from: 'human', to: 'pm', recheck: true }],
+            if (!init) return Response.json({ messages: [{ id: ${JSON.stringify(id)}, from: 'human', to: 'pm', recheck: true,
+                actionId: 'ticket:CEC-12:qa', ticket: 'CEC-12' }],
                 outbox: [{ id: 'ticket:CEC-12:qa', ticket: 'CEC-12', role: 'qa', status: 'open' }] });
             return Response.json(JSON.parse(init.body));
         };
@@ -90,12 +91,15 @@ test('CLI delivery replies carry the displayed visit and exact retries carry the
     const outbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
     engine.agents.readWriterOutbox = outbox;
     const snapshot = () => ({ outbox: outbox(), messages: store.state.messages });
-    const read = (shown: { outbox: HumanAction[]; messages: TeamMessage[] }, id: string = crypto.randomUUID()) => {
+    const invoke = (shown: { outbox: HumanAction[]; messages: TeamMessage[] }, id: string, input = body) => {
         const preload = 'data:text/javascript,' + encodeURIComponent(`
             globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) : Response.json(${JSON.stringify(shown)});
         `);
-        const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', actionId,
-            '--project', store.project.id, '--id', id], { encoding: 'utf8', input: body, timeout: 20000 });
+        return spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', actionId,
+            '--project', store.project.id, '--id', id], { encoding: 'utf8', input, timeout: 20000 });
+    };
+    const read = (shown: ReturnType<typeof snapshot>, id: string = crypto.randomUUID(), input = body) => {
+        const result = invoke(shown, id, input);
         expect(result.status, result.stderr).toBe(0);
         return JSON.parse(result.stdout);
     };
@@ -112,5 +116,12 @@ test('CLI delivery replies carry the displayed visit and exact retries carry the
     const legacyRetry = read(snapshot(), legacy.id);
     expect(legacyRetry).not.toHaveProperty('deliveryVisit');
     expect(chat.enqueue(legacyRetry)).toBe(legacy);
+    const missing = { ...snapshot(), outbox: [] };
+    expect(chat.enqueue(read(missing, saved.id))).toBe(saved);
+    expect(chat.enqueue(read(missing, legacy.id))).toBe(legacy);
+    expect(() => chat.enqueue(read(missing, saved.id, 'Changed reply'))).toThrow('Message ID already belongs to a different request');
+    const unknown = invoke(missing, crypto.randomUUID());
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain('Outbox item not found');
     expect(store.state.messages).toEqual([legacy, saved]);
 });

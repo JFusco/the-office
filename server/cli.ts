@@ -35,18 +35,18 @@ try{
   else if(cmd==='chat'||cmd==='reply'){
     const option=(flag:string)=>{const index=args.indexOf(flag);return index<0?'':args[index+1]||'';};
     const s=await (await fetch(`${base}${scoped("/api/office")}`)).json();
-    const action=cmd==='reply'?s.outbox.find((a:any)=>a.id===args[0]):null;
-    if(cmd==='reply'&&!action)throw new Error('Outbox item not found; use pnpm office outbox for item IDs');
+    const actionId=cmd==='reply'?args[0]||'':'';
+    const action=actionId?s.outbox.find((a:any)=>a.id===actionId):null;
+    const suppliedId=option('--id');
+    const prior=suppliedId?s.messages?.find((message:any)=>message.id===suppliedId&&message.from==='human'&&message.actionId===actionId):undefined;
+    if(cmd==='reply'&&(!actionId||!action&&!prior))throw new Error('Outbox item not found; use pnpm office outbox for item IDs');
     const file=option('--file');const body=file?await readFile(file,'utf8'):await new Response(Readable.toWeb(process.stdin) as ReadableStream).text();
-    const id=option('--id')||crypto.randomUUID();
+    const id=suppliedId||crypto.randomUUID();
     const recheck=args.includes('--recheck');
-    const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
-    const delivery=action?.id.startsWith('ticket-job:');
-    const reservation=action&&/^(dependabot|major-reservation):/.test(action.id);
-    const ticket=delivery?(prior?.ticket??action.ticket):
-      ((reservation&&prior?.actionId===action.id?prior.ticket:undefined)??(action?.ticket||option('--ticket')));
-    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId:action?.id||''};
-    const deliveryVisit=delivery?(prior?prior.deliveryVisit:action.delivery?.visit):undefined;
+    const delivery=actionId.startsWith('ticket-job:');
+    const ticket=prior?prior.ticket:delivery?action.ticket:action?.ticket||option('--ticket');
+    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId};
+    const deliveryVisit=prior?prior.deliveryVisit:delivery?action.delivery?.visit:undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
     const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision,deliveryVisit})});
     console.log(JSON.stringify(await r.json(),null,2));if(!r.ok)process.exitCode=1;

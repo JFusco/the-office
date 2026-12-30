@@ -44,14 +44,22 @@ export const outboxItems: IncidentCollector = observation => {
     const deliveryStops = state.project?.id === projectId && retry
         ? { reads: { ...reads, gated: freezePrerequisites({ state, project: state.project }, now) }, retries: retry }
         : null;
+    let progression: ProjectObservation['progression'];
+    try { progression = observation.progression; }
+    catch { progression = []; }
+    const jobs = new Map(state.coordination?.jobs?.map(job => [job.id, job]));
+    const prerequisiteWaits = new Set<string>();
+    for (const { work, stage, eligibility } of progression) {
+        if (work.projectId !== projectId || work.kind !== 'delivery' || eligibility.state !== 'waiting') continue;
+        const job = jobs.get(work.id);
+        if (job?.stage === stage && (eligibility.cause === 'dependency' ||
+            job.prerequisites?.length && observation.dependency(job.prerequisites)?.state === 'waiting'))
+            prerequisiteWaits.add('ticket-job:' + work.id);
+    }
     return projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, {
         // Stopped work can be unreadable while the Outbox is still the only source for an intake review.
-        activeWork: () => {
-            let progression: ProjectObservation['progression'];
-            try { progression = observation.progression; }
-            catch { return []; }
-            return progression.filter(item => item.eligibility.state === 'running').map(item => item.work);
-        },
+        activeWork: () => progression.filter(item => item.eligibility.state === 'running').map(item => item.work),
+        keepAdoptionSeparate: id => prerequisiteWaits.has(id),
         deliveryStops,
     })
         .filter(item => {

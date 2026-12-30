@@ -116,16 +116,20 @@ test('Close dismisses the outbox drawer when the open item is removed', async ({
     await expect(drawer).toHaveCount(0);
 });
 
-test('an approval loses its control when a changed head resolves the open item', async ({ page, request }) => {
+test('a changed head turns an open approval into readable history', async ({ page, request }) => {
     const project = 'brain', key = 'GH-255', head = 'a'.repeat(40);
     const snapshot = await (await request.get('/api/office?project=brain')).json();
     const job = { id: 'review', key, stage: 'lead-pr', status: 'watching', head, pr: 42,
         prUrl: 'https://example.test/pr/42', mergeApprovalRequired: true };
     const item = { ...reply, id: 'merge-approval:' + job.id, role: 'pm', ticket: key,
-        title: 'Approve PR #42 merge', status: 'open' };
+        title: 'Approve PR #42 merge', detail: 'Sam’s review passed for the original head. Approve this specific head to queue the merge.',
+        status: 'open' };
+    const message = { id: 'saved-question', requestId: 'saved-question', actionId: item.id, ticket: key,
+        from: 'human', to: 'pm', body: 'Which head did Sam review?', status: 'answered',
+        createdAt: '2026-12-03T03:00:00.000Z', recipients: [], receipts: [] };
     const publish = async () => {
         const response = await request.post('/__fixture/snapshot?project=brain', { data: {
-            outbox: [item], coordination: { ...snapshot.coordination, jobs: [job] },
+            outbox: [item], messages: [message], coordination: { ...snapshot.coordination, jobs: [job] },
         } });
         expect(response.ok()).toBe(true);
     };
@@ -134,16 +138,31 @@ test('an approval loses its control when a changed head resolves the open item',
     await page.getByLabel('Office project').selectOption(project);
     await page.getByRole('button', { name: 'Open your outbox, 1 needs you', exact: true }).click();
     await page.getByRole('button', { name: 'Awaiting approval 1', exact: true }).click();
-    await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
+    const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
+    await card.click();
     const detail = page.locator('[data-outbox-detail]');
     const approve = detail.getByRole('button', { name: 'Approve merge of PR #42', exact: true });
+    const composer = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
     await expect(approve).toBeVisible();
+    await expect(composer).toBeVisible();
+    await composer.focus();
     job.head = 'b'.repeat(40);
     item.status = 'resolved';
     await publish();
     await expect(detail.getByText('Resolved', { exact: true })).toBeVisible();
     await expect(approve).toHaveCount(0);
+    await expect(composer).toHaveCount(0);
+    await expect(detail.getByText('Original approval request', { exact: true })).toBeVisible();
+    await expect(detail.getByText(/Sam’s review passed for the original head/)).toBeVisible();
+    await expect(detail.getByText(message.body, { exact: true })).toBeVisible();
+    await expect(detail).not.toContainText('This item requests merge approval');
+    await expect(detail.getByRole('heading', { name: 'Merge approval', exact: true })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Awaiting approval', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toBeFocused();
+    await expect(card).toContainText('Resolved');
+    await expect(card).not.toContainText(/Approve PR #42 merge|This item requests merge approval/);
 });
 
 test('a QA reply stays with the original stop across interruption, a second stop and replacement of the candidate', async ({ page, request }) => {

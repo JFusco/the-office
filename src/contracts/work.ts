@@ -261,6 +261,7 @@ export interface WorkClaim {
     /** Presentation evidence retained when startWorking clears the original stop. */
     deliveryVisit?: string;
     deliveryStop?: string;
+    deliveryStopEpisode?: string;
     /** Prior step history while the harness records and verifies one result under this claim. */
     deliverySteps?: string;
     dependabotAdmissionOnly?: DependabotWriterBinding & {

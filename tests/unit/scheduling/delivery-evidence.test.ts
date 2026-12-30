@@ -15,9 +15,10 @@ import { STOPPED, update } from '../delivery/attempts/retry-fixture';
 
 afterEach(cleanupFakes);
 
-test('one claim accepts one assignment for this project, stage, stop, head and request', () => {
+test.each([undefined, 'redo-episode'])('one claim accepts one assignment and retains the stop episode %s', episode => {
     const f = fakeGitHub(), { store } = f;
     const job = f.candidate({ status: 'queued', stage: 'validate', stop: { kind: 'transient', at: STOPPED } });
+    if (episode) job.stop!.botRedo = { job: job.id, head: HEAD, redoHead: BASE, cause: 'QA stopped', episode };
     const work = { projectId: store.project.id, kind: 'delivery' as const, id: job.id };
     const claim = store.claimWork(work, 'scheduler', job.stage)!;
     expect(store.claimWork(work, 'other', job.stage)).toBeNull();
@@ -26,6 +27,11 @@ test('one claim accepts one assignment for this project, stage, stop, head and r
     const run = { id: 'worker', ticket: job.key, claimId: claim.id, lane: 'delivery', stage: 'github-validate',
         requestId: job.id, role: 'qa', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime;
     store.state.workLog = [run];
+    if (job.stop!.botRedo) {
+        job.stop!.botRedo.episode = 'later-episode';
+        expect(read().claimed).toBe(false);
+        job.stop!.botRedo.episode = episode;
+    }
     job.status = 'working';
     delete job.stop; // startWorking clears this before worker dispatch.
     expect(read()).toMatchObject({ accepted: true, visit: claim.deliveryVisit });
@@ -118,10 +124,12 @@ test('an existing candidate base cannot change under an implement claim', () => 
     expect(deliveryEvidence(store)(job).claimed).toBeFalsy();
 });
 
-test('a completed review claim retains the historical board-provenance shape', () => {
+test.each([undefined, 'redo-episode'])('a completed review claim retains the historical board-provenance shape with episode %s', episode => {
     const { store, candidate } = fakeGitHub();
     const job = candidate({ stage: 'review', status: 'working', stop: { kind: 'unclassified', at: STOPPED } });
+    if (episode) job.stop!.botRedo = { job: job.id, head: HEAD, redoHead: BASE, cause: 'Review stopped', episode };
     const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage)!;
+    expect(store.activeClaims()[0].deliveryStopEpisode).toBe(episode);
     expect(store.activeClaims()).toMatchObject([{ deliveryVisit: expect.any(String), deliverySteps: expect.any(String), deliveryStop: STOPPED }]);
     expect(deliveryEvidence(store)(job).claimed).toBe(true);
     store.finishClaim(claim.id, 'completed');

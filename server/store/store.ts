@@ -122,13 +122,14 @@ export class Store {
             const job = jobs.find(job => job.id === claim.work.id && job.stage === claim.stage);
             if (!job || this.state.workLog?.some(work => work.claimId === claim.id)) continue;
             const stop = job.stop?.at ?? claim.deliveryStop;
+            const episode = job.stop ? job.stop.botRedo?.episode : claim.deliveryStopEpisode;
             const previousBases: (string | undefined)[] = ['', undefined];
             if (candidateSetup?.jobId === job.id && job.stage === 'implement' && !job.head &&
                 candidateSetup.previousBase !== job.candidateBase)
                 previousBases.push(candidateSetup.previousBase);
             const sameSetup = previousBases.some(candidateBase =>
-                claim.deliveryVisit === deliveryVisit(this.project.id, { ...job, head: '', candidateBase }, stop));
-            if (sameSetup) visits[claim.id] = deliveryVisit(this.project.id, job, stop);
+                claim.deliveryVisit === deliveryVisit(this.project.id, { ...job, head: '', candidateBase }, stop, episode));
+            if (sameSetup) visits[claim.id] = deliveryVisit(this.project.id, job, stop, episode);
         }
         if (Object.keys(visits).length) coordination.deliverySetupVisits = visits;
         else delete coordination.deliverySetupVisits;
@@ -270,6 +271,8 @@ export class Store {
                 claim.deliveryVisit = deliveryVisit(work.projectId, job);
                 claim.deliverySteps = digest(job.steps ?? []);
                 if (job.stop) claim.deliveryStop = job.stop.at;
+                const episode = job.stop?.botRedo?.episode;
+                if (episode !== undefined) claim.deliveryStopEpisode = episode;
             }
             this.statement('INSERT INTO work_claims VALUES(?,?,?,?)').run(claim.id, workKey(work), claim.status, JSON.stringify(claim));
             recordAdmission(this.db, 'claim', claim.id, claim.claimedAt);
@@ -289,6 +292,7 @@ export class Store {
             if (claim.work.kind === 'delivery' && claim.stage === 'review') {
                 delete claim.deliveryVisit;
                 delete claim.deliveryStop;
+                delete claim.deliveryStopEpisode;
                 delete claim.deliverySteps;
             }
         }
