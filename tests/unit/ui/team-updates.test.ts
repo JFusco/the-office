@@ -55,6 +55,30 @@ test('status notifications ignore tool chatter but announce handoffs, merge obse
  const switched=snapshot([{...job,status:'completed'}]);switched.project.id='cec';expect(deliveryChanges(before,switched)).toEqual([]);
 });
 
+test('Team Updates waits for projected verification before claiming delivery closeout',()=>{
+ const before=snapshot([job]);
+ const finished={...job,status:'completed',detail:'The issue and board closeout were verified.'};
+ const historical=snapshot([finished]);
+ const unverified={visit:'closeout',state:'blocked',phase:'Stopped · completion unverified',owner:'Morgan',next:'Verify the final closeout evidence.'};
+ const saved=(progress:typeof unverified)=>({...historical,teamQueue:[
+  {project:'other',job:finished,progress:{...progress,state:'passed'}},
+  {project:'brain',job:{...finished,id:'other'},progress:{...progress,state:'passed'}},
+  {project:'brain',job:finished,progress},
+ ]});
+ const blocked=saved(unverified);
+ expect(ticketUpdates(blocked)[0]).toMatchObject({status:'blocked',phase:unverified.phase,summary:'',next:expect.stringContaining(unverified.next)});
+ const stopped=deliveryChanges(before,blocked);
+ expect(stopped).toHaveLength(1);
+ expect(stopped[0]).toContain(unverified.phase);
+ expect(stopped[0]).not.toMatch(/Delivery complete|closeout verified/);
+ const passed=saved({...unverified,state:'passed',phase:'Finished · closeout verified',owner:'',next:''});
+ expect(ticketUpdates(passed)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});
+ expect(deliveryChanges(blocked,passed)[0]).toContain('issue and board closeout verified');
+ expect(deliveryChanges(passed,passed)).toEqual([]);
+ expect(ticketUpdates(historical)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});
+ expect(deliveryChanges(before,historical)[0]).toContain('Delivery complete');
+});
+
 test('a finished review with conflicts is waiting for repair, never presented as active review',()=>{
  const s=snapshot([{...job,status:'watching',stage:'lead-pr',pr:272,detail:'PR observation unavailable: read timed out',steps:[{stage:'lead-pr',result:{summary:'Review finished',blocker:'PR #272 has conflicts and remains draft.',findings:[{id:'merge-conflicts',status:'open'},{id:'draft-blocks-merge',status:'open'}]}}]}]);
  const r=ticketUpdates(s)[0];expect(r.status).toBe('waiting');expect(r.phase).toBe('Blocked · PR conflicts');expect(r.summary).toContain('conflicts');expect(r.next).toContain('Alex');expect(r.next).toContain('selected checks');expect(r.phase).not.toContain('Checking');
@@ -76,6 +100,34 @@ test('blocked delivery names its actual running reconciliation worker and shared
  const stale=ticketUpdates(liveTiming(s,100,36100,false,true))[0];expect(stale.workerActive).toBe(false);expect(stale.summary).toContain('58s elapsed · last confirmed');
  s.workLog[0].status='completed';s.agents[0].activity='idle';
  const finished=ticketUpdates(liveTiming(s,100,45000,true,true))[0];expect(finished.summary).not.toContain('elapsed');expect(finished.workerActive).toBe(false);expect(finished.status).toBe('blocked');expect(finished.next).toBe('Next owner: Morgan');expect(s.workLog[0].elapsedMs).toBe(58000);
+});
+
+test('projected stops use the recorded owner and accepted worker only', () => {
+ const next = 'No one is assigned to check where the run stopped.';
+ const candidate = { ...job, stage: 'validate', status: 'blocked', stop: { kind: 'uncertain-effect' } };
+ const s = snapshot([candidate]);
+ const before = snapshot([{ ...candidate, status: 'working' }]);
+ const progress = { state: 'blocked', owner: '', cause: 'The Office couldn’t finish checking this change', next };
+ s.teamQueue = [{ project: 'brain', job: candidate, progress }];
+ expect(ticketUpdates(s)[0]).toMatchObject({ summary: progress.cause, next: 'Next: ' + next });
+ expect(deliveryChanges(before,s)[0]).toContain(next);
+ expect(deliveryChanges(before,s)[0]).not.toContain('Morgan');
+
+ candidate.stop.kind = 'local-qa';
+ candidate.detail = 'Dependency installation failed to start before the major upgrade.';
+ Object.assign(progress, { cause: undefined, next: '' });
+ s.agents = [{ id: 'lead', activity: 'working', ticket: job.key, task: 'GH-263 · Inspecting project files' }];
+ const audit = { id: 'audit', role: 'lead', ticket: job.key, stage: 'validation-readback', status: 'running', elapsedMs: 58000 };
+ s.workLog = [audit];
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: false, summary: candidate.detail, next: '' });
+ expect(deliveryChanges(before,s)[0]).toContain(candidate.detail);
+ expect(deliveryChanges(before,s)[0]).not.toMatch(/Morgan|Sam|test run/);
+
+ Object.assign(progress, { state: 'working', owner: 'Sam', next: 'Await the result of the accepted assignment.', workerId: audit.id });
+ s.workLog.push({ ...audit, id: 'unrelated', elapsedMs: 99000 });
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: true, phase: expect.stringContaining('Sam checks'),
+  summary: expect.stringContaining('58s elapsed') });
+ expect(deliveryChanges(before,s)[0]).toContain('Sam');
 });
 
 test('a completed maintenance run keeps its outcome on Team updates and outranks older finished deliveries',()=>{

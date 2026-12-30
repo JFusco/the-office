@@ -1,9 +1,11 @@
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
+import { compareDeliveryJobs } from '../../src/contracts/ticket-progress';
 import { mergeApprovalActionable, parkedProviderWait } from '../../src/work/work-summary';
 import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { majorReservation } from '../delivery/intake/dependency-bots/major-reservation';
 import type { Store } from '../store/store';
 import { currentOutbox } from './current-outbox';
+import { matchingAdoptionDelivery } from './reservation-outbox';
 
 /** Overlay scheduler evidence on the served tray only. Keep historical rows and saved timestamps intact. */
 export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: NonNullable<OfficeSnapshot['teamQueue']>): HumanAction[] {
@@ -16,7 +18,7 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
     const candidates = items.filter(({ job }) => job.status !== 'cancelled');
     // With no reliable ordering, preserve the saved actions instead of replacing them with a wait.
     const undated = new Set(candidates.filter(({ job }) => !job.requestedAt).map(({ job }) => job.key));
-    const latest = new Map(candidates.sort((a, b) => (a.job.requestedAt || '').localeCompare(b.job.requestedAt || ''))
+    const latest = new Map(candidates.sort((a, b) => compareDeliveryJobs(a.job, b.job))
         .map(({ job }) => [job.key, job.id]));
     for (const { job, writerRecovery, progress } of candidates) {
         if (undated.has(job.key) && candidates.some(row => row.job.key === job.key && row.job.id !== job.id)) continue;
@@ -56,10 +58,10 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
     // A wait can replace the stop after reservationOutbox ran. Fold its observation into the same
     // live job here, leaving an independent decision and any ambiguous reservation on their own.
     const covered = new Set<string>();
+    const jobs = candidates.map(({ job }) => job);
     for (const record of state.coordination?.adoptions || []) {
-        const matches = candidates.filter(({ job }) => job.pr === record.pr && job.existingPR && job.prUrl === record.url && job.key === 'GH-' + record.issue);
-        if (matches.length !== 1) continue;
-        const { job } = matches[0];
+        const job = matchingAdoptionDelivery(record, jobs);
+        if (!job) continue;
         const reservation = majorReservation(state, record);
         if (record.majorBranch && (!reservation || reservation.conflict || reservation.job?.id !== job.id)) continue;
         const target = outbox.find(a => a.id === 'ticket-job:' + job.id && a.status !== 'resolved');

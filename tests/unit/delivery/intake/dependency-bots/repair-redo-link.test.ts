@@ -285,9 +285,14 @@ test('a quota-deferred blocked adoption yields one ordinary escalation when its 
     f.adoption.status = 'blocked';
     await f.observe();
     expect(actions(f)).toHaveLength(0);
+    const detail = 'PR observation unavailable: ' + MISSING_NATIVE_LINK;
+    expect(f.job.detail).toBe(detail);
     f.advance(180);
     await f.observe();
-    expect(actions(f).map(a => a.id)).toEqual(['ticket-job:' + f.job.id]);
+    expect(actions(f)).toMatchObject([{ id: 'ticket-job:' + f.job.id,
+        title: 'PR #' + f.job.pr + ' is missing its link to ' + f.job.key,
+        nextAction: 'GitHub needs to list this issue under the pull request’s linked issues before delivery can continue.' }]);
+    expect(f.job.detail).toBe(detail);
 });
 
 test.each(['unchanged', 'other editor', 'same editor, different body'])('a delayed native link with %s checks the saved edit', async change => {

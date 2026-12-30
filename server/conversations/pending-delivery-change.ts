@@ -1,16 +1,20 @@
 import { workKey, type EffectIntent, type TicketJob } from '../../src/shared';
+import { activeEffectId } from '../delivery/harness/effect';
 import type { Store } from '../store/store';
 
 type PendingIntent = EffectIntent<Record<string, unknown>>;
 type Row = { id: string; work_key: string; status: string; body: string };
 
 /** Only an outstanding dispatch to the exact saved target can name a change. Never expose the raw payload. */
-function description(effect: PendingIntent, job: TicketJob, repository: string) {
+function description(effect: PendingIntent, job: TicketJob, repository: string, intents: Pick<Store, 'getEffect'>) {
     const number = Number(job.key.slice(3)), base = 'https://github.com/' + repository;
     const issue = base + '/issues/' + number, pr = base + '/pull/' + job.pr;
     const { payload, target, operation, id } = effect;
     if (!payload || !Number.isSafeInteger(number) || number <= 0 || job.key !== 'GH-' + number) return;
-    const bound = (key: string) => id === 'harness:' + job.id + ':' + key;
+    const bound = (key: string) => {
+        const base = 'harness:' + job.id + ':' + key;
+        return id === base || id.startsWith(base + ':retry-') && id === activeEffectId(intents, base);
+    };
     if (target === issue && payload.issue === number) {
         if (operation === 'github-issue-comment' && (
             job.stage === 'closeout' && bound('closeout-comment') && payload.marker === 'Office closeout ' + job.id ||
@@ -47,6 +51,16 @@ export function pendingDeliveryChange(store: Pick<Store, 'db' | 'project' | 'sta
         const identity = workKey({ kind: 'delivery', id: job.id, projectId: store.project.id });
         rows ??= store.db.prepare("SELECT id, work_key, status, body FROM effects WHERE status IN ('dispatching','uncertain')").all() as Row[];
         const changes = new Set<string>();
+        const intents: Pick<Store, 'getEffect'> = {
+            getEffect<T>(id: string) {
+                const stored = store.db.prepare('SELECT status, body FROM effects WHERE id = ? AND work_key = ?').get(id, identity) as Pick<Row, 'status' | 'body'> | undefined;
+                if (!stored) return;
+                try {
+                    const intent = JSON.parse(stored.body) as EffectIntent<T>;
+                    if (intent?.id === id && intent.status === stored.status && intent.attemptId === job.id) return intent;
+                } catch { /* Unreadable evidence cannot prove a retry. */ }
+            },
+        };
         for (const row of rows) {
             if (row.work_key !== identity) continue;
             let effect: PendingIntent;
@@ -55,7 +69,7 @@ export function pendingDeliveryChange(store: Pick<Store, 'db' | 'project' | 'sta
                 effect.work.projectId !== store.project.id || effect.work.kind !== 'delivery' || effect.work.id !== job.id ||
                 effect.attemptId !== job.id || effect.notLandedAt || effect.verifiedAt ||
                 !(Date.parse(job.requestedAt) <= Date.parse(effect.dispatchedAt) && Date.parse(effect.dispatchedAt) <= Date.parse(job.stop.at))) continue;
-            const change = description(effect, job, store.project.repository);
+            const change = description(effect, job, store.project.repository, intents);
             if (change) changes.add(change);
         }
         return changes.size === 1 ? [...changes][0] : undefined;

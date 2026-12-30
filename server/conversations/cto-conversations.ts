@@ -22,7 +22,7 @@ export function saveGoals(this: Conversations, changes: z.infer<typeof GoalChang
                 if (change.id) {
                     const goal = office.store.state.goals?.find(g => g.id === change.id);
                     if (!goal || goal.updatedAt !== change.expectedUpdatedAt)
-                        throw new Error('Goal changed or no longer exists; read it back before editing');
+                        throw new Error('The goal changed or no longer exists. Check the latest version before editing.');
                 }
         for (const [office, items] of groups)
             office.saveGoals(items, role, requestId, true);
@@ -38,7 +38,7 @@ export function saveGoals(this: Conversations, changes: z.infer<typeof GoalChang
             throw new Error('Goal project label does not match its owning store');
         const goal = change.id ? goals.find(g => g.id === change.id) : undefined;
         if (change.id && (!goal || goal.updatedAt !== change.expectedUpdatedAt))
-            throw new Error('Goal changed or no longer exists; read it back before editing');
+            throw new Error('The goal changed or no longer exists. Check the latest version before editing.');
     }
     for (const change of changes) {
         const goal = change.id ? goals.find(g => g.id === change.id) : undefined;

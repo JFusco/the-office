@@ -12,7 +12,7 @@ import { OutboxMaintenanceStatus } from './OutboxMaintenanceStatus';
 import { OutboxLessonDecision } from './OutboxLessonDecision';
 import { WorkSummary } from '../work/WorkSummary';
 import { actionSummary } from '../work/work-summary';
-import { nextLine, readablePreview } from '../work/readable-blocker';
+import { nextLine, readablePreview, recordedAction } from '../work/readable-blocker';
 import { outboxAction, outboxStop } from './outbox-action';
 import { MergeApproval } from '../work/MergeApproval';
 import { withoutIdentifiers } from '../office/without-identifiers';
@@ -50,7 +50,9 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
     ? [[a.id, JSON.stringify([transitionKey(a.delivery), a.delivery.operation, deliveryQuestion(snapshot, a)])] as const] : []));
   const changes = useTransitions(snapshot, readings, true);
   const approvalHistory = !!selected && resolvedApproval(selected);
-  const historyOnly = approvalHistory || !!(selected?.delivery || selected?.observation) && selected.status !== 'open';
+  const historyOnly = approvalHistory || !!selected && (
+    !!(selected.delivery || selected.observation) && selected.status !== 'open' ||
+    selected.status === 'resolved' && selected.id.startsWith('ticket-job:'));
   const hasHistory = historyOnly && snapshot.messages.some(m => m.actionId === selected?.id);
   const selectedCheckpointHistory=selected&&checkpointWorkHistory(snapshot,selected);
   const selectedAction=selected&&outboxAction(snapshot,selected);
@@ -68,7 +70,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   return <>{selected||question?<p className="text-18 font-semibold">Your outbox</p>:<PanelHeader icon={<Send size={26}/>}>Your outbox</PanelHeader>}
 
     <span role="status" aria-atomic="true" className="sr-only">{deliveries.filter(a => a.delivery && changes.get(a.id) === readings.get(a.id))
-      .map(a => [a.ticket, a.delivery?.phase, a.delivery?.operation, a.delivery?.owner, a.delivery?.next, deliveryQuestion(snapshot, a)].filter(Boolean).join(' · ')).join('. ')}</span>
+      .map(a => [a.ticket, a.delivery?.phase, a.delivery?.operation, a.delivery?.owner, recordedAction(a.delivery?.next), deliveryQuestion(snapshot, a)].filter(Boolean).join(' · ')).join('. ')}</span>
     {!selected&&!question&&(snapshot.project&&snapshot.mode!=='demo'
       ? <ReviewTable key={snapshot.project.id} project={snapshot.project.id} inbox harper={harper} empty={empty}/> : empty)}
     {!selected&&!question&&(['decision','open','stopped','handling','approval','resolved'] as const).map(status=>{

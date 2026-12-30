@@ -199,6 +199,20 @@ test('a queued stale intake reply for Backlog is deferred without a model, appro
     expect(store.state.messages.at(-1)?.body).toContain('No approval or new team work is due');
     store.close();
 });
+test('Avery tells the reader to check the latest goal after a stale edit', async () => {
+    const { store, engine, chat } = setup(':memory:', 'cms-field-vocabulary');
+    engine.ctoAgents.followup = async () => ({ ...response, notifyRoles: [], goalChanges: [{
+        id: 'removed-goal', expectedUpdatedAt: '2026-12-01T00:00:00Z', project: store.project.name,
+        title: 'Saved goal', detail: '', priority: 2, status: 'active',
+    }] });
+    const m = chat.enqueue(input('Update my goal', { role: 'cto' }));
+    await chat.pumpCTO(m.id);
+    expect(m).toMatchObject({ status: 'failed', error: expect.stringContaining('Check the latest version before editing.') });
+    expect(m.error).not.toContain('read it back');
+    expect(store.state.goals ?? []).toEqual([]);
+    store.close();
+});
+
 test('maintenance recheck performs one reconciliation without a preliminary discussion worker', async () => {
     const { store, engine, chat } = setup(':memory:', 'cms-field-vocabulary');
     const run: any = { id: 'original', status: 'blocked', stage: 'follow-up', error: 'Unknown', steps: [] };
@@ -208,15 +222,32 @@ test('maintenance recheck performs one reconciliation without a preliminary disc
     store.save();
     engine.agents.followup = async () => { throw new Error('An extra discussion worker must not run'); };
     let reads = 0;
-    engine.maintenance.reconcile = async (id) => { expect(id).toBe('original'); reads++; run.status = 'reconciled'; run.error = ''; run.steps.push({ result: { summary: 'Original effect verified.', receipts: [] } }); return run; };
+    engine.maintenance.reconcile = async (id) => { expect(id).toBe('original'); reads++; run.status = 'reconciled'; run.error = ''; run.steps.push({ result: { summary: 'The original catalog was found.', receipts: [] } }); return run; };
     const m = chat.enqueue(input('Read back this original run', { actionId: 'maintenance:original', recheck: true }));
     await chat.pump();
     expect(reads).toBe(1);
     expect(m.status).toBe('answered');
     expect(store.state.outbox.find(a => a.id === 'maintenance:original')?.status).toBe('resolved');
-    expect(store.state.messages.at(-1)?.body).toContain('The maintenance check is still incomplete.');
+    expect(store.state.messages.at(-1)?.body).toBe('The Office checked the original maintenance run. The original catalog was found. The maintenance check is still incomplete.');
     store.close();
 });
+test.each(['reconciled', 'blocked'] as const)('source scan check reports a %s result using the saved evidence', async status => {
+    const { store, engine, chat } = setup(':memory:', 'cms-field-vocabulary');
+    const run = { id: 'scan', status: 'blocked' as const, stage: 'source-scan-failed', error: 'Original effects remain uncertain',
+        steps: [], requestedAt: '', startedAt: '', endedAt: '', weekly: false };
+    store.state.maintenance = { runs: [run], lastDaily: '', lastWeekly: '', ledger: '' };
+    engine.agents.followup = async () => { throw new Error('An extra discussion worker must not run'); };
+    engine.maintenance.reconcile = async () => ({ ...run, status });
+    const m = chat.enqueue(input('Check the original run', { actionId: 'maintenance:scan', recheck: true }));
+    await chat.pump();
+    expect(m.status).toBe('answered');
+    expect(store.state.messages.at(-1)?.body).toBe(status === 'reconciled'
+        ? 'The original scan stopped before maintenance work began. The maintenance check is still incomplete.'
+        : 'Maintenance still needs follow-up. The original changes are still unconfirmed');
+    expect(run.error).toBe('Original effects remain uncertain');
+    store.close();
+});
+
 test('Ellis uses durable chat, deduplicates requests and reports through Morgan', async () => {
     const { store, engine, chat } = setup();
     const calls: string[] = [];

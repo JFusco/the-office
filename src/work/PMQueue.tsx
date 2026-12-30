@@ -132,7 +132,7 @@ export function PMQueue({snapshot, onOpen, reduced = true}: {
     const time = snapshot.liveAnchor?.serverTime || snapshot.serverTime;
     return <>
         <span role="status" aria-atomic="true" className="sr-only">{rows.filter(row => changes.get(row.identity) === row.signature)
-            .map(row => queueRowAnnouncement(row, row.progress, row.announcedCause)).join('. ')}</span>
+            .map(row => queueRowAnnouncement(row, { ...row.progress, next: recoveryLanguage(row.progress.next) }, row.announcedCause)).join('. ')}</span>
         <PanelHeader icon={<Inbox size={26}/>}>PM queue</PanelHeader>
         {snapshot.mode === 'live' && !live && <p className={mutedCopy}>Last confirmed{time &&
             <> · <time dateTime={time}>{officeTime(time)}</time></>}</p>}

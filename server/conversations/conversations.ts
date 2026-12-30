@@ -73,7 +73,7 @@ export class Conversations {
             // A delivery action is validated against the outbox as served: the one Joe sees is the one accepted.
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
-                throw new Error('Submit this read-back to Morgan through the original maintenance action.');
+                throw new Error('Ask Morgan to check this from the original maintenance item.');
             const reservation = /^(dependabot|major-reservation):/.test(data.actionId);
             const action = (admission?.outbox ?? (delivery || reservation ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
                 : vendor ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);

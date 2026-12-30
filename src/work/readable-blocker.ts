@@ -38,15 +38,15 @@ const sentence = (raw: string): Sentence => ({ raw, text: recoveryLanguage(witho
 const empty = (item: Sentence) => !item.text.replace(CUT, '').trim();
 
 /** Whole sentences up to `limit`: the first and the last decision sentence always stay; a single long sentence is never cut. */
-function within(list: string[], limit: number) {
-    const decision = list.map((text, i) => i > 0 && DECISION.test(text) ? i : -1).reduce((last, i) => Math.max(last, i), -1);
+function within(list: Sentence[], limit: number) {
+    const decision = list.map((item, i) => i > 0 && DECISION.test(item.raw) ? i : -1).reduce((last, i) => Math.max(last, i), -1);
     const keep = new Set(list.length ? [0, decision].filter(i => i >= 0) : []);
-    let length = [...keep].reduce((sum, i) => sum + list[i].length + 1, -1);
-    list.forEach((text, i) => {
+    let length = [...keep].reduce((sum, i) => sum + list[i].text.length + 1, -1);
+    list.forEach(({ text }, i) => {
         if (keep.has(i) || length + text.length + 1 > limit) return;
         keep.add(i); length += text.length + 1;
     });
-    return list.filter((_, i) => keep.has(i));
+    return list.filter((_, i) => keep.has(i)).map(item => item.text);
 }
 
 /** Sentences read as one paragraph; a part without a closing stop gets one before the next part. */
@@ -68,8 +68,8 @@ export function readableCause(causes: (string | false | null | undefined)[], lim
         if (cut >= 0) kept[cut] = next;
         else kept.push(next);
     }
-    const shown = kept.filter(item => !item.hidden).map(item => item.text);
-    const real = shown.filter(text => !BARE.test(text));
+    const shown = kept.filter(item => !item.hidden);
+    const real = shown.filter(item => !BARE.test(item.raw));
     return joinSentences(within(real.length ? real : shown, limit));
 }
 

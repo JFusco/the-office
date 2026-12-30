@@ -8,6 +8,12 @@ import { readableBlocker } from '../../../../src/work/readable-blocker';
 
 const jargon = /read[ -]?back|reconcil|\bEffects?\b/i;
 
+test('known Slack and maintenance recovery messages explain the outstanding changes', () => {
+    const failure = 'Worker exited with surviving subprocesses; effects require reconciliation';
+    expect(recoveryLanguage(failure)).toBe('Worker exited with surviving subprocesses; any changes still need to be checked');
+    expect(recoveryLanguage('Original effects remain uncertain')).toBe('The original changes are still unconfirmed');
+});
+
 test('the old error and its original action stay intact while the instructions name a check', () => {
     const next = 'Morgan reads back the original job’s ownership, candidate and Effects.';
     const raw = 'Effect unconfirmed; read back, never resent: Error: Worker interrupted.';

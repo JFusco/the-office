@@ -22,6 +22,12 @@ function instruction(text: string) {
         .replace(/\b[Rr]ead back\b/g, word => word[0] === 'R' ? 'Check' : 'check')
         .replace(/\breads back\b/g, 'checks')
         .replace(/\bread-?backs?\b/gi, word => (word[0] === 'R' ? 'Check' : 'check') + (word.endsWith('s') ? 's' : ''))
+        .replace(/Office artifact reconciliation required; do not rerun the plan\./g,
+            'Check the saved plan files before continuing. Do not rerun the plan.')
+        .replace(/Untracked source must be reconciled before copying the draft/g,
+            'Check the untracked source before copying the draft')
+        .replace(/\beffects require reconciliation\b/g, 'any changes still need to be checked')
+        .replace(/\bOriginal effects remain uncertain\b/g, 'The original changes are still unconfirmed')
         .replace(/\b[Rr]econciliation\b/g, word => word[0] === 'R' ? 'Verification' : 'verification')
         .replace(/\b[Rr]econcile(s|d)?\b/g, word => word.endsWith('d') ? 'checked' :
             (word[0] === 'R' ? 'Check' : 'check') + (word.endsWith('s') ? 's' : ''))

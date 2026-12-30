@@ -25,9 +25,19 @@ export interface JiraQueueProgress {
 
 /** Read-only projection. A chat reply can describe this visit but cannot advance it. */
 export interface DeliveryProgress extends TicketProgress {
+    /** The accepted worker for this visit, when progress is working. */
+    workerId?: string;
+    /** The current scheduled retry, after checking its eligibility and binding. */
+    retryAt?: string;
     decision?: true;
     operation?: string;
     request?: string;
+}
+
+/** Order jobs oldest first, with a stable identity tie-break when both dates are known. */
+export function compareDeliveryJobs(a: TicketJob, b: TicketJob) {
+    return (a.requestedAt || '').localeCompare(b.requestedAt || '') ||
+        (a.requestedAt && b.requestedAt ? a.id.localeCompare(b.id) : 0);
 }
 
 /** A stop can recur on an unchanged head. Poll, board and heartbeat timestamps are deliberately absent. */
