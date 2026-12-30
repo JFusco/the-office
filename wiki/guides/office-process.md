@@ -1566,9 +1566,20 @@ pairs, independent no-write audit, empty mutation receipts and settled effects.
 It reads the failed push attempt and its successful next attempt on the same run,
 checks the merged PR and compares complete green merge inventories twice.
 Quality requires a read-only workflow at that commit and no downstream
-Quality-triggered publisher. Only the pinned checkout without persisted
-credentials and literal shell test checks qualify. Workflows running repository
-scripts need separate evidence. A Graphify retry requires
+Quality-triggered publisher. Literal shell tests retain their existing checks.
+A script can also qualify when Quality is the only workflow, runs on push on
+a hosted Ubuntu runner and the default branch still points to the merge.
+The Office verifies the pinned checkout with credentials disabled, followed
+by one `bash --noprofile --norc -- scripts/<name>.sh` step. It reads the
+Git blobs without executing the script. Only `set -eu` followed by at most
+32 literal `test -f`, `test -s` or `test -r` checks on regular files qualifies.
+The saved proof names the merge tree, script and every input blob. Closeout
+checks them again along with the current workflow and run inventories.
+If the script installs packages, invokes other tools, uses credentials or
+has possible downstream listeners, leave the ticket blocked for an independent
+check of those effects. A green rerun alone cannot settle them.
+
+A Graphify retry requires
 one map-only PR from the publication step with matching parents and landed tree.
 The saved proof keeps the failure and audit together. The Office rechecks it
 on reuse and before closeout writes. A failed original attempt without a retry

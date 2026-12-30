@@ -8,7 +8,7 @@ import { mergeRetry } from '../../../fixtures/merge-retry';
 test.each(['valid', 'read-only checkout', 'other', 'incomplete', 'duplicate', 'wrong suite', 'pending', 'new retry',
     'cancelled', 'timed_out', 'neutral sibling', 'skipped original', 'cancelled retry', 'cancelled before retry', 'early retry update',
     'write', 'publisher', 'changed PR', 'drift', 'uncertain', 'issue', 'attempt', 'empty', 'runner', 'digest',
-    'quality publisher', 'publish command', 'repository script', 'custom shell', 'secret', 'encoded secret', 'unrelated'])('checks exact retry with %s evidence', async mode => {
+    'large literal workflow', 'late unrelated run', 'quality publisher', 'publish command', 'repository script', 'custom shell', 'secret', 'encoded secret', 'unrelated'])('checks exact retry with %s evidence', async mode => {
     const f = ciFixture(), { current, failure, file, page, pr } = mergeRetry(f);
     f.job.mergeCommit = newHead;
     f.job.ciDiagnosticInput = { version: 1, state: 'complete', receiptSha256: 'a'.repeat(64), disposition: 'unknown',
@@ -48,8 +48,11 @@ test.each(['valid', 'read-only checkout', 'other', 'incomplete', 'duplicate', 'w
         'custom shell': ['run: test', 'run: test, shell: "custom {0}"'],
         secret: ['run: test', 'run: "${{ secrets.TOKEN }}"'], 'encoded secret': ['run: test', 'run: "${{ s\\u0065crets.TOKEN }}"'],
     };
-    if (replacements[mode]) {
-        const bytes = Buffer.from(Buffer.from(file.content, 'base64').toString().replace(...replacements[mode]));
+    if (replacements[mode] || mode === 'large literal workflow') {
+        const source = Buffer.from(file.content, 'base64').toString();
+        const bytes = Buffer.from(mode === 'large literal workflow'
+            ? source + '\n# ' + 'a'.repeat(50 * 1024)
+            : source.replace(...replacements[mode]));
         file.size = bytes.length;
         file.sha = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
         file.content = bytes.toString('base64');
@@ -57,11 +60,17 @@ test.each(['valid', 'read-only checkout', 'other', 'incomplete', 'duplicate', 'w
     if (mode === 'publisher') current.path = failure.path = '.github/workflows/release.yml';
     if (mode === 'changed PR') pr.head.sha = newHead;
     if (mode === 'drift') f.delivery.verifyPR = async () => { current.run_attempt++; return pr; };
+    if (mode === 'late unrelated run') f.delivery.verifyPR = async () => {
+        page.total_count++;
+        page.workflow_runs.push({ ...current, id: 456, event: 'workflow_dispatch' });
+        return pr;
+    };
     if (mode === 'uncertain') f.job.steps[0].result.receipts.push({ id: 'x', action: 'write', verified: false, uncertain: true, target: 'PR', detail: 'unknown' });
     const proof = verifiedCIRetry(f.delivery, f.job);
-    if (['valid', 'read-only checkout', 'unrelated'].includes(mode))
+    if (['valid', 'read-only checkout', 'large literal workflow', 'late unrelated run', 'unrelated'].includes(mode))
         await expect(proof).resolves.toMatchObject({ failure, runs: [current], publication: { readOnlyBlob: file.sha } });
     else if (['cancelled', 'timed_out', 'neutral sibling'].includes(mode)) await expect(proof).resolves.toBeUndefined();
+    else if (mode === 'digest') await expect(proof).rejects.toThrow('Quality workflow blob changed');
     else if (mode === 'early retry update') await expect(proof).rejects.toThrow('Failed attempt and observed retry do not match');
     else if (['publish command', 'repository script', 'custom shell'].includes(mode))
         await expect(proof).rejects.toThrow('Quality retry requires a read-only workflow');
