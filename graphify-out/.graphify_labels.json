@@ -21,7 +21,6 @@
   "158": "routing.cjs",
   "161": "plans.cjs",
   "164": "session-context-file.ts",
-  "165": "refresh-issue-state.cjs",
   "169": "recorded-gh-command.ts",
   "171": "session-scope.ts",
   "188": "reconcile-merges.cjs",
