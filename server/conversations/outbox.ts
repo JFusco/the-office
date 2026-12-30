@@ -14,7 +14,7 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { checkpointSuperseded } from '../maintenance/superseded';
 import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
-import { parkedProviderWait, publishedParkAction, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
+import { mergeApprovalActionable, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
 import { stoppedDeliveryTitle } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
@@ -185,7 +185,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         }
     }
     for (const j of state.coordination?.jobs || [])
-        if (j.mergeApprovalRequired)
+        if (mergeApprovalActionable(j))
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || []) {
         const stop = deliveryStopKind(state, j, at, freezeReads, retries);

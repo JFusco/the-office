@@ -4,7 +4,7 @@ import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { ROLE_NAMES, type TicketJob } from '../../src/shared';
 import { deliveryAction } from '../../src/work/recorded-action';
 import { parkPickup } from '../../src/work/park-pickup';
-import { DELIVERY_STAGE_NAMES, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, waitingForCIRepair } from '../../src/work/work-summary';
+import { DELIVERY_STAGE_NAMES, mergeApprovalActionable, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, waitingForCIRepair } from '../../src/work/work-summary';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import { deliveryRetryPending } from '../delivery/attempts/retry-pending';
 import { bindingChanged, queuedRetry } from '../delivery/attempts/retry-binding';
@@ -39,7 +39,7 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
             : progress('blocked', 'Stopped · completion unverified', 'Morgan', 'Verify the final closeout evidence.');
         const decision = (next: string): DeliveryProgress =>
             ({ ...progress('blocked', 'Needs your decision · ' + stage, 'You', next), decision: true });
-        if (job.mergeApprovalRequired) return decision('Review PR #' + job.pr);
+        if (mergeApprovalActionable(job)) return decision('Review PR #' + job.pr);
         if (accepted && worker)
             return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
         const recoveryWait = request?.status === 'queued' ? recoveryEligibility?.(request.id, request.action) : undefined;
@@ -77,6 +77,7 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
             return progress('waiting', job.mergeCommit ? 'Waiting · merge checks' : 'Waiting · PR readiness', 'Morgan', next || 'Verify merge checks before closeout.');
         if (job.status === 'queued' && (!queuedRetry(job) || pending) && eligibility?.state !== 'blocked')
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
-        return progress('blocked', 'Stopped · ' + stage, '', next);
+        const queuedBlock = job.status === 'queued' && eligibility?.state === 'blocked' ? eligibility : undefined;
+        return progress('blocked', 'Stopped · ' + stage, queuedBlock?.owner || '', next || queuedBlock?.reason || '');
     };
 }

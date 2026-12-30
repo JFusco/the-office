@@ -247,9 +247,10 @@ test('the exact missing remote boundary retry owns the release-marker wait and q
     now = new Date(Date.parse(job.retry!.nextAt) + 1000);
     reconcileReadRetries(store, now);
     expect(views(store)).toMatchObject({ progress: { state: 'queued' }, action: { status: 'watching' }, count: 0 });
-    const paused = deliveryProgress(store, now)(job, { state: 'blocked', cause: 'paused', reason: 'Project is paused',
-        owner: 'Morgan', nextCheckAt: null });
-    expect(paused.state).toBe('blocked');
+    const paused = views(store, [{ work: { projectId: store.project.id, kind: 'delivery', id: job.id }, stage: job.stage,
+        eligibility: { state: 'blocked', cause: 'paused', reason: 'Project is paused', owner: 'Morgan', nextCheckAt: null } }]);
+    expect(paused).toMatchObject({ progress: { state: 'blocked', owner: 'Morgan', next: 'Project is paused' },
+        action: { status: 'watching', nextAction: 'Project is paused' }, count: 0 });
     job.status = 'blocked';
     job.stop!.releaseMarker!.diagnostic = 'A different refusal';
     expect(views(store).progress).toMatchObject({ decision: true });

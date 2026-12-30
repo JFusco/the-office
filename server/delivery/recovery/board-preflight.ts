@@ -16,13 +16,40 @@ import { reconcileSiblingBoardPreflight, siblingBoardPreflight } from './board-p
 import { readBoardPreflightCards, readBoardPreflightPR, requireBoardPreflightOwner, type BoardPreflightOwnership } from './board-preflight-provider';
 import type { Store } from '../../store/store';
 import type { BaseBoardPreflight } from '../../../src/contracts/base-board-preflight';
-import { workKey, type HarnessRequest, type TicketJob } from '../../../src/shared';
+import { workKey, type BoardUpdate, type HarnessRequest, type TicketJob } from '../../../src/shared';
 
 const boardStop = (job: TicketJob) => job.stage === 'update-base' && job.status === 'blocked' &&
     (/^Error: Board transition needs read-back:/.test(job.detail) || job.stop?.kind === 'uncertain-effect' &&
         job.boardUpdates?.some(update => update.status === 'uncertain' && hasOrdinaryLaneWrite(job, update)));
 const stoppedContinuation = (job: TicketJob) => job.stage === 'update-base' && ['blocked', 'interrupted'].includes(job.status) &&
     job.baseBoardPreflight && !job.baseBoardPreflight.acceptedHead;
+
+const boardMoves = (job: TicketJob) => job.boardUpdates?.filter(update => update.status !== 'verified') || [];
+
+export function boardAttemptId(job: TicketJob, pending: BoardUpdate[], sibling?: { id: string; revision: string }, savedStop?: { effect?: string }) {
+    const moves = pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at }));
+    const identity = sibling ? { moves, effect: sibling.id, revision: sibling.revision }
+        : savedStop ? { moves, effect: savedStop.effect, stop: job.stop, stepCount: job.steps.length } : moves;
+    return `board-preflight:${job.id}:${digest(identity)}`;
+}
+
+/** Read the identity of the recorded move without applying the admission controls. */
+export function observedBoardAttemptId(store: Store, job: TicketJob) {
+    const pending = boardMoves(job);
+    if (!pending.length) return;
+    try {
+        const sibling = stoppedContinuation(job) ? siblingBoardPreflight(store, job, pending) : undefined;
+        const effect = pending.length === 1 && hasOrdinaryLaneWrite(job, pending[0]) ? pending[0].uncertainEffect : undefined;
+        const savedStop = effect || job.steps.some(step => step.stage === 'update-base') ? { effect } : undefined;
+        return boardAttemptId(job, pending, sibling, savedStop);
+    }
+    catch { return undefined; }
+}
+
+// A later preflight proof is saved only for the single move with retained base-update history.
+export function verifiedBoardAttemptId(job: TicketJob, move: BoardUpdate) {
+    return boardAttemptId(job, [move], undefined, { effect: move.uncertainEffect });
+}
 
 function originalBoardPreflight(store: Store, job: TicketJob) {
     if (!harnessDelivers(store, job) || store.state.paused || store.state.draining || !store.state.coordination?.enabled || holdReason(store.project, job.key) || holdReason(store.project, `GH-${job.pr}`) ||
@@ -33,7 +60,7 @@ function originalBoardPreflight(store: Store, job: TicketJob) {
     if (store.state.workLog?.some(work => work.requestId === job.id && ['running', 'stopping'].includes(work.status)) ||
         store.activeClaims().some(claim => claim.work.kind === 'delivery' && claim.work.id === job.id))
         throw new Error('A writer or delivery claim is active on the original board preflight job');
-    const pending = job.boardUpdates?.filter(update => update.status !== 'verified') || [];
+    const pending = boardMoves(job);
     const blockId = blockedBoardId(job);
     if (blockId && job.baseBoardPreflight?.blockedContinuation) throw new Error('The original pre-writer continuation was already spent');
     const block = blockId ? blockedBoardHistory(store, job, 'blocked') : undefined;
@@ -59,10 +86,8 @@ function originalBoardPreflight(store: Store, job: TicketJob) {
         effect.status !== 'verified' && !(effect.status === 'rejected' && !effect.dispatchedAt)))
         throw new Error('An original external Effect remains unsettled');
     const commits = block || sibling ? [] : boardPreflightHistory(store, job, pending);
-    const moves = pending.map(({ project, item, field, option, head, at }) => ({ project, item, field, option, head, at }));
-    const identity = sibling ? { moves, effect: sibling.id, revision: sibling.revision }
-        : ordinary || commits.length ? { moves, effect: ordinary?.effect.id, stop: job.stop, stepCount: job.steps.length } : moves;
-    return { id: blockId ?? `board-preflight:${job.id}:${digest(identity)}`, head: job.head, pending, commits, sibling, ordinary, block };
+    const savedStop = ordinary || commits.length ? { effect: ordinary?.effect.id } : undefined;
+    return { id: blockId ?? boardAttemptId(job, pending, sibling, savedStop), head: job.head, pending, commits, sibling, ordinary, block };
 }
 
 /** The original board stop can be read before the writer for that particular base update. */

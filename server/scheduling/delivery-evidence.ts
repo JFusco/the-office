@@ -6,6 +6,8 @@ import { resolveDeliveryWork } from '../delivery/harness/delivery-subject';
 import { readerStage } from '../delivery/recovery/qa-case/reader';
 import { diagnosisReaderStage } from '../delivery/recovery/repair-diagnosis/reserved-reader';
 import { blockedBoardId } from '../delivery/recovery/board-block-history';
+import { verifiedPreflightMove } from './verified-preflight-move';
+import { observedBoardAttemptId } from '../delivery/recovery/board-preflight';
 import { stoppedAt } from '../delivery/stopped-card/eligible';
 import { digest } from '../store/readback-evidence';
 import type { Store } from '../store/store';
@@ -93,7 +95,8 @@ function originalJob(store: Store, request: HarnessRequest) {
                 job.stoppedCard?.stage === job.stage && job.stoppedCard.stop === stoppedAt(job) ? job : undefined;
         // An ordinary uncertain move has its own admission, even without a stopped-board episode.
         const episode = blockedBoardId(job);
-        if (job.stage !== 'update-base' || !stopped(job) || episode && episode !== request.boardPreflightId) return;
+        if (job.stage !== 'update-base' || !stopped(job) ||
+            (episode || request.boardPreflightId) && request.boardPreflightId !== (episode ?? observedBoardAttemptId(store, job))) return;
     }
     const workers = store.state.workLog || [];
     const original = workers.find(w => w.id === request.head && w.requestId === job.id && w.ticket === job.key);
@@ -184,13 +187,21 @@ function matchesClaim(store: Store, project: string, job: TicketJob, stop: strin
     }
 }
 
+function exactRequestVisit(request: HarnessRequest, visit: string) {
+    const binding = request.deliveryVisit;
+    return binding && binding.visit === visit && binding.id === request.id && binding.action === request.action &&
+        binding.head === request.head && binding.boardPreflightId === request.boardPreflightId;
+}
+
 function verifiedBoard(job: TicketJob, stop: string | undefined) {
     if (!stop) return false;
     const binding = job.retry?.binding;
     const moves = binding?.mode === 'board' && binding.stop === stop && !bindingChanged(job, binding)
         ? binding.updates : undefined;
+    // A queued base update has not started its writer. A timestamp alone cannot prove the recovered move.
+    const preflight = job.stage === 'update-base' && job.status === 'queued';
     return job.boardUpdates?.some(update => update.status === 'verified' && update.stage === job.stage && update.head === job.head &&
-        (Date.parse(update.at) >= Date.parse(stop) || moves?.some(saved =>
+        (!preflight && Date.parse(update.at) >= Date.parse(stop) || moves?.some(saved =>
             saved.item === update.item && saved.field === update.field && saved.option === update.option && saved.at === update.at)));
 }
 
@@ -220,12 +231,9 @@ export function deliveryEvidence(store: Store) {
         const direct = claims.find(c => c.work.kind === 'delivery' && c.work.id === job.id && c.stage === job.stage);
         const stop = job.stop?.at ?? (job.status === 'working' ? direct?.deliveryStop : undefined);
         const visit = deliveryVisit(project, job, stop);
-        const matches = (requests.get(job.key) ?? []).filter(request => {
-            const binding = request.deliveryVisit;
-            const exact = binding && binding.visit === visit && request.id === binding.id &&
-                request.action === binding.action && request.head === binding.head && request.boardPreflightId === binding.boardPreflightId;
-            return (exact || !binding && hasNativeVisit(request)) && originalJob(store, request) === job;
-        });
+        const savedRequests = requests.get(job.key) ?? [];
+        const matches = savedRequests.filter(request =>
+            (exactRequestVisit(request, visit) || !request.deliveryVisit && hasNativeVisit(request)) && originalJob(store, request) === job);
         const workerOn = (claim?: WorkClaim) => {
             const run = claim && workers.get(claim.id);
             return claim && run && run.requestId === job.id && run.ticket === job.key && run.lane === claim.lane &&
@@ -247,7 +255,7 @@ export function deliveryEvidence(store: Store) {
             last.result.commit === job.head && last.result.evidence?.some(e => e.commit === job.head);
         const operation = worker?.status === 'failed' || worker?.status === 'interrupted' ? 'The worker attempt ' + worker.status + '.'
             : request?.status === 'blocked' || request?.status === 'interrupted' ? 'Recovery attempt ' + request.status + '.'
-            : verifiedBoard(job, stop) ? 'Board move verified. The delivery stage still needs verification.'
+            : verifiedBoard(job, stop) || verifiedPreflightMove(store, job, savedRequests.filter(r => exactRequestVisit(r, visit))) ? 'Board move verified. The delivery stage still needs verification.'
             : request?.status === 'completed' || worker?.status === 'completed' ? 'Attempt recorded. The delivery stage has not advanced.'
             : worker?.processId ? 'Operation started.'
             : advanced ? 'The previous stage passed on this revision.' : '';

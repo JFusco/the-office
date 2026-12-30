@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -114,13 +115,29 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
     expect(() => chat.enqueue(request(id))).toThrow('No check is available');
     const answer = (ticket: string) => chat.enqueue({ ...request(id, ticket), role: served.role,
         recheck: false, deliveryVisit: action().delivery?.visit });
-    const original = answer('');
+    const cli = (messageId: string = crypto.randomUUID()) => {
+        const snapshot = { outbox: outbox(), messages: state.messages };
+        const preload = 'data:text/javascript,' + encodeURIComponent(`
+            globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) : Response.json(${JSON.stringify(snapshot)});
+        `);
+        const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', id,
+            '--project', store.project.id, '--id', messageId], { encoding: 'utf8', input: 'What happened?', timeout: 20000 });
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout);
+    };
+    const original = status === 'coalesced' ? answer('') : chat.enqueue(cli());
     expect(original).toMatchObject({ actionId: id, ticket: '' });
     expect(original.deliveryVisit).toBe(served.delivery?.visit);
     state.tickets.push({ ...state.tickets[0], key: 'GH-42' });
     expect(action().ticket).toBe('GH-42');
     expect(() => answer('')).toThrow('Outbox item does not match');
-    const tracked = answer('GH-42');
+    if (status !== 'coalesced') {
+        const retry = cli(original.id);
+        expect(retry.ticket).toBe('');
+        expect(chat.enqueue(retry)).toBe(original);
+        expect(state.messages).toEqual([original]);
+    }
+    const tracked = status === 'coalesced' ? answer('GH-42') : chat.enqueue(cli());
     expect(tracked).toMatchObject({ actionId: id, ticket: 'GH-42' });
     expect(tracked.deliveryVisit).toBe(served.delivery?.visit);
     if (status === 'coalesced') {
