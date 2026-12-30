@@ -1,4 +1,6 @@
 import { recoveryLanguage } from '../../src/work/recovery-language';
+import { githubCheckActivity } from '../../src/conversations/recheck';
+import { officeTime } from '../../src/contracts/office-time';
 import type { ChangeReader } from './pending-delivery-change';
 import { reservationOutbox } from './reservation-outbox';
 import { linkRepairEpisode, linkRepairPending } from '../delivery/repairs/bot-redo/link-wait';
@@ -26,12 +28,14 @@ import { decidedFor } from '../delivery/attempts/delivery-retry';
 import { hoursReadbackPending } from '../time/readback-pending';
 import { knowledgeOutbox } from '../knowledge/knowledge-outbox';
 import { actionMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
+import { pendingGitHubMailbox } from '../../src/work/github-mailbox';
 import { ctoInputRecovered } from './cto-input-resolution';
 import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup';
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
 import { metadataParkAction } from './metadata-park-action';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
 import { providerProgressAction } from './provider-progress-action';
+import { providerRefresh } from './provider-refresh';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
 import { itRequest, trackedItQuestion } from '../../src/conversations/it-request';
@@ -94,14 +98,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     const freezeReads = reads && 'gated' in reads ? reads : undefined;
     const awaitingRepair = (kind: Parameters<typeof repairFreeze>[1]['kind'], id: string) => !!repairFreeze(state, { kind, id }, at, freezeReads);
     const retryReason = (j: TicketJob) => { const decision = retries?.(j); return decision && decidedFor(decision, j) && ['ineligible', 'exhausted'].includes(decision.state) ? `\nAutomatic retry: ${decision.reason}.` : ''; };
-    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
+    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string,
+        status: 'open' | 'watching' = 'open') {
         current.add(id);
         const old = outbox.find(a => a.id === id);
         if (old) {
             delete old.adoptionDecision;
             delete old.reservationDetail;
         }
-        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === 'open' &&
+        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === status &&
             old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
         // and the saved version it came from so independent reads produce the same revision.
@@ -109,10 +114,10 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
             ? { updatedAt: now, value: digest([old?.status, old?.updatedAt, title, detail, role, ticket, url, ownerSteps, nextAction]) }
             : undefined;
         if (old)
-            Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction },
+            Object.assign(old, { title, detail, role, ticket, url, status, updatedAt: now, nextAction },
                 ownerSteps && { ownerSteps }, projectedRevision && { projectedRevision });
         else
-            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now,
+            outbox.unshift({ id, title, detail, role, ticket, url, status, createdAt: now, updatedAt: now,
                 ...(projectedRevision && { projectedRevision }), ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
     }
     // A follow-up with steps only the owner can do is its own item; the others stay joined below.
@@ -163,12 +168,17 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const r of latest)
         if (!(state.project ? holdReason(state.project, r.key) : topLevelHold(r.key)) && ['blocked', 'interrupted'].includes(r.status) && !r.retry?.nextAt && !capabilityBlocked.includes(r) && !state.coordination?.jobs?.some(j => j.key === r.key && j.pr && j.status !== 'cancelled') && !awaitingRepair('intake', r.id))
             item(`assignment:${r.id}`, `${r.key} intake needs follow-up`, r.detail, 'pm', r.key, r.url);
-    const previous = outbox.find(action => action.id === state.project?.provider);
+    const { project, intake } = state;
+    const previous = outbox.find(action => action.id === project?.provider);
     const observation = providerProgressAction(state, at, previous);
-    // A first mailbox failure can predate any GitHub observation. Keep its check until a provider row covers it.
-    if (observation?.observation?.provider !== 'github' && state.intake.status === 'blocked' && state.intake.error)
-        item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
-    if (observation) {
+    const mailbox = (!previous?.observation || previous.status === 'resolved') &&
+        firstGitHubMailbox(state, at);
+    if (mailbox) {
+        item('intake', 'Help Morgan check the mailbox', intake.error, 'pm', '', '', undefined, mailbox.nextAction, mailbox.status);
+    } else if (project?.provider !== 'github' && intake.status === 'blocked' && intake.error) {
+        item('intake', 'Help Morgan check the mailbox', intake.error, 'pm');
+    }
+    if (observation && !mailbox) {
         current.add(observation.id);
         if (previous) outbox[outbox.indexOf(previous)] = observation;
         else outbox.unshift(observation);
@@ -284,6 +294,19 @@ ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.r
         }
     }
     return outbox;
+}
+
+/** A pending or deferred inventory check cannot replace the first mailbox failure. */
+function firstGitHubMailbox(state: OfficeSnapshot, at: Date) {
+    const { project, intake } = state, failure = intake.githubFailure;
+    if (!project || !pendingGitHubMailbox(state, at.getTime())) return;
+    const check = providerRefresh(state, project, at);
+    const quota = Date.parse(failure?.quotaUntil || '') > at.getTime() ? failure?.quotaUntil : check.quotaUntil;
+    const activity = githubCheckActivity(state);
+    const nextAction = activity === 'queued' ? 'A GitHub check is queued.' :
+        activity === 'working' ? 'A GitHub check is in progress.' :
+            quota ? 'GitHub quota is on hold until ' + officeTime(quota, 'second') + '.' : undefined;
+    return { status: nextAction ? 'watching' as const : 'open' as const, nextAction };
 }
 /** Keep withheld observations on the durable tray with their original identity and status. */
 export function retainProviderHistory(state: OfficeSnapshot, outbox: HumanAction[]) {

@@ -41,11 +41,38 @@ test('a check is available only for the current open inventory and its owner, un
     expect(render(state, 'github')).toContain('Send and refresh GitHub inventory');
     const topic = { role: 'pm' as const, actionId: 'github', ticket: '' };
     expect(conversationRecheck(state, { ...topic, role: 'qa' })).toBeUndefined();
-    state.coordination!.requests = [{ action: 'refresh', status: 'working' } as never];
+    state.coordination!.requests = [{ action: 'refresh', status: 'working', lane: 'operations' } as never];
     expect(conversationRecheck(state, topic)).toBeUndefined();
     state.coordination!.requests = [];
     state.outbox[0].status = 'resolved';
     expect(conversationRecheck(state, topic)).toBeUndefined();
+});
+
+test.each(['queued', 'working'])('a %s operations refresh competes with the GitHub mailbox only', status => {
+    const state = snapshot('intake', '');
+    const topic = { role: 'pm' as const, ticket: '', actionId: 'intake' };
+    Object.assign(state.intake, { status: 'blocked', error: 'Mailbox did not respond' });
+    expect(conversationRecheck(state, topic)?.kind).toBe('intake');
+    const { id: project, provider, repository } = state.project!;
+    const refresh = { action: 'refresh', status, lane: 'operations', providerRefresh: { project, provider, repository } };
+    state.coordination!.requests = [refresh as never];
+    expect(conversationRecheck(state, topic)).toBeUndefined();
+    expect(render(state, 'intake')).not.toContain('Send and check mailbox');
+    refresh.providerRefresh.project = 'another-project';
+    expect(conversationRecheck(state, topic)?.kind).toBe('intake');
+    state.project!.provider = refresh.providerRefresh.provider = 'azure';
+    refresh.providerRefresh.project = project;
+    expect(conversationRecheck(state, topic)?.kind).toBe('intake');
+});
+
+test('a pending GitHub mailbox check blocks a separate inventory recheck', () => {
+    const state = snapshot('github', '');
+    const topic = { role: 'pm' as const, ticket: '', actionId: 'github' };
+    state.github = { status: 'blocked', error: 'No inventory', observedAt: 'yesterday', prs: [], issues: [], runs: [] };
+    expect(conversationRecheck(state, topic)?.kind).toBe('github');
+    state.pendingMail = { requestedAt: 'today', scheduled: false };
+    expect(conversationRecheck(state, topic)).toBeUndefined();
+    expect(render(state, 'github')).not.toContain('Send and refresh GitHub inventory');
 });
 
 test('an exhausted maintenance run can be discussed without offering another attempt', () => {

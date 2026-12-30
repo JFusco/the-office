@@ -17,6 +17,7 @@ import { heldBy, quotaCheck, type QuotaCheck } from './quota-hold';
 import { boardReadFailure } from './board-read-failure';
 import { PRInventoryError } from './pr-inventory-error';
 import { rememberSupersededProofs } from '../knowledge/sharing/committed-proof';
+import { rememberProviderRecoverySuccess } from '../conversations/provider-refresh';
 
 export class GitHubMonitor {
   polling=false;
@@ -132,6 +133,7 @@ export class GitHubMonitor {
       if(!attempt&&!board?.error)state.directObservation={project:this.store.project.id,repository:this.store.project.repository,observedAt};
       rememberSupersededProofs(this.store, [...prior.runs, ...state.runs]);
       this.store.state.github=state;
+      if(state.directObservation)rememberProviderRecoverySuccess(this.store.state,this.store.project,this.store.clock.now());
       for(const issue of state.issues){
         const existing=this.store.state.tickets.find(t=>t.key===issue.key);
         if(existing){Object.assign(existing,{summary:issue.title,status:issue.state,updated:issue.updatedAt,observedAt});continue;}

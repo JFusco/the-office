@@ -1109,6 +1109,7 @@ export interface ProviderObservation {
     requestId?: string;
     directFailureId?: string;
     buildId?: number;
+    pendingTimings?: { buildId: number; observedAt: string; since: string }[];
     scope: 'inventory' | 'board' | 'staging' | 'timing';
     state: 'queued' | 'working' | 'quota' | 'failed' | 'unknown' | 'fresh';
     observedAt: string;
@@ -1120,6 +1121,11 @@ export interface ProviderObservation {
 export function actionMatchesProject(action: HumanAction, project: OfficeSnapshot['project']) {
     const read = action.observation;
     return !read || !!project && read.project === project.id && read.provider === project.provider && read.repository === project.repository;
+}
+
+export function githubFailureMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
+    const failure = github?.directFailure;
+    return !failure || project?.provider === 'github' && failure.project === project.id && failure.repository === project.repository;
 }
 
 export interface HumanAction {
@@ -1368,6 +1374,8 @@ export interface OfficeSnapshot {
         lastChecked: string;
         error: string;
         schedule: string;
+        /** A mailbox failure awaiting its first matching GitHub observation. */
+        githubFailure?: { project: string; repository: string; since: string; quotaUntil?: string };
     };
     agents: Agent[];
     tickets: Ticket[];
@@ -1492,6 +1500,8 @@ export interface ITState {
     reports: ITReport[];
     recoveries: Record<string, {
         requestId?: string;
+        /** Bound proof that a fresh provider observation ended this project-progress handoff. */
+        providerSuccess?: { project: string; provider: OfficeProject['provider']; repository: string; requestId: string; observedAt: string };
         attempts: number;
         nextAt: string;
         status: 'retrying' | 'needs-human' | 'resolved';

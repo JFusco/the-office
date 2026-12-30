@@ -5,6 +5,7 @@ import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-comple
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { hasWikiContinuation } from '../delivery/recovery/wiki-base/verify';
 import { readObservation, type ReadAttempt } from './read-observation';
+import { rememberProviderRecoverySuccess } from '../conversations/provider-refresh';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
@@ -318,6 +319,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     if (attempt) {
         if (request.providerRefresh && deferred) request.providerRefresh.quotaUntil = deferred.until;
         request.observation = readObservation(request, store.project.id, currentAssignment()?.claim, store.activeClaims(), prior ?? '', attempt, !!deferred);
+        if (request.action === 'refresh') rememberProviderRecoverySuccess(store.state, store.project, store.clock.now());
         if (request.status === 'completed' && !deferred)
             request.detail = (request.action === 'poll' ? 'Assignment read' : 'Provider read') + ' outcome is ' + request.observation.outcome + '. Independent work needs its own evidence.';
     }

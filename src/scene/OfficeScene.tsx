@@ -1,4 +1,4 @@
-import { providerNotice } from '../work/ProviderObservation';
+import { providerWall } from './provider-wall';
 import { outboxSummary } from '../conversations/outbox-summary';
 import { RoomCamera } from './RoomCamera';
 import type { CameraBookmark } from './camera-bookmark';
@@ -138,9 +138,7 @@ function WorkRoutes({snapshot,reduced,onSelect}:{snapshot:OfficeSnapshot;reduced
   })}</>;
 }
 function AzureWall({snapshot,onSelect}:{snapshot:OfficeSnapshot;onSelect:()=>void}){
-  const github=snapshot.project?.provider==='github',buildCount=github?snapshot.github?.runs.length||0:snapshot.azure.builds.length,prCount=github?snapshot.github?.prs.filter(p=>p.state==='open').length||0:snapshot.azure.prs.length;
-  const observation=providerNotice(snapshot)?.observation;
-  const status=observation ? observation.state==='working'?'Checking saved data':observation.state==='queued'?'Check queued':observation.state==='quota'?'Waiting for quota':'Saved data · stale' : github?(snapshot.github?.error?'Needs attention':snapshot.github?.status==='working'?'Checking GitHub':snapshot.github?.observedAt?'Connected':'Not connected'):snapshot.azure.error?'Needs attention':snapshot.azure.builds.some(b=>b.status!=='completed')?'Build running':snapshot.azure.observedAt?'Connected':'Not connected';
+  const { github, buildCount, prCount, status } = providerWall(snapshot);
   const c=sceneColors();
   const texture=useMemo(()=>{
     const canvas=document.createElement('canvas');canvas.width=512;canvas.height=224;const ctx=canvas.getContext('2d')!;

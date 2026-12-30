@@ -4,6 +4,7 @@ import { PanelHeader } from '../ui/PanelHeader';
 import { Button, Notice, Section, SectionTitle, interactive, mutedCopy, noticeIcon } from '../ui';
 import { AlertCircle, Clock3, ChevronRight, Inbox } from '../ui/icons';
 import { STAGE_LABELS } from '../shared';
+import { pendingGitHubMailbox } from './github-mailbox';
 import { DrawerRow, DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import type { InspectorProps } from '../office/drawer/inspector-props';
 import { Checkpoints } from './Checkpoints';
@@ -55,7 +56,7 @@ export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<Inspector
           </small>
         </span>
       </div>
-      {snapshot.intake.error && !(snapshot.project?.provider === 'github' && providerRecord(snapshot)) ? (
+      {snapshot.intake.error && (snapshot.project?.provider !== 'github' || pendingGitHubMailbox(snapshot) && !providerRecord(snapshot)) ? (
         <Notice className="mt-5">
           <AlertCircle className={noticeIcon} size={17} />
           <span>{snapshot.intake.error}</span>

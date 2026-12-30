@@ -3305,8 +3305,9 @@ an answer that cannot have changed.
   covers, fails before any further check page. A read failure, including partial `errors` or a timeout,
   keeps the prior rows and observation time, sets the status to `blocked`, and records the current error.
   A quota deferral keeps the prior rows and observation time and restores the prior status and error.
-  The Outbox keeps the original inventory error and shows the next normal poll as the action. The
-  same item records recovery when a coherent poll publishes. IT retains project-progress ownership.
+  The Outbox keeps the original inventory error, the last successful check and the current check
+  state. It names a next check only when IT has one scheduled. The same item records recovery when
+  a coherent poll publishes. IT retains project-progress ownership.
   Only a complete inventory is published, and nothing is cached.
   `server/github/pr-observation-shape.ts` gives each PR the REST-built shape: REST casing,
   `[bot]` logins, three-valued `mergeable`, links from closing directives in the full body before it is

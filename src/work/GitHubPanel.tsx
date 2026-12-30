@@ -11,7 +11,7 @@ import { CmsSourceCoverageCard } from './CmsSourceCoverageCard';
 import { CmsSourceHandoffCard } from './CmsSourceHandoffCard';
 import { ApproachSummary } from './ApproachSummary';
 import { PipelineList } from './PipelineList';
-import type { OfficeSnapshot } from '../shared';
+import { githubFailureMatchesProject, type OfficeSnapshot } from '../shared';
 import { Button, Card, Count, Notice, PanelTitle, Section, SectionTitle, Tag, TextLink, cx, errorText, mutedCopy, summary } from '../ui';
 const section='flex flex-col gap-3';
 const meta='block text-8 leading-relaxed text-card-detail';
@@ -19,7 +19,7 @@ const notes='my-4 rounded-7 border border-notes-line p-3 text-12 text-notes-ink'
 export function GitHubPanel({snapshot,act,busy}:{snapshot:OfficeSnapshot;act:(action:string)=>void;busy:boolean}){
   const notice=providerNotice(snapshot);
   const brain=snapshot.project?.id==='brain';
-  const github=snapshot.github,maintenance=snapshot.maintenance,latest=maintenance?.runs.at(-1);
+  const github=githubFailureMatchesProject(snapshot)?snapshot.github:undefined,maintenance=snapshot.maintenance,latest=maintenance?.runs.at(-1);
   const board=github?.board,config=snapshot.project?.githubProject;
   return <div data-github-panel><div className="flex min-w-0 flex-col gap-3.5"><PanelHeader icon={<GitPullRequest size={26}/>} tone="azure">GitHub &amp; Actions</PanelHeader><p className={mutedCopy}>{snapshot.project?.repository}</p>
     <div className="flex flex-wrap gap-2"><Button  disabled={busy||snapshot.mode==='demo'||github?.status==='working'} onClick={()=>act('refresh-azure')}>Refresh GitHub</Button><Button variant="primary"  disabled={busy||snapshot.paused||snapshot.mode==='demo'||!!latest&&['queued','working'].includes(latest.status)} onClick={()=>act('maintenance')}>Run {brain?'Brain':'CMS'} maintenance</Button></div>

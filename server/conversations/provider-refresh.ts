@@ -1,4 +1,4 @@
-import type { HarnessRequest, OfficeProject, OfficeSnapshot } from '../../src/shared';
+import { githubFailureMatchesProject, type HarnessRequest, type OfficeProject, type OfficeSnapshot } from '../../src/shared';
 import { RETAINED_PER_ACTION } from '../operations/request-retention';
 
 /** Only project refreshes read the work view. Neither an assignment poll nor a health probe can clear it. */
@@ -33,7 +33,8 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
     const directStamp = direct && matches(direct) ? Date.parse(direct.observedAt) : NaN;
     const directRead = directStamp <= time && direct?.observedAt === github?.observedAt &&
         github?.status === 'idle' && !github.error && (!request || directStamp > started);
-    const directFailure = github?.error && matches(github.directFailure) ? github.directFailure?.id : undefined;
+    const matchingFailure = githubFailureMatchesProject({ github, project });
+    const directFailure = github?.error && matchingFailure ? github.directFailure?.id : undefined;
     const it = !state.it?.projectId || state.it.projectId === project.id ? state.it : undefined;
     const recovery = it?.recoveries?.['project-progress'];
     const report = (it?.followUps ?? it?.reports.at(-1)?.followUps)?.find(f => f.id === 'project-progress');
@@ -44,10 +45,15 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
     const retained = !recoveryRequest && recovery?.requestId && !requests.some(row => row.id === recovery.requestId)
         ? refreshes.filter(row => row.status === 'completed') : [];
     const first = recoveryRequest ?? retained.at(-RETAINED_PER_ACTION);
-    const superseded = first && (directStamp <= time && directStamp > Date.parse(first.requestedAt) ||
-        refreshes.slice(recoveryIndex + 1).some(row => freshReceipt(row, receiptFor(row))));
-    const assigned = !!recovery && recovery.status !== 'resolved' && !!first && unique(first) &&
-        !superseded && !!source?.error && recovery.detail === source.error;
+    const savedSuccess = recovery?.providerSuccess;
+    const recorded = savedSuccess && matches(savedSuccess) && savedSuccess.provider === project.provider &&
+        savedSuccess.requestId === recovery.requestId && Date.parse(savedSuccess.observedAt) <= time;
+    const verified = first && unique(first) && matchingFailure && (
+        directStamp <= time && directStamp > Date.parse(first.requestedAt) ? direct?.observedAt :
+        refreshes.slice(Math.max(0, recoveryIndex)).reverse().find(row => freshReceipt(row, receiptFor(row)))?.observation?.observedAt
+    );
+    const assigned = !!recovery && recovery.status !== 'resolved' && !!first && unique(first) && matchingFailure &&
+        !recorded && !verified && !!source?.error && recovery.detail === source.error;
     const owner = assigned && (report?.owner === 'Morgan' && recovery.status === 'needs-human' ||
         report?.owner === 'IT' && recovery.status === 'retrying') ? report.owner : undefined;
     const scheduled = owner === 'IT' && recovery && recovery.attempts < 3 && Date.parse(recovery.nextAt) > time ? recovery.nextAt : '';
@@ -56,5 +62,16 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
     const deadline = request?.providerRefresh?.quotaUntil || '';
     const quotaUntil = held || (outcome === 'deferred' && Date.parse(deadline) > time ? deadline : '');
     const prior = receipt?.prior && Date.parse(receipt.prior) <= time ? receipt.prior : '';
-    return { request, prior, outcome, owner, scheduled, quotaUntil, fresh: !!(fresh || directRead), direct: directRead, directFailure };
+    return { request, prior, outcome, owner, scheduled, quotaUntil, fresh: !!(fresh || directRead), direct: directRead, directFailure,
+        superseded: recovery?.requestId && verified ? { recovery, requestId: recovery.requestId, observedAt: verified } : undefined };
+}
+
+/** Keep one proof on the affected assignment after its successful read leaves the request window. */
+export function rememberProviderRecoverySuccess(state: OfficeSnapshot, project: OfficeProject, now: Date) {
+    if (!state.it?.recoveries?.['project-progress']?.requestId) return;
+    const { superseded } = providerRefresh(state, project, now);
+    if (superseded) {
+        const { recovery, requestId, observedAt } = superseded;
+        recovery.providerSuccess = { project: project.id, provider: project.provider, repository: project.repository, requestId, observedAt };
+    }
 }

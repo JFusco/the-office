@@ -10,6 +10,8 @@ import { ServiceHealthPanel } from '../../../../src/health/ServiceHealthPanel';
 import { Outbox } from '../../../../src/conversations/Outbox';
 import { providerNotice } from '../../../../src/work/ProviderObservation';
 import { outboxSummary } from '../../../../src/conversations/outbox-summary';
+import { conversationRecheck } from '../../../../src/conversations/recheck';
+import { coordination } from '../../../../server/scheduling/coordination';
 
 test('health, work, Outbox and badge show the same stale inventory without a duplicate question', () => {
     const snapshot = initialSnapshot();
@@ -29,12 +31,15 @@ test('health, work, Outbox and badge show the same stale inventory without a dup
     expect(outboxSummary(snapshot).count).toBe(0);
     expect(health('other')).not.toContain('GitHub timed out');
     const original = snapshot.project;
+    snapshot.coordination = coordination();
     snapshot.github.error = 'HTTP 401 Bad credentials';
+    snapshot.github.directFailure = { project: original.id, repository: original.repository, id: 'original-check' };
     syncOutbox(snapshot);
     const credential = structuredClone(providerNotice(snapshot)!);
+    const topic = { role: 'pm' as const, ticket: '', actionId: 'github' };
     expect(credential.status).toBe('open');
     expect(outboxSummary(snapshot).count).toBe(1);
-    Object.assign(snapshot.github, { status: 'idle', error: '', observedAt: '2026-11-24T14:12:00Z' });
+    expect(conversationRecheck(snapshot, topic)?.kind).toBe('github');
     for (const project of [projectById('cms-field-vocabulary'), { ...original, repository: 'different/repository' }]) {
         snapshot.project = project;
         expect(projectOutbox(snapshot).some(item => item.id === 'github')).toBe(false);
@@ -42,8 +47,12 @@ test('health, work, Outbox and badge show the same stale inventory without a dup
         expect(snapshot.outbox.find(item => item.id === 'github')).toEqual(credential);
         expect(providerNotice(snapshot)).toBeUndefined();
         expect(outboxSummary(snapshot).count).toBe(0);
+        expect(conversationRecheck(snapshot, topic)).toBeUndefined();
+        const work = renderToStaticMarkup(createElement(GitHubPanel, { snapshot, busy: false, act: () => {} }));
+        expect(work).not.toContain('HTTP 401 Bad credentials');
         expect(renderToStaticMarkup(createElement(Outbox, { snapshot, sendMessage: async () => {} }))).not.toContain(credential.title);
     }
     snapshot.project = original;
     expect(providerNotice(snapshot)).toEqual(credential);
+    expect(conversationRecheck(snapshot, topic)?.kind).toBe('github');
 });

@@ -319,6 +319,80 @@ test('mailbox intake uses the mailbox queue once, with no inventory or delivery 
     expect(state.deliveryQueue ?? []).toEqual([]);
 });
 
+test.each([
+    { saved: false, replacement: 'failure' },
+    { saved: true, replacement: 'success' },
+])('first GitHub mailbox alert survives a held check (saved: $saved, replacement: $replacement)', async ({ saved, replacement }) => {
+    const { engine, state, store, chat } = fixture();
+    delete state.github;
+    state.outbox = [];
+    state.coordination = coordination();
+    state.tickets = [];
+    const error = 'First mailbox read timed out.';
+    Object.assign(state.intake, { status: 'blocked', error });
+    if (saved) state.outbox = currentOutbox(store);
+    const read = () => ({ ...state, outbox: currentOutbox(store) });
+    const topic = request('intake');
+    const active = () => read().outbox.filter(item => ['github', 'intake'].includes(item.id) && item.status !== 'resolved');
+    const waiting = (phase: string) => {
+        expect(active()).toMatchObject([{ id: 'intake', status: 'watching', detail: error, nextAction: expect.stringContaining(phase) }]);
+        expect(actionableCount(read())).toBe(0);
+        expect(conversationRecheck(read(), { ...topic, actionId: 'github' })).toBeUndefined();
+        expect(conversationRecheck(read(), topic)).toBeUndefined();
+    };
+    const revision = conversationRecheck(read(), topic)!.revision;
+    chat.enqueue({ ...topic, recheckRevision: revision });
+    await chat.pump();
+    expect(state.pendingMail).toBeDefined();
+    waiting('queued');
+    expect(state.outbox.find(item => item.id === 'intake')?.status).toBe('watching');
+    const poll = vi.spyOn(engine.github, 'poll').mockImplementationOnce(async () => {
+        waiting('in progress');
+        return { until: new Date(store.clock.now().getTime() + 60_000).toISOString() };
+    });
+    await engine.drainMail();
+    expect(poll).toHaveBeenCalledOnce();
+    expect(state.github).toBeUndefined();
+    waiting('quota is on hold');
+    expect(state.coordination?.requests ?? []).toEqual([]);
+
+    poll.mockImplementationOnce(async () => {
+        const { id: project, repository } = store.project;
+        const observedAt = store.clock.now().toISOString();
+        state.github = replacement === 'failure'
+            ? { status: 'blocked', error, observedAt: '', issues: [], prs: [], runs: [],
+                directFailure: { project, repository, id: 'matching-mailbox-poll' } }
+            : { status: 'idle', error: '', observedAt, issues: [], prs: [], runs: [],
+                directObservation: { project, repository, observedAt } };
+        store.emit(replacement === 'failure' ? 'github-blocked' : 'github-observed', 'Synthetic mailbox result');
+        return undefined;
+    });
+    await engine.checkMail();
+    expect(active().map(item => item.id)).toEqual(replacement === 'failure' ? ['github'] : []);
+    expect(state.outbox.find(item => item.id === 'intake')?.status).toBe('resolved');
+    expect(conversationRecheck(read(), topic)).toBeUndefined();
+});
+
+test.each(['intake', 'github'] as const)('a competing read that arrives during the %s answer prevents dispatch', async action => {
+    const { engine, state, store, chat, followup } = fixture();
+    if (action === 'intake') {
+        delete state.github;
+        state.outbox = [];
+        Object.assign(state.intake, { status: 'blocked', error: 'First mailbox read failed' });
+    }
+    const message = chat.enqueue(request(action));
+    followup.mockImplementation(async () => {
+        if (action === 'intake') enqueueRequest(store, 'refresh');
+        else engine.requestMail();
+        expect(() => chat.enqueue(request(action))).toThrow('No check is available');
+        return reply;
+    });
+    await chat.pump();
+    expect(message).toMatchObject({ status: 'answered', recheckNote: expect.stringContaining('No check was queued') });
+    expect(state.coordination?.requests ?? []).toHaveLength(action === 'intake' ? 1 : 0);
+    expect(!!state.pendingMail).toBe(action === 'github');
+});
+
 test('a pilot resume stays with its own stage, authority, candidate, and outstanding work', async () => {
     const { chat, state, followup } = fixture('cec');
     const topic = { ...request('ticket:CEC-12:qa', 'CEC-12'), role: 'qa' as const };
