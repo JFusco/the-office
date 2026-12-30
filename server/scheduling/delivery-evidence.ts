@@ -165,7 +165,7 @@ function recoveryStage(job: TicketJob, request: HarnessRequest, run: WorkTime, c
     return (request.action !== 'resume-discovery' || run.role === 'lead') && readers[request.action]?.includes(run.stage);
 }
 
-function matchesClaim(store: Store, project: string, job: TicketJob, stop: string | undefined, visit: string, claim: WorkClaim, worker?: WorkTime) {
+function matchesClaim(store: Store, project: string, job: TicketJob, stop: string | undefined, episode: string | undefined, visit: string, claim: WorkClaim, worker?: WorkTime) {
     if (!claim.deliveryVisit) return false;
     const boundVisit = store.state.coordination?.deliverySetupVisits?.[claim.id] ?? claim.deliveryVisit;
     if (boundVisit === visit) return true;
@@ -175,7 +175,7 @@ function matchesClaim(store: Store, project: string, job: TicketJob, stop: strin
     if (worker.status !== 'completed' || !worker.endedAt || step?.stage !== job.stage) return false;
     const prior = job.steps.slice(0, -1);
     const original = { ...job, steps: prior };
-    if (claim.deliverySteps !== digest(prior) || boundVisit !== deliveryVisit(project, original, stop)) return false;
+    if (claim.deliverySteps !== digest(prior) || boundVisit !== deliveryVisit(project, original, stop, episode)) return false;
     if (step.workerId) return step.workerId === worker.id;
     // Ordinary closeout can append the native result without a worker ID on the step.
     const receipt = completedResult(store, worker);
@@ -229,8 +229,10 @@ export function deliveryEvidence(store: Store) {
     };
     return (job: TicketJob) => {
         const direct = claims.find(c => c.work.kind === 'delivery' && c.work.id === job.id && c.stage === job.stage);
-        const stop = job.stop?.at ?? (job.status === 'working' ? direct?.deliveryStop : undefined);
-        const visit = deliveryVisit(project, job, stop);
+        const clearedStop = !job.stop && job.status === 'working' ? direct : undefined;
+        const stop = job.stop?.at ?? clearedStop?.deliveryStop;
+        const episode = job.stop?.botRedo?.episode ?? clearedStop?.deliveryStopEpisode;
+        const visit = deliveryVisit(project, job, stop, episode);
         const savedRequests = requests.get(job.key) ?? [];
         const matches = savedRequests.filter(request =>
             (exactRequestVisit(request, visit) || !request.deliveryVisit && hasNativeVisit(request)) && originalJob(store, request) === job);
@@ -248,7 +250,7 @@ export function deliveryEvidence(store: Store) {
         const recovery = request && readerClaim(request);
         const directRun = workerOn(direct);
         const directWorker = direct && directRun && directStage(job, directRun, direct) ? directRun : undefined;
-        const directMatches = direct && matchesClaim(store, project, job, stop, visit, direct, directWorker);
+        const directMatches = direct && matchesClaim(store, project, job, stop, episode, visit, direct, directWorker);
         const worker = directMatches ? directWorker : request && readerFor(request);
         const last = job.steps?.at(-1);
         const advanced = !job.stop && last && last.stage !== job.stage && job.head && last.result.outcome === 'passed' &&

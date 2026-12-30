@@ -31,7 +31,8 @@ export interface DeliveryProgress extends TicketProgress {
 }
 
 /** A stop can recur on an unchanged head. Poll, board and heartbeat timestamps are deliberately absent. */
-export function deliveryVisit(project: string, job: TicketJob, stop = job.stop?.at) {
+export function deliveryVisit(project: string, job: TicketJob, stop = job.stop?.at, episode = job.stop?.botRedo?.episode) {
     return JSON.stringify([project, job.id, job.key, job.requestedAt, job.stage, job.head || job.candidateBase, job.mergeCommit,
-        stop, job.parked?.at, job.stoppedCard?.id, job.steps?.length, job.steps?.at(-1)?.workerId]);
+        stop, job.parked?.at, job.stoppedCard?.id, job.steps?.length, job.steps?.at(-1)?.workerId,
+        ...(episode === undefined ? [] : [episode])]);
 }

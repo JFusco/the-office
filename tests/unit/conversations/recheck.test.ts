@@ -66,7 +66,7 @@ function majorAdoption(store: Store, status: 'adopted' | 'blocked', issue = 42):
         } }) };
 }
 
-test('a major adoption stop can be answered while the matching delivery waits for repair', () => {
+test('a major adoption stop stays separate during a repair or a matching prerequisite wait', () => {
     const { store, state, chat } = fixture();
     const record = majorAdoption(store, 'blocked', 12);
     const job = state.coordination!.jobs![0];
@@ -76,7 +76,8 @@ test('a major adoption stop can be answered while the matching delivery waits fo
     store.clock = { ...store.clock, now: () => new Date(MARKED_AT) };
     markAwaitingRepair(state, store.project.id, { kind: 'delivery', id: job.id }, job.stage);
     expect(projectOutbox(state).some(item => item.id === 'ticket-job:stopped' && item.status === 'open')).toBe(true);
-    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
+    let scheduled: Parameters<typeof deliveryTeamQueue>[1] = [];
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, scheduled));
     chat.engine.agents.readWriterOutbox = outbox;
     const served = outbox().find(item => item.id === 'dependabot:41')!;
     expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toEqual([served]);
@@ -84,15 +85,28 @@ test('a major adoption stop can be answered while the matching delivery waits fo
     expect(served).toMatchObject({ ticket: 'GH-12', status: 'open' });
     expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
     const ledger = () => {
-        const [observation] = observeProjects([{ store }], () => [], store.clock.now()).observations;
-        return outboxItems(observation).map(item => item.subject.id);
+        const [observation] = observeProjects([{ store }], (_entry, lane) => lane === 'delivery' ? scheduled : [], store.clock.now()).observations;
+        return outboxItems(observation).filter(item => item.subject.id === served.id);
     };
-    expect(ledger()).toContain(served.id);
+    expect(ledger()).toHaveLength(1);
     delete state.coordination!.repairWaits!['delivery/stopped'];
+    const parent = { ...job, id: 'parent', key: 'GH-13', pr: 0, prUrl: '', existingPR: false, status: 'queued' } as const;
+    state.coordination!.jobs!.push(parent);
+    job.prerequisites = [{ target: { kind: 'delivery', projectId: store.project.id, id: parent.id },
+        condition: 'job-completed', evidence: '', observedAt: '' }];
+    const wait = { work: { kind: 'delivery', projectId: store.project.id, id: job.id }, stage: job.stage,
+        eligibility: { state: 'waiting', owner: 'Morgan', reason: 'Waiting for a prerequisite', nextCheckAt: MARKED_AT } } as const;
+    scheduled = [{ ...wait, stage: 'validate' }, { ...wait, work: { ...wait.work, projectId: 'another-project' } },
+        { ...wait, work: { ...wait.work, id: 'other-job' } }];
+    expect(ledger()).toHaveLength(0);
+    scheduled = [wait];
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url).map(item => item.id)).toEqual([served.id]);
+    expect(ledger()).toHaveLength(1);
+    scheduled = [];
     expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toMatchObject([
         { id: 'ticket-job:stopped', adoptionDecision: true },
     ]);
-    expect(ledger()).not.toContain(served.id);
+    expect(ledger()).toHaveLength(0);
 });
 
 test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answered before its tracker exists locally', status => {
@@ -115,8 +129,8 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
     expect(() => chat.enqueue(request(id))).toThrow('No check is available');
     const answer = (ticket: string) => chat.enqueue({ ...request(id, ticket), role: served.role,
         recheck: false, deliveryVisit: action().delivery?.visit });
-    const cli = (messageId: string = crypto.randomUUID()) => {
-        const snapshot = { outbox: outbox(), messages: state.messages };
+    const cli = (messageId: string = crypto.randomUUID(), shown = outbox()) => {
+        const snapshot = { outbox: shown, messages: state.messages };
         const preload = 'data:text/javascript,' + encodeURIComponent(`
             globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) : Response.json(${JSON.stringify(snapshot)});
         `);
@@ -135,6 +149,10 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
         const retry = cli(original.id);
         expect(retry.ticket).toBe('');
         expect(chat.enqueue(retry)).toBe(original);
+        const removed = cli(original.id, []);
+        expect(removed).toMatchObject({ ticket: '', actionId: id, role: original.to });
+        expect(removed).not.toHaveProperty('deliveryVisit');
+        expect(chat.enqueue(removed)).toBe(original);
         expect(state.messages).toEqual([original]);
     }
     const tracked = status === 'coalesced' ? answer('GH-42') : chat.enqueue(cli());

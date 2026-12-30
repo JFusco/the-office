@@ -631,11 +631,13 @@ test('retiring a declined major resolves its obsolete merge approval and preserv
     const { a, store, job, pull, read, delivery } = setup();
     job!.status = 'watching';
     job!.mergeApprovalRequired = true;
-    job!.steps.push({ stage: 'lead-pr', result: { outcome: 'passed', receipts: [] } } as never);
+    job!.reviewContext = { head: job!.head, issueUpdatedAt: '', prUpdatedAt: '', baseSha: '', target: 'main', step: 0 };
+    job!.steps.push({ stage: 'lead-pr', result: { outcome: 'passed', commit: job!.head, receipts: [] } } as never);
     const review = structuredClone(job!.steps);
     const other = { ...job!, id: 'other-approval', key: 'GH-22', pr: 22, prUrl: '', branch: 'unrelated' };
     delivery.jobs.push(other);
     store.emit('fixture', 'Approvals pending');
+    expect(store.state.outbox.find(item => item.id === 'merge-approval:' + job!.id)?.status).toBe('open');
     pull.state = 'open';
     await read();
     expect(job!.mergeApprovalRequired).toBe(true);

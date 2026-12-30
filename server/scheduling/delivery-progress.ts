@@ -37,14 +37,17 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
         if (job.status === 'completed') return verifiedCloseout(store, job)
             ? { visit, state: 'passed', phase: 'Finished · closeout verified', owner: '', next: '' }
             : progress('blocked', 'Stopped · completion unverified', 'Morgan', 'Verify the final closeout evidence.');
-        const decision = (next: string): DeliveryProgress =>
-            ({ ...progress('blocked', 'Needs your decision · ' + stage, 'You', next), decision: true });
+        const decision = (next: string, owner = 'You'): DeliveryProgress =>
+            ({ ...progress('blocked', 'Needs your decision · ' + stage, owner, next), decision: true });
         if (mergeApprovalActionable(job)) return decision('Review PR #' + job.pr);
         if (accepted && worker)
             return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
-        const recoveryWait = request?.status === 'queued' ? recoveryEligibility?.(request.id, request.action) : undefined;
-        if (recoveryWait?.state === 'waiting')
-            return progress('waiting', 'Waiting · ' + stage, recoveryWait.owner || 'Office', recoveryWait.reason);
+        const recovery = request?.status === 'queued' ? recoveryEligibility?.(request.id, request.action) : undefined;
+        if (recovery?.state === 'waiting')
+            return progress('waiting', 'Waiting · ' + stage, recovery.owner || 'Office', recovery.reason);
+        if (recovery?.state === 'blocked')
+            return recovery.cause === 'needs-decision' ? decision(recovery.reason, recovery.owner) :
+                progress('blocked', 'Stopped · ' + stage, recovery.owner, recovery.reason);
         if (request?.status === 'queued' || claimed && !worker)
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
         if (claimed && worker?.status === 'completed')
