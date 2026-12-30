@@ -28,6 +28,30 @@ function views(store: Store, scheduled: Parameters<typeof deliveryTeamQueue>[1] 
     return { progress, action, row, count: outboxSummary(snapshot).count, message: deliveryQuestion(snapshot, action) };
 }
 
+test('equally dated deliveries agree across the PM queue, ticket progress and Outbox', () => {
+    const f = fakeGitHub(), { store } = f;
+    const current = f.candidate({ id: 'job-z', requestedAt: STOPPED, status: 'blocked', stage: 'validate',
+        detail: 'QA needs a decision.', stop: { kind: 'authority', at: STOPPED } });
+    const other: TicketJob = { ...current, id: 'job-a', stage: 'implement', detail: 'Implementation stopped.',
+        stop: { kind: 'unclassified', at: STOPPED } };
+    store.state.coordination!.jobs!.push(other);
+    const teamQueue = deliveryTeamQueue(store, []);
+    const outbox = writerOutbox(store, store.state, teamQueue);
+    const snapshot = { ...store.state, teamQueue, outbox };
+    const row = pmQueueItems(snapshot).find(item => item.key === current.key)!;
+    const action = outbox.find(item => item.id === 'ticket-job:' + current.id)!;
+    expect(row).toMatchObject({ id: 'delivery:' + current.id, phase: action.delivery?.phase });
+    expect(action).toMatchObject({ status: 'open', delivery: { visit: teamQueue[0].progress!.visit } });
+    expect(outbox.find(item => item.id === 'ticket-job:' + other.id)?.status).toBe('resolved');
+    expect(ticketProgress(snapshot, store.project.id, current.key)).toEqual(action.delivery);
+    expect(ticketProgress(snapshot, store.project.id, current.key, row)).toEqual({ ...action.delivery, cause: row.detail });
+
+    const otherRow = { ...row, id: 'delivery:' + other.id, detail: other.detail };
+    expect(ticketProgress(snapshot, store.project.id, current.key, otherRow)).toEqual({
+        ...teamQueue[1].progress, cause: other.detail,
+    });
+});
+
 test('a question and its single answer cannot own delivery, bind another stop or clear a decision', async () => {
     const f = fakeGitHub(5, { onDisk: true }), { store, engine } = f;
     const job = f.candidate({ status: 'blocked', stage: 'validate', detail: 'Review the QA decision.', stop: { kind: 'authority', at: STOPPED } });

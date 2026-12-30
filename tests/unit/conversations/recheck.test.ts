@@ -66,12 +66,13 @@ function majorAdoption(store: Store, status: 'adopted' | 'blocked', issue = 42):
         } }) };
 }
 
-test('a major adoption stop stays separate during a repair or a matching prerequisite wait', () => {
+test.each(['major', 'ordinary'])('a %s adoption stop stays separate during a repair or a matching prerequisite wait', kind => {
     const { store, state, chat } = fixture();
     const record = majorAdoption(store, 'blocked', 12);
     const job = state.coordination!.jobs![0];
     Object.assign(job, { pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true,
         stop: { kind: 'unclassified', at: MARKED_AT } });
+    if (kind === 'ordinary') delete record.majorBranch;
     state.coordination!.adoptions = [record];
     store.clock = { ...store.clock, now: () => new Date(MARKED_AT) };
     markAwaitingRepair(state, store.project.id, { kind: 'delivery', id: job.id }, job.stage);
@@ -86,7 +87,11 @@ test('a major adoption stop stays separate during a repair or a matching prerequ
     expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
     const ledger = () => {
         const [observation] = observeProjects([{ store }], (_entry, lane) => lane === 'delivery' ? scheduled : [], store.clock.now()).observations;
-        return outboxItems(observation).filter(item => item.subject.id === served.id);
+        const adoptions = (items: ReturnType<typeof outboxItems>) => items.filter(item => item.subject.id === served.id);
+        const direct = adoptions(outboxItems(observation));
+        const withTray = { ...observation, readWriterOutbox: outbox };
+        expect(adoptions(outboxItems(withTray))).toEqual(direct);
+        return direct;
     };
     expect(ledger()).toHaveLength(1);
     delete state.coordination!.repairWaits!['delivery/stopped'];
@@ -107,6 +112,20 @@ test('a major adoption stop stays separate during a repair or a matching prerequ
         { id: 'ticket-job:stopped', adoptionDecision: true },
     ]);
     expect(ledger()).toHaveLength(0);
+    if (kind === 'ordinary') {
+        const independent = () => {
+            expect(outbox().some(item => item.id === served.id && item.status === 'open')).toBe(true);
+            expect(ledger()).toHaveLength(1);
+        };
+        record.issue = 19;
+        independent();
+        record.issue = 12;
+        job.prUrl += '/different';
+        independent();
+        job.prUrl = record.url;
+        state.coordination!.jobs!.push({ ...job, id: 'ambiguous' });
+        independent();
+    }
 });
 
 test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answered before its tracker exists locally', status => {

@@ -55,6 +55,30 @@ test('status notifications ignore tool chatter but announce handoffs, merge obse
  const switched=snapshot([{...job,status:'completed'}]);switched.project.id='cec';expect(deliveryChanges(before,switched)).toEqual([]);
 });
 
+test('Team Updates waits for projected verification before claiming delivery closeout',()=>{
+ const before=snapshot([job]);
+ const finished={...job,status:'completed',detail:'The issue and board closeout were verified.'};
+ const historical=snapshot([finished]);
+ const unverified={visit:'closeout',state:'blocked',phase:'Stopped · completion unverified',owner:'Morgan',next:'Verify the final closeout evidence.'};
+ const saved=(progress:typeof unverified)=>({...historical,teamQueue:[
+  {project:'other',job:finished,progress:{...progress,state:'passed'}},
+  {project:'brain',job:{...finished,id:'other'},progress:{...progress,state:'passed'}},
+  {project:'brain',job:finished,progress},
+ ]});
+ const blocked=saved(unverified);
+ expect(ticketUpdates(blocked)[0]).toMatchObject({status:'blocked',phase:unverified.phase,summary:'',next:expect.stringContaining(unverified.next)});
+ const stopped=deliveryChanges(before,blocked);
+ expect(stopped).toHaveLength(1);
+ expect(stopped[0]).toContain(unverified.phase);
+ expect(stopped[0]).not.toMatch(/Delivery complete|closeout verified/);
+ const passed=saved({...unverified,state:'passed',phase:'Finished · closeout verified',owner:'',next:''});
+ expect(ticketUpdates(passed)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});
+ expect(deliveryChanges(blocked,passed)[0]).toContain('issue and board closeout verified');
+ expect(deliveryChanges(passed,passed)).toEqual([]);
+ expect(ticketUpdates(historical)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});
+ expect(deliveryChanges(before,historical)[0]).toContain('Delivery complete');
+});
+
 test('a finished review with conflicts is waiting for repair, never presented as active review',()=>{
  const s=snapshot([{...job,status:'watching',stage:'lead-pr',pr:272,detail:'PR observation unavailable: read timed out',steps:[{stage:'lead-pr',result:{summary:'Review finished',blocker:'PR #272 has conflicts and remains draft.',findings:[{id:'merge-conflicts',status:'open'},{id:'draft-blocks-merge',status:'open'}]}}]}]);
  const r=ticketUpdates(s)[0];expect(r.status).toBe('waiting');expect(r.phase).toBe('Blocked · PR conflicts');expect(r.summary).toContain('conflicts');expect(r.next).toContain('Alex');expect(r.next).toContain('selected checks');expect(r.phase).not.toContain('Checking');

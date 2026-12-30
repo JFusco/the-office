@@ -1,5 +1,6 @@
 import { failedCheckDetail } from './failed-check-link';
 import { officeTime } from '../contracts/office-time';
+import { compareDeliveryJobs } from '../contracts/ticket-progress';
 import { activeImplementRefusal, refusalDetail } from './implement-refusal';
 import { ownerCompletionDetail } from './owner-completion-detail';
 import { subjectLabel } from '../office/without-identifiers';
@@ -43,7 +44,7 @@ export function waitingOnlyOnPrerequisites(rows: PMQueueItem[]) {
 export function pmQueueItems(snapshot: OfficeSnapshot) {
     const reviews = new Map((snapshot.pmQueue || []).map(r => [`${r.project}:${r.review.key}`, r]));
     const jobs = new Map((snapshot.teamQueue || []).filter(r => r.job.status !== 'cancelled')
-        .sort((a, b) => (a.job.requestedAt || '').localeCompare(b.job.requestedAt || ''))
+        .sort((a, b) => compareDeliveryJobs(a.job, b.job))
         .map(r => [`${r.project}:${r.job.key}`, r]));
     const rows: PMQueueItem[] = [];
     const queueDetail = (job: TicketJob, repository: string | undefined, project: string) =>

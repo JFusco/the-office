@@ -284,6 +284,27 @@ test.each(['delivery', 'adoption'] as const)('a coalesced %s stop survives start
     expect(currentOutbox(reopened)).toStrictEqual(original);
 });
 
+test('moving the listener check keeps the timestamp of an unobserved reservation stop', () => {
+    const { store, job, record } = fixture();
+    const stopped = job({ status: 'blocked', detail: 'Delivery stopped.' });
+    const listener = store.state.coordination!.listener;
+    listener.nextCheckAt = '2026-01-02T12:01:00Z';
+    const id = 'ticket-job:' + stopped.id;
+    const saveStop = () => saveOutbox(store).find(item => item.id === id)!;
+    const original = saveStop();
+    expect(record.reservationObservation).toBeUndefined();
+    expect(original.updatedAt).toBe(new Date(start).toISOString());
+
+    clockAt(store, later);
+    listener.nextCheckAt = '2026-01-02T12:05:00Z';
+    const schedule = 'The listener scheduled a project check for ' + officeTime(listener.nextCheckAt) + '.';
+    expect(saveStop()).toMatchObject({ updatedAt: original.updatedAt, detail: expect.stringContaining(schedule),
+        reservationDetail: expect.stringContaining(schedule) });
+
+    stopped.detail = 'The tracker now needs a decision.';
+    expect(saveStop()).toMatchObject({ updatedAt: new Date(later).toISOString(), detail: expect.stringContaining(stopped.detail) });
+});
+
 test('a replacement owns the reservation and keeps its first stop time through recovery', async () => {
     const { store, record, job, openPull, observe, actions, recoverOutbox } = fixture();
     const cancelled = job();

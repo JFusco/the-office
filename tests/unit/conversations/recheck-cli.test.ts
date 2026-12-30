@@ -81,6 +81,26 @@ test('a CLI retry keeps the saved human recipient and omits a revision for a leg
     });
 });
 
+test('ordinary CLI chat replays only the same ticket and request', () => {
+    const { store, engine, root } = fakeGitHub();
+    const chat = new Conversations(store, engine, root);
+    const id = crypto.randomUUID(), ticket = 'GH-5', body = 'What happened?';
+    const saved = chat.enqueue({ id, ticket, body });
+    const preload = 'data:text/javascript,' + encodeURIComponent(`
+        globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) :
+            Response.json(${JSON.stringify({ outbox: [], messages: [saved] })});
+    `);
+    const submit = (key: string) => {
+        const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'chat',
+            '--project', store.project.id, '--id', id, '--ticket', key], { encoding: 'utf8', input: body, timeout: 20000 });
+        expect(result.status, result.stderr).toBe(0);
+        return chat.enqueue(JSON.parse(result.stdout));
+    };
+    expect(submit(ticket)).toBe(saved);
+    expect(() => submit('GH-6')).toThrow('Message ID already belongs to a different request');
+    expect(store.state.messages).toEqual([saved]);
+});
+
 test('CLI delivery replies carry the displayed visit and exact retries carry the original visit', () => {
     const { store, engine, candidate, root } = fakeGitHub();
     const job = candidate({ status: 'blocked', stage: 'validate', detail: 'QA requires a decision.',

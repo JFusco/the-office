@@ -61,6 +61,7 @@ import { IncidentLedger } from '../incidents/incident-ledger';
 import { ResumeControl } from '../incidents/repair/resume-control';
 import { observeProjects } from '../incidents/observe-projects';
 import { syncIncidents } from '../incidents/sync-incidents';
+import type { OutboxObservation } from '../incidents/sources/outbox-items';
 import type { DisplayReading } from '../incidents/display-installation';
 import { storeTimings } from '../store/store-timings';
 import { timedStep } from './step-timings';
@@ -93,7 +94,12 @@ export class Offices {
     observeIncidents(now = new Date(), display?: DisplayReading | null) {
         if (this.fenced()) return;
         const projects = observeProjects([...this.entries.values()], (entry, lane) => this.projection(entry, lane), now);
-        return syncIncidents(this.incidents, { ...projects, display }, now);
+        const observations = projects.observations.map((observation): OutboxObservation => {
+            const { store } = this.entries.get(observation.projectId)!;
+            return { ...observation, readWriterOutbox: () => writerOutbox(store, observation.state,
+                deliveryTeamQueue(store, observation.progression, this.sessions)) };
+        });
+        return syncIncidents(this.incidents, { ...projects, observations, display }, now);
     }
     /** Ticks and HTTP writes that started before the fence was taken; health reports busy until they end. */
     operations = new InFlightOperations();

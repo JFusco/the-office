@@ -1,6 +1,9 @@
 import type { ExpectedWait } from '../../../src/contracts/incidents';
-import type { OfficeSnapshot } from '../../../src/shared';
+import { compareDeliveryJobs } from '../../../src/contracts/ticket-progress';
+import type { HumanAction, OfficeSnapshot } from '../../../src/shared';
+import { mergeApprovalActionable } from '../../../src/work/work-summary';
 import { projectOutbox } from '../../conversations/outbox';
+import { matchingAdoptionDelivery } from '../../conversations/reservation-outbox';
 import { touchesUnsettled } from '../../operations/stale-records';
 import { boundedEvidence } from '../bounded-evidence';
 import { normalizeCause } from '../normalize-cause';
@@ -10,6 +13,11 @@ import { stoppedCoverage } from '../stopped-coverage';
 import { outboxCoverage } from './outbox-coverage';
 import { stoppedRecord } from './stopped-record';
 import { stoppedWork } from './stopped-work';
+
+export interface OutboxObservation extends ProjectObservation {
+    /** The live tray, including scheduler and worker evidence, when observing from the Office. */
+    readWriterOutbox?: () => HumanAction[];
+}
 
 /** Outbox items another collector already reads from their source record. */
 const COVERED = ['ticket-job', 'checkpoint', 'maintenance', 'maintenance-blocker', 'assignment-listener', 'intake', 'azure', 'github', 'message', 'merge-notice', 'merge-approval'];
@@ -36,7 +44,7 @@ function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string
  * holds none of their records (see `outboxCoverage`), and a kept ticket or review item is bound to its
  * record: its saved stop, head and last run, which it takes in, and the record's unsettled writes.
  */
-export const outboxItems: IncidentCollector = observation => {
+export const outboxItems: IncidentCollector = (observation: OutboxObservation) => {
     const { projectId, provider, state, unsettled, now, retry } = observation;
     // Read directly, the collector reads stopped work itself; the sync supplies what stopped work reported this pass.
     const covered = observation.covered ?? stoppedCoverage(observation, stoppedWork(observation), [], new Set());
@@ -48,6 +56,8 @@ export const outboxItems: IncidentCollector = observation => {
     try { progression = observation.progression; }
     catch { progression = []; }
     const jobs = new Map(state.coordination?.jobs?.map(job => [job.id, job]));
+    const ordinaryAdoptions = new Map((state.coordination?.adoptions || []).filter(record => !record.majorBranch)
+        .map(record => ['dependabot:' + record.pr, record]));
     const prerequisiteWaits = new Set<string>();
     for (const { work, stage, eligibility } of progression) {
         if (work.projectId !== projectId || work.kind !== 'delivery' || eligibility.state !== 'waiting') continue;
@@ -56,15 +66,41 @@ export const outboxItems: IncidentCollector = observation => {
             job.prerequisites?.length && observation.dependency(job.prerequisites)?.state === 'waiting'))
             prerequisiteWaits.add('ticket-job:' + work.id);
     }
-    return projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, {
+    const reservationReads = {
         // Stopped work can be unreadable while the Outbox is still the only source for an intake review.
         activeWork: () => progression.filter(item => item.eligibility.state === 'running').map(item => item.work),
-        keepAdoptionSeparate: id => prerequisiteWaits.has(id),
+        keepAdoptionSeparate: (id: string) => prerequisiteWaits.has(id),
         deliveryStops,
-    })
+    };
+    const items = projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, reservationReads);
+    let served: HumanAction[] | undefined;
+    let filtered: HumanAction[] | undefined;
+    function coveredAdoption(item: HumanAction) {
+        const record = ordinaryAdoptions.get(item.id);
+        if (!record) return false;
+        const job = matchingAdoptionDelivery(record, [...jobs.values()]);
+        if (!job || item.ticket && item.ticket !== job.key) return false;
+        const id = 'ticket-job:' + job.id;
+        const openDelivery = (action: HumanAction) => action.id === id && action.status === 'open';
+        if (observation.readWriterOutbox) {
+            served ??= observation.readWriterOutbox();
+            return served.some(openDelivery) && !served.some(action => action.id === item.id && action.status === 'open');
+        }
+        // Direct ledger readings can still establish coverage from an open current stop and the matching scheduler entry.
+        const candidates = [...jobs.values()].filter(candidate => candidate.key === job.key && candidate.status !== 'cancelled');
+        if (mergeApprovalActionable(job) || candidates.every(candidate => candidate.requestedAt) &&
+            candidates.some(candidate => compareDeliveryJobs(candidate, job) > 0)) return false;
+        const eligibility = progression.find(entry => entry.work.projectId === projectId && entry.work.id === job.id &&
+            entry.work.kind === 'delivery' && entry.stage === job.stage)?.eligibility;
+        if (prerequisiteWaits.has(id) || eligibility?.state === 'running' ||
+            eligibility?.state === 'waiting' && (eligibility.nextCheckAt || eligibility.writerQuotaWait)) return false;
+        filtered ??= deliveryStops ? projectOutbox(state, now, deliveryStops.reads, deliveryStops.retries) : items;
+        return filtered.some(openDelivery);
+    }
+    return items
         .filter(item => {
             const kind = item.id.split(':')[0];
-            if (item.status !== 'open') return false;
+            if (item.status !== 'open' || kind === 'dependabot' && coveredAdoption(item)) return false;
             // A ticket or intake review stopped work does not hold, such as a blocked mailbox epic or a review whose job took over, has no other reader.
             return FALLBACK.includes(kind) ? !outboxCoverage(state, projectId, item.id, covered) : !COVERED.includes(kind);
         })
