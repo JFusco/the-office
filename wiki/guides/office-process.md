@@ -254,19 +254,119 @@ when the Office has no work in progress for it.
 The explanation grants no permission to admit another upgrade or change
 GitHub, and a missing PR in a list proves neither a merge nor a decline.
 
+For an owner merge, the Office checks the original tracker and its latest
+closure, the final PR head and the commit that reached the target. A manual
+tracker closure also needs GitHub's link back to this PR. A later green
+commit cannot stand in for passing push checks on the merge itself. The
+Office keeps the first failed result when checks run again. A changed head
+does not inherit earlier QA. The Office compares a clean integration when
+the historical inputs are available and reports a conflicting tree.
+The Office then checks the original assignment and other projects for work
+that still depends on it. It confirms the evidence again before recording
+an owner merge and releasing that upgrade's place. It keeps prior QA,
+notices, time records, checkout cleanup and board history intact.
+
+When the project owner closes the PR without merging it and the matching
+tracker is closed, the Office records **Declined**. It checks the latest
+close event and any reopening. An unmerged PR needs no push checks. Neither
+owner outcome grants Office QA, merge or closeout credit. A changed head
+or later refusal keeps the original place until the outcome is verified.
+The Office checks the receipt before admitting one successor, including
+when an earlier refusal qualifies again. A later conflicting observation
+needs a follow-up and never cancels work already admitted.
+
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
 positive test and a negative control. The harness exports both revisions,
 installs frozen dependencies with install scripts disabled and runs the
 same Node or Vitest tests in disposable copies on the Office Mac. It denies
 network during test execution and checks both cases passed on each revision.
-A separate
-read-only Lead checks release notes, breaking changes, migration work,
+
+QA supplies a canonical relative test path and exact leaf title for each
+case, with the same runner for both. Select `node`, `vitest` or `vitest-node`
+for a named Node project. The harness compares each file's bytes across
+revisions, after installation and after execution. It uses Node test events
+or Vitest's JSON report to require one passing leaf in that exact file.
+A skipped, todo or duplicated leaf cannot count, even in a different
+nested suite in the same file. TAP remains available for diagnosis.
+Version 2 receipts bind both observations to their runner, test hashes,
+candidate, side and revision. Merge preflight reopens the pair and its
+seal. Existing unversioned pairs keep their original seal calculation.
+
+Existing tests come first. Supplemental QA defaults to off. Enabling
+`OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
+A read-only QA worker can return one `missing-coverage` check with its
+specific gap repeated as the blocker. The Office keeps the blocked
+result and reserves at most two proposals per job and candidate on the
+validate lane. Each new assignment gets its own claim. The Office
+rechecks ownership, holds, prerequisites, pending writes and the
+candidate before dispatch and acceptance.
+
+A restart verifies a saved coverage refusal, proposal or completed pair
+before assigning more work. The harness also recovers a verified installation
+or test failure and uses the same disposition as the live run. This includes
+an interrupted checkpoint when the saved diagnostic matches the command and
+its process group has stopped.
+An authorized requeue can reuse the same reservation after an environment
+stop or confirmed termination of an
+incomplete run. An invalid proposal, failed or incomplete baseline test,
+or another explicit gap can spend the second attempt. QA receives bounded
+validation feedback or the previous proposal and a pointer to private
+diagnostics. Redrafting cannot reset the allowance. IT sees an environment
+follow-up with the saved diagnostic while that stop is current. An
+after-side regression goes to the PM for an authorized writer. An
+incomplete after-side result also needs PM assessment. A failed QA verdict
+with completion proof ends the attempt before execution and keeps the
+worker's reason. An ineligible passing verdict also ends the attempt and
+records the reported concern or the eligibility rule it failed. Exhaustion
+leaves one decision for the PM.
+
+QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
+JSON or text fixtures. The proposal is limited to 32 KiB. After each
+frozen installation the harness creates a fresh `office-qa`
+directory in the isolated copy, verifies identical bytes and runs the tests
+without network access. It keeps the proposal, expected behavior, file
+hashes, runtime and both observations with the job. The harness records
+receipt and failure-diagnostic hashes as it writes them. The merge check
+reopens the original refusal, any failed baseline, the worker proofs and
+the paired results. Independent review must check that both cases exercise
+the affected behavior. Proposals grant no rights to change the project or
+its PR.
+
+A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
 stops delivery. The merge stage and its final preflight reopen the worker
 receipts and evidence for this candidate. Changed inputs, including a bot
 rebase or an advanced target, require fresh assessments. The existing bot
 redo, merge permissions and post-merge Actions checks still apply.
+
+A local QA stop names the installation or test command and the revision
+before or after the upgrade. Open `stop.localQA.diagnostic` relative to the
+private `ticket-work/<job>/` directory. Each attempt saves bounded, redacted
+stdout and stderr under `major-checks-<id>/diagnostics/`, outside the
+disposable checkout. Compare the pinned pnpm, Node executable, command,
+cases, exit or signal and process-group outcome. Check stdout for failing
+TAP even when stderr is empty. A failing sibling blocks the entire file.
+Only passing tests produce `before.json` and `after.json` for Lead.
+
+Each sandbox command has its own process-group record. Before a new QA
+assignment, the harness checks that the previous command's group has
+stopped. An interrupted launch with neither a recorded group nor a confirmed
+pre-dispatch refusal stays blocked for operator investigation. An interrupted
+older record shared by several commands also requires investigation because
+its group may belong to an earlier command.
+
+Read back unsettled provider writes against their original operations.
+A retained `major-checks-refused` or `major-review-refused` result holds
+the job for that read-back or operator intervention. PR reassessment
+leaves the original receipt pending. An incomplete read-only Lead review can
+use the existing operator-authorized PR reassessment. For a local QA
+failure, inspect the first failing command and correct the fixture, tool
+availability or source through its owning project. Keep tests offline with
+a private HOME. A timeout or interruption grants no retry. When authorized,
+use the existing `prepare-pr` route for the inactive PR. The next QA assignment gets the
+last intact diagnostic for the same candidate as untrusted evidence.
+Both revisions must pass again before independent review and merge.
 
 Before requeuing a major merge on passing checks, the observer verifies the
 live target, companion issue and both test-merge parents. A mismatch keeps
@@ -318,8 +418,9 @@ missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 A card add whose result was not confirmed (a lost response, or a restart mid-write) stays
 uncertain, and a later pass that finds the card on the board takes it without returning to that
-add. Once the adoption is `adopted` or `withdrawn`, or an alert record (below) is `tracked` or
-`resolved`, each full assignment poll reads the board the add targeted, under the add's saved
+add. Each full assignment poll reads the board for an `adopted` or `withdrawn` adoption,
+a `blocked` or `refused` major with a saved admission, or a `tracked` or `resolved` alert.
+The read targets the original board and uses the add's saved
 writer, after alert tracking and before discovery (`server/delivery/intake/settle-card-adds.ts`).
 Exactly one card for the issue settles the add as verified; nothing is sent again. A missing card,
 more than one, or a failed read leaves it uncertain, and that add is read again 15 minutes later
@@ -1691,9 +1792,12 @@ Ready promotion. Moving the card back to Backlog does.
 | Native helper survives / output missing | Retain claim, failure and original evidence; supported reconciliation only | No success assertion, unrelated kill or repeated investigation loop |
 
 When a delivery stage, ticket stage or harness request stops on an error, the harness records
-why on the record (`stop.kind`: provider checks, PR not ready, closed source, uncertain effect, transient read,
-pause, hold, authority, release marker or unclassified). The label is for counting stops (`pnpm office baseline`);
-it changes no status and grants no retry, resume or authority.
+why on the record. The values of `stop.kind` are provider checks, PR not ready, closed source,
+uncertain effect, transient read, pause, hold, authority, release marker, local QA or unclassified.
+The `local-qa` kind counts timeouts, interruptions and surviving helpers as `interrupted`.
+Other local QA outcomes, including install and test failures, count as `failed`.
+“Unresolved external writes require readback” is saved as `uncertain-effect` and counts as
+`unconfirmed`. These labels support `pnpm office baseline` and grant no retry, resume or authority.
 
 A handoff of an existing pull request that was merged, with its issue closed as completed, outside the
 Office is retired by the harness from provider reads alone (`server/delivery/recovery/retire-external-delivery.ts`):

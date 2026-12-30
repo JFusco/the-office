@@ -6,7 +6,7 @@ import type { BlockedCause, StopReason } from '../../src/contracts/work';
  * whose question never went out says nothing. A hold, missing authority and a release-marker refusal wait on a person, a write
  * of unknown outcome is unconfirmed, a pause is a pause. Nothing is read from a blocker's wording.
  */
-export function stopCause(record: { parked?: { published?: boolean; release?: unknown }; stop?: Pick<StopReason, 'kind'> }): BlockedCause | undefined {
+export function stopCause(record: { parked?: { published?: boolean; release?: unknown }; stop?: Pick<StopReason, 'kind' | 'localQA'> }): BlockedCause | undefined {
     if (record.parked?.published) return record.parked.release ? 'dependency' : 'needs-decision';
     switch (record.stop?.kind) {
         case 'hold': case 'authority': return 'needs-decision';
@@ -14,6 +14,7 @@ export function stopCause(record: { parked?: { published?: boolean; release?: un
         case 'release-marker': return 'needs-decision';
         case 'uncertain-effect': return 'unconfirmed';
         case 'paused': return 'paused';
+        case 'local-qa': return ['timeout', 'interrupted', 'surviving-helpers'].includes(record.stop.localQA?.outcome ?? '') ? 'interrupted' : 'failed';
         default: return undefined;
     }
 }

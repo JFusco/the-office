@@ -178,7 +178,7 @@ export class GitHubDelivery {
     async reconcileBaseUpdate(key: string) { return reconcileBaseUpdate.call(this, key); }
     async reconcileCloseout(key: string) { return closeout.reconcileCloseout.call(this, key); }
     /** Observation reads a recovering bot PR through a call-local reader (`repairs/bot-redo/recovery-reader.ts`). */
-    async observe(dependencyStores?: () => DependencyStores) { return observe.call(withRecoveryReader(this), dependencyStores); }
+    async observe(dependencyStores?: () => DependencyStores, inventory?: import('../intake/shared-pr-inventory').PullInventory | false) { return observe.call(withRecoveryReader(this), dependencyStores, inventory); }
     async queueConflictRepair(key: string, reason: 'conflicts' | 'ci' = 'conflicts') { return queueConflictRepair.call(this, key, reason); }
     async queueCIRepair(job: TicketJob) { return queueCIRepair.call(this, job); }
     async recoverMergeCI(job: TicketJob) { return recoverMergeCI.call(this, job); }
@@ -219,7 +219,7 @@ export class GitHubDelivery {
             if(job.savedPrerequisiteHandoff&&!await requireSavedPrerequisites(this,job)){
                 job.status='queued';job.detail='Independent review waits for fresh verified prerequisite merge';return;
             }
-            if (await routeAutomationMerge(this, job)) return;
+            if (await routeAutomationMerge(this, job, stores)) return;
             await inspectMetadataPark(this, job);
             if (recoveredBoard) await recoveredBoard.verify();
             await new ProjectProgress(this.store, this.execute).reconcile(job);

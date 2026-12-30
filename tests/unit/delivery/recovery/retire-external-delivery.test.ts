@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { Store } from '../../../../server/store/store';
 import { projectById } from '../../../../server/office/projects';
 import { coordination } from '../../../../server/scheduling/coordination';
+import { retireExternalDeliveries } from '../../../../server/delivery/recovery/retire-external-delivery';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { pmQueueItems } from '../../../../src/work/pm-queue';
 import { workKey, type TicketJob } from '../../../../src/shared';
@@ -131,4 +132,27 @@ test.each(['paused', 'worktree', 'worker', 'effect', 'claim', 'board', 'merge', 
         await a.delivery.observe();
         expect(a.job.status).toBe('blocked');
         expect(a.execute).not.toHaveBeenCalled();
+    });
+
+test.each(['unrelated refusal', 'other tracker', 'admitted during read', 'matching admitted'] as const)(
+    'external retirement respects the original ownership for %s', async scenario => {
+        const { delivery, job, store, pull, execute } = fixture();
+        job.branch = pull.head.ref = 'renovate/office-major-release';
+        Object.assign(pull, { merged: true, merged_by: { login: 'JFusco', type: 'User' } });
+        const reserve = () => store.state.coordination!.adoptions = [{
+            id: 'major', bot: 'pin-courier', pr: job.pr, issue: scenario === 'other tracker' ? 125 : scenario === 'unrelated refusal' ? 0 : 126,
+            title: '', url: job.prUrl, majorBranch: job.branch, detail: '', at: '',
+            status: scenario === 'unrelated refusal' ? 'refused' : 'adopted',
+        }];
+        if (scenario === 'admitted during read') {
+            const original = execute.getMockImplementation()!;
+            execute.mockImplementation(async (program, args) => {
+                if (args[1]?.endsWith('/issues/126')) reserve();
+                return original(program, args);
+            });
+        } else reserve();
+        await retireExternalDeliveries(delivery);
+        const retires = scenario === 'unrelated refusal' || scenario === 'other tracker';
+        expect(job.status).toBe(retires ? 'cancelled' : 'blocked');
+        expect(job.steps.some(step => step.stage === 'external-delivery-readback')).toBe(retires);
     });

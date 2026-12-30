@@ -30,8 +30,12 @@ export function workerFailure(program: string, code: number | null, stdout: stri
 export class CommandFailure extends Error {
     /** The runner interrupted the process to stop it; anything it reported afterwards answers that interrupt, not its assignment. */
     interrupted = false;
+    /** The command's total deadline initiated termination. Its write disposition is unchanged. */
+    declare timedOut?: true;
     /** Nonzero exit observed without a signal, runner stop, or surviving process group. */
     declare nativeExitCode?: number;
+    /** The message incorporates command output that the runner had already clipped. */
+    declare messageFromOutput?: true;
     /** Only from a terminal provider protocol refusal at a clean nonzero exit. */
     declare schemaRefused?: true;
     declare contractId?: string;

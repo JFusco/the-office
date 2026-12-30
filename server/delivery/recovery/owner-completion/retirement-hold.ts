@@ -1,4 +1,4 @@
-import type { TicketJob } from '../../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../../src/shared';
 import { freezeReads } from '../../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../../incidents/repair/repair-freeze';
 import { pendingCoveredBinding } from '../../closeout/covered-alert/pending-binding';
@@ -79,6 +79,6 @@ export function* retirementReasons(delivery: GitHubDelivery, job: TicketJob, sto
  * The claims ever taken on this job and the Effects that name its ticket, as they stand. One that starts and
  * ends while the issue is read changes nothing on the job itself; comparing these before and after shows it.
  */
-export function retirementRecords(store: Store, job: TicketJob) {
-    return { claims: originalAlertClaimRows(store, job).map(row => [row.id, row.body]), effects: settledWrites(store, job).map(effect => [effect.id, effect.status]) };
+export function retirementRecords(store: Store, job: TicketJob, accountedFor?: (effect: EffectIntent) => boolean) {
+    return { claims: originalAlertClaimRows(store, job).map(row => [row.id, row.body]), effects: settledWrites(store, job, accountedFor).map(effect => [effect.id, effect.status]) };
 }

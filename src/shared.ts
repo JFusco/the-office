@@ -429,6 +429,11 @@ export interface TicketJob {
         /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
         planningSha256?: string;
         major?: { candidate: string; root: string; seal: string };
+        supplementalQA?: { candidate: string; number: number; origin: string; originRoot: string; source: string; queuedAt: string;
+            state: 'queued' | 'running' | 'passed' | 'failed'; root?: string; claim?: string; execution?: string; worker?: string;
+            artifacts?: Record<string, string> };
+        supplementalRefusal?: { candidate: string; root: string; source: string };
+        supplementalEnvironment?: { attempt: number; diagnostic: string };
         /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
@@ -516,6 +521,9 @@ export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: str
     majorBranch?: string;
     /** Last material observation only. Never grants admission or merge authority. */
     reservationObservation?: import('./contracts/major-reservation').ReservationObservation;
+    majorAdmission?: { order: number; head?: string };
+    majorSettlement?: import('./contracts/major-settlement').MajorSettlement;
+    majorFollowup?: string;
     /** Each conflicted head of this PR and its bot-owned redo (`server/delivery/repairs/bot-redo/`). */
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a Dependabot command or Renovate's own rebase control. */

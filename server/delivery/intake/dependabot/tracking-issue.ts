@@ -30,7 +30,7 @@ export function ownTracking(i: any, pr: number, bot = 'dependabot', authors: rea
         (!repository || i.html_url === `https://github.com/${repository}/issues/${i.number}`);
 }
 
-function trackingIssueMatcher(store: Store, pr: number, known: number, bot: string, creating?: string) {
+function trackingIssueMatcher(store: Store, pr: number, known: number, bot: string, creating?: string, settlementOwners?: readonly string[] | null) {
     const central = bot === 'pin-courier' && centralCompanionHandoff(store.project.repository);
     const author = known ? trackingIssueAuthor(store, known, pr, bot) : undefined;
     return (i: any) => {
@@ -43,7 +43,7 @@ function trackingIssueMatcher(store: Store, pr: number, known: number, bot: stri
         if (attempted && attempted.dispatchedAt && savedAuthor(attempted) !== login) return false;
         const separated = separateCreate(store, i, issueTarget(store, pr, bot), creating);
         const original = store.getEffect<{ assignees: string[] }>(assignmentIntent(store, i.number));
-        const recorded = store.state.coordination?.jobs?.find(job => job.key === `GH-${i.number}` && job.pr === pr && job.status !== 'cancelled')?.admittedAssignees;
+        const recorded = settlementOwners !== undefined ? settlementOwners : store.state.coordination?.jobs?.find(job => job.key === `GH-${i.number}` && job.pr === pr && job.status !== 'cancelled')?.admittedAssignees;
         const owners = recorded ?? (original?.status === 'verified' ? original.payload.assignees : [HISTORICAL_ASSIGNEE]);
         const marked = typeof login === 'string' && (separated && !!creating || ownTracking(i, pr, bot, [login], store.project.repository, owners));
         if (creating && !marked && discoveredAuthor(store, 'github-issue-create', login, i.created_at) !== 'foreign')
@@ -61,8 +61,8 @@ function trackingIssueMatcher(store: Store, pr: number, known: number, bot: stri
 }
 
 /** A historical tracker may already be closed. Use the same identity proof as adoption. */
-export function pinCourierTracker(store: Store, issue: any, pr: number, number: number): boolean {
-    return issue?.number === number && trackingIssueMatcher(store, pr, number, 'pin-courier')(issue);
+export function pinCourierTracker(store: Store, issue: any, pr: number, number: number, settlementOwners?: readonly string[] | null): boolean {
+    return issue?.number === number && trackingIssueMatcher(store, pr, number, 'pin-courier', undefined, settlementOwners)(issue);
 }
 
 export function knownDependabotTracker(store: Store, issue: any, pr: number, number: number): boolean {

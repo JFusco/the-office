@@ -1,4 +1,5 @@
 import { maintenanceIntakeOwner } from '../../maintenance/intake-owner';
+import { majorTurn } from './dependency-bots/major-lane';
 import { handsOff } from '../harness/scope';
 import { assessmentEnabled, latestAssessment, needsPromotionSuccessor } from '../../features/handoff/disposition-store';
 import { intakeDisposition } from '../../features/handoff/intake-disposition';
@@ -42,6 +43,9 @@ export function intakeControls(context: IntakeContext, input: IntakeRequest, now
     if (job && !(linkedPR && job.pr === linkedPR && job.existingPR && ['queued','watching'].includes(job.status)))
         return { status: 'owned', detail: `Office delivery ${job.id} owns ${input.key} at ${job.stage}${job.pr ? ` (PR #${job.pr})` : ''}.`, owner: job.id };
     const adoption = state.adoptions?.find(a => a.issue && `GH-${a.issue}` === input.key);
+    if (adoption?.bot === 'pin-courier' && adoption.majorBranch && adoption.status === 'adopted' &&
+        !majorTurn(state.adoptions ?? [], state.jobs ?? [], adoption.pr))
+        return { status: 'held', detail: `PR #${adoption.pr} is waiting for the previous major upgrade to finish.`, owner: '' };
     if (adoption && !(promoting && state.triage && adoption.status === 'adopted') && !(linkedPR && adoption.pr === linkedPR && adoption.status === 'adopted'))
         return { status: 'held', detail: `${input.key} tracks ${adoption.bot || 'Dependabot'} PR #${adoption.pr}; it is delivered through that PR, never as new development.`, owner: '' };
     const pilot = store.state.tickets.find(ticket => ticket.key === input.key && ticket.pilot);

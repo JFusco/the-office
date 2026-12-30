@@ -17,13 +17,31 @@ export function majorClosed(record: DependabotAdoption, jobs: TicketJob[]) {
             step.result.outcome === 'passed' && step.result.commit === job.mergeCommit));
 }
 
-/** Admission order is durable. An absent job, a failed repair or an unverified merge keeps the slot. */
+/** A failed requalification cannot undo an earlier admission. A refusal alone proves no admission. */
+export function admittedMajor(record: DependabotAdoption, jobs: TicketJob[]) {
+    return !!record.majorAdmission || record.status === 'adopted' ||
+        !!record.issue && jobs.some(job => job.existingPR && job.pr === record.pr && job.key === `GH-${record.issue}` &&
+            job.prUrl === record.url && (!job.branch || job.branch === record.majorBranch));
+}
+
+export function holdsMajor(record: DependabotAdoption, jobs: TicketJob[]) {
+    return record.bot === 'pin-courier' && !!record.majorBranch && !record.majorSettlement && record.status !== 'withdrawn' &&
+        (record.status !== 'refused' || admittedMajor(record, jobs)) && !majorClosed(record, jobs);
+}
+
+/** Preserve original array order for historical admissions. A requalifying refusal acquires a new place. */
+export function admitMajor(records: DependabotAdoption[], record: DependabotAdoption, head?: string, historical = record.status === 'adopted') {
+    if (record.majorAdmission || !record.majorBranch || record.bot !== 'pin-courier') return;
+    const courier = records.filter(r => r.bot === 'pin-courier');
+    const order = historical ? courier.indexOf(record) + 1 :
+        1 + Math.max(courier.length, ...courier.map(r => r.majorAdmission?.order ?? 0));
+    record.majorAdmission = { order, ...(head && { head }) };
+}
+
 export function majorTurn(records: DependabotAdoption[], jobs: TicketJob[], pr: number) {
-    for (const record of records) {
-        if (!record.majorBranch || record.bot !== 'pin-courier') continue;
-        if (record.pr === pr) return true;
-        if (record.status === 'refused' || record.status === 'withdrawn') continue;
-        if (!majorClosed(record, jobs)) return false;
-    }
-    return true;
+    const courier = records.filter(r => r.bot === 'pin-courier');
+    const active = courier.filter(r => holdsMajor(r, jobs));
+    const order = (r: DependabotAdoption) => r.majorAdmission?.order ?? courier.indexOf(r) + 1;
+    const first = active.sort((a, b) => order(a) - order(b))[0];
+    return !first || first.pr === pr && active.filter(r => r.pr === pr).length === 1;
 }

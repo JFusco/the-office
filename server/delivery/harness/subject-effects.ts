@@ -2,7 +2,7 @@ import type { Store } from '../../store/store';
 import type { EffectIntent, TicketJob } from '../../../src/shared';
 
 /** Look beyond the job work key: assignment, accounting and board work can have their own work and attempt IDs. */
-export function subjectEffects(store: Pick<Store, 'db' | 'project'>, job: TicketJob, additional: string[] = [],
+export function subjectEffects(store: Pick<Store, 'db' | 'project'>, job: Pick<TicketJob, 'id' | 'key' | 'branch' | 'head' | 'worktree' | 'boardUpdates'>, additional: string[] = [],
     { populatedOnly = false, boardAliases = true, boardHeadAlias = true } = {}) {
     const url = 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3);
     const ids = new Set([job.key, job.id, job.branch, job.worktree, url, ...additional]);
