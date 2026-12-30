@@ -2,7 +2,7 @@ import { providerNotice } from './ProviderObservation';
 import {recoveryLanguage} from './recovery-language';
 import { officeTime } from '../contracts/office-time';
 import {useLiveTiming} from '../timing/useLiveTiming';
-import {ROLE_NAMES} from '../shared';
+import {githubInventoryMatchesProject,ROLE_NAMES} from '../shared';
 import {deliveryRepairProjection} from './delivery-repair-projection';
 import {retryNext} from './retry-label';
 import type {OfficeSnapshot,TicketJob} from '../shared';
@@ -20,6 +20,7 @@ const following:Record<TicketJob['stage'],string>={'ci-recovery':'Morgan assigns
 const writerOf=(snapshot:OfficeSnapshot,job:TicketJob)=>snapshot.teamQueue?.find(r=>r.project===snapshot.project?.id&&r.job.id===job.id)?.writerRecovery;
 const stopped=(job:TicketJob)=>['blocked','interrupted'].includes(job.status);
 export function ticketUpdates(snapshot:OfficeSnapshot){
+ const inventory=githubInventoryMatchesProject(snapshot)?snapshot.github:undefined;
  const rows=new Map<string,{key:string;title:string;status:string;phase:string;summary:string;next:string;at:string;workerActive?:boolean}>();
  for(const r of snapshot.coordination?.listener.reviews||[])rows.set(r.key,{key:r.key,title:r.summary,status:r.retry?.nextAt?'retrying':r.status,phase:r.status==='working'?'Morgan’s intake':'Intake',summary:readablePreview(r.detail,160),next:intakeAction(r)||(r.status==='queued'?'Morgan checks this after the current delivery.':r.status==='working'?'Check ownership and choose the next delivery step.':['blocked','interrupted'].includes(r.status)?nextLine(r.owner||ROLE_NAMES.pm):'Intake finished; see delivery or the project pickup rule.'),at:r.endedAt||r.startedAt||r.queuedAt});
  for(const r of rows.values())if(r.status==='working'){
@@ -39,7 +40,7 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
   const wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
   const writer=writerOf(snapshot,j),action=deliveryAction(j,writer,parkPickup(snapshot));
   const queuedWriter=j.status==='queued'&&!j.ciFollowupKey&&!j.retry?.nextAt&&!j.dependsOnPR&&writer?.queuedWait?writer:undefined;
-  rows.set(j.key,{key:j.key,title:snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery',workerActive,status:j.ciFollowupKey?'waiting':wait?wait.blocked?'blocked':'waiting':j.retry?.nextAt?'retrying':j.dependsOnPR?'waiting':j.status,phase:reconciling?`Delivery blocked · ${workerName} ${workerActive?'checks saved work':'last confirmed'}`:j.ciFollowupKey?`Waiting for CI repair ${j.ciFollowupKey}`:wait?wait.phase:j.status==='completed'?'Delivery complete':j.status==='watching'&&j.mergeCommit?'Watching merge Actions':queuedWriter?.phase||repair?.phase||phases[j.stage],
+  rows.set(j.key,{key:j.key,title:snapshot.tickets.find(t=>t.key===j.key)?.summary||inventory?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery',workerActive,status:j.ciFollowupKey?'waiting':wait?wait.blocked?'blocked':'waiting':j.retry?.nextAt?'retrying':j.dependsOnPR?'waiting':j.status,phase:reconciling?`Delivery blocked · ${workerName} ${workerActive?'checks saved work':'last confirmed'}`:j.ciFollowupKey?`Waiting for CI repair ${j.ciFollowupKey}`:wait?wait.phase:j.status==='completed'?'Delivery complete':j.status==='watching'&&j.mergeCommit?'Watching merge Actions':queuedWriter?.phase||repair?.phase||phases[j.stage],
    summary:queuedWriter?readablePreview(queuedWriter.detail,160,queuedWriter.next):agent?`${workerName}: ${readablePreview(displayAgentTask(agent,snapshot).split(' · ').slice(1).join(' · '),160)}`:j.ciFollowupKey?readablePreview(j.detail,240):wait?readableCause([wait.summary],240,wait.next):agent?readablePreview(displayAgentTask(agent,snapshot).split(' · ').slice(1).join(' · '),160):active?j.status==='watching'?'Waiting for GitHub verification; this ticket is still with the team.':`${phases[j.stage]}${j.pr?` · PR #${j.pr}`:''}.`:readablePreview(j.detail,160,stopped(j)?action:''),
    next:reconciling?`Delivery is waiting for ${workerName}’s check. Morgan coordinates the next stage.`:j.ciFollowupKey?`The team owns ${j.ciFollowupKey}; original failed runs remain recorded.`:wait?wait.next:j.retry?.nextAt?recoveryLanguage(retryNext(j.retry,at=>officeTime(at, 'second'))):j.dependsOnPR?`Waiting for parent PR #${j.dependsOnPR}.`:j.status==='completed'?'Closed out; the next eligible ticket can start.':stopped(j)?nextLine(writer?.owner||actionOwner(action,ROLE_NAMES.pm),action):queuedWriter?nextLine(queuedWriter.owner,queuedWriter.next):repair?`Delivery owner: ${repair.owner}. ${repair.next||following[j.stage]}`:following[j.stage],at:work?.lastHeartbeatAt||snapshot.events?.filter(e=>e.ticket===j.key&&e.kind==='github-delivery-stage'&&e.message===`${j.key} · ${j.stage}`).map(e=>e.at).sort().at(-1)||j.updatedAt||j.requestedAt});
  }
@@ -65,7 +66,8 @@ export function deliveryChanges(before:OfficeSnapshot,after:OfficeSnapshot){
 }
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){
  const notice=providerNotice(snapshot);
- const observed=snapshot.project?.provider==='github'?snapshot.github?.observedAt:snapshot.azure.observedAt;
+ const observed=snapshot.project?.provider==='github'?
+   (githubInventoryMatchesProject(snapshot)?snapshot.github?.observedAt:undefined):snapshot.azure.observedAt;
  const stale=!observed||Date.parse(snapshot.serverTime)-Date.parse(observed)>150000;
  const timed=useLiveTiming(snapshot);
  const all=ticketUpdates(timed),active=all.filter(r=>r.workerActive||['working','watching'].includes(r.status));

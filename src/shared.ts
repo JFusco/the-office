@@ -685,7 +685,19 @@ export interface GitHubRun {
     updatedAt: string;
     startedAt: string;
 }
+interface GitHubReadOrigin {
+    project: string;
+    repository: string;
+    requestId?: string;
+}
+
 export interface GitHubState {
+    /** The repository that supplied the retained inventory. */
+    inventoryOrigin?: GitHubReadOrigin;
+    /** The attempt that published the standing inventory failure. */
+    failureOrigin?: GitHubReadOrigin;
+    /** A held mailbox poll leaves the standing GitHub observation intact. */
+    mailboxQuotaUntil?: string;
     /** A complete direct observation outside the scheduler, such as a mailbox check. */
     directObservation?: { project: string; repository: string; observedAt: string };
     /** Identity of the direct poll that published the standing inventory failure. */
@@ -1123,9 +1135,17 @@ export function actionMatchesProject(action: HumanAction, project: OfficeSnapsho
     return !read || !!project && read.project === project.id && read.provider === project.provider && read.repository === project.repository;
 }
 
+function githubOriginMatchesProject(origin: GitHubReadOrigin | undefined, project: OfficeSnapshot['project']) {
+    return !origin || project?.provider === 'github' && origin.project === project.id && origin.repository === project.repository;
+}
+
 export function githubFailureMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
-    const failure = github?.directFailure;
-    return !failure || project?.provider === 'github' && failure.project === project.id && failure.repository === project.repository;
+    return githubOriginMatchesProject(github?.failureOrigin ?? github?.directFailure, project);
+}
+
+export function githubInventoryMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
+    return githubOriginMatchesProject(github?.inventoryOrigin ?? github?.directObservation ??
+        github?.failureOrigin ?? github?.directFailure, project);
 }
 
 export interface HumanAction {
@@ -1411,6 +1431,8 @@ export interface OfficeSnapshot {
         status: Activity;
         observedAt: string;
         error: string;
+        /** Null identifies a failure outside a scheduled refresh. */
+        failedRefreshId?: string | null;
         builds: AzureBuild[];
         prs: AzurePR[];
         goalDocuments?: AzureGoalDocument[];

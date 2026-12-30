@@ -266,6 +266,7 @@ test('transient open-count inconsistency retains the snapshot during the next po
         return body;
     }).monitor.poll();
     const failed = { ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory',
+        failureOrigin: { project: s.project.id, repository: s.project.repository },
         directFailure: { project: s.project.id, repository: s.project.repository, id: expect.any(String) } };
     expect(s.state.github).toEqual(failed);
     const failedAttempt = s.state.github!.directFailure;
@@ -304,6 +305,7 @@ test('transient open-count inconsistency retains the snapshot during the next po
     try { await monitor.poll(); } finally { event.mockRestore(); }
     expect(s.state.github).toMatchObject({ status: 'idle', observedAt: '2026-12-03T21:34:04.375Z', error: '' });
     expect(s.state.github?.observationFailure).toBeUndefined();
+    expect(s.state.github?.failureOrigin).toBeUndefined();
     expect(s.state.github?.directFailure).toBeUndefined();
     expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub data refreshed', updatedAt: '2026-12-03T21:34:04.515Z',
         nextAction: 'Last successful check Dec 3, 2026 at 4:34:04 PM EST.' });

@@ -77,13 +77,17 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
     const completedIsDuplicate = completedDiagnosis || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
     const lessonRepository = action === 'file-lesson-issue' ? store.project.repository : undefined;
+    const providerRefresh = action === 'refresh' ?
+        { project: store.project.id, provider: store.project.provider, repository: store.project.repository } : undefined;
     const old = requests.find(request => request.action === action && request.key === key && request.head === head &&
+        (!providerRefresh || !request.providerRefresh || request.providerRefresh.project === providerRefresh.project &&
+            request.providerRefresh.provider === providerRefresh.provider && request.providerRefresh.repository === providerRefresh.repository) &&
         (action !== 'file-lesson-issue' || request.lessonRevision === lessonRevision && request.lessonRepository === lessonRepository && request.lessonCoverageId === lessonCoverageId && request.lessonReadBackOnly === lessonReadBackOnly) &&
         request.boardPreflightId === board?.id && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
         return old;
     const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane,
-        ...(action === 'refresh' && { providerRefresh: { project: store.project.id, provider: store.project.provider, repository: store.project.repository } }),
+        ...(providerRefresh && { providerRefresh }),
         ...(action === 'file-lesson-issue' ? { lessonRevision, lessonRepository, lessonCoverageId, lessonReadBackOnly } : {}),
         ...(board ? { boardPreflightId: board.id } : {}),
         ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
@@ -123,7 +127,8 @@ export async function executeRequest(store: Store, engine: Engine, coordinator: 
 async function runRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
     if (request.status !== 'queued')
         return;
-    const attempt: ReadAttempt | undefined = request.action === 'refresh' || request.action === 'poll' ? {} : undefined;
+    const attempt: ReadAttempt | undefined = request.action === 'refresh' ? { requestId: request.id } :
+        request.action === 'poll' ? {} : undefined;
     const prior = attempt && (request.action === 'poll' ? store.state.coordination?.listener?.lastCheckedAt :
         store.project.provider === 'github' ? store.state.github?.observedAt : store.state.azure?.observedAt);
     if (attempt) delete request.observation;

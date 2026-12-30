@@ -35,5 +35,24 @@ test('a paused project still prunes completed reads on tick', async () => {
         c.state.requests = Array.from({ length: 40 }, (_, n) => request('refresh', 'completed', n));
         await c.tick(new Date('2026-10-31T00:01:00Z'));
         expect(c.state.requests.length).toBe(25);
+
+        const proof = request('refresh', 'completed', 1);
+        const origin = { project: store.project.id, repository: store.project.repository };
+        proof.providerRefresh = { ...origin, provider: 'github' };
+        proof.observation = { outcome: 'fresh', request: proof.id, claim: 'read', observedAt: '2026-10-31T00:01:00Z' };
+        c.state.requests.unshift(proof);
+        store.state.intake.error = 'Earlier mailbox failure';
+        store.state.intake.lastChecked = '2026-10-31T00:00:00Z';
+        store.state.github = { status: 'idle', error: '', observedAt: '2026-10-31T00:01:00Z', issues: [], prs: [], runs: [],
+            inventoryOrigin: { project: store.project.id, repository: store.project.repository, requestId: proof.id } };
+        await c.tick(new Date('2026-10-31T00:02:00Z'));
+        expect(c.state.requests).toHaveLength(26);
+        expect(c.state.requests[0]).toBe(proof);
+        store.state.github.inventoryOrigin = { ...origin, requestId: 'unconfirmed-read' };
+        await c.tick(new Date('2026-10-31T00:02:30Z'));
+        expect(c.state.requests[0]).toBe(proof);
+        store.state.intake.error = '';
+        await c.tick(new Date('2026-10-31T00:03:00Z'));
+        expect(c.state.requests).toHaveLength(25);
     } finally { store.close(); rmSync(root, { recursive: true, force: true }); }
 });

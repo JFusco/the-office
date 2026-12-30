@@ -33,7 +33,7 @@ test('a completed poll, historical completion, unclaimed read or mismatched iden
 });
 
 test('a matching recovery survives ordinary failures but ends with verified refresh evidence', () => {
-    const { state, request, read } = fixture();
+    const { state, request, origin, read } = fixture();
     const failure = 'Request timed out', nextAt = '2026-11-24T14:16:00Z';
     request.observation = { ...request.observation!, outcome: 'failed', observedAt: null };
     Object.assign(state.github!, { status: 'blocked', observedAt: prior, error: failure });
@@ -43,6 +43,13 @@ test('a matching recovery survives ordinary failures but ends with verified refr
     expect(read().owner).toBeUndefined();
     state.it.projectId = 'brain';
     expect(read()).toMatchObject({ owner: 'IT', scheduled: nextAt });
+    Object.assign(state.github!, { error: 'HTTP 401 Bad credentials', failureOrigin: { ...origin, requestId: request.id } });
+    expect(read()).toMatchObject({ owner: 'IT', scheduled: nextAt });
+    state.github!.failureOrigin = origin;
+    expect(read().owner).toBeUndefined();
+    state.github!.error = failure;
+    expect(read().owner).toBeUndefined();
+    delete state.github!.failureOrigin;
     const laterFailure = { ...request, id: 'later', requestedAt: '2026-11-24T14:14:50Z',
         observation: { ...request.observation, request: 'later' } };
     state.coordination!.requests!.push(laterFailure);

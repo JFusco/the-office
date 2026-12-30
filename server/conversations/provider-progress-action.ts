@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { githubCheckActivity } from '../../src/conversations/recheck';
 import { officeTime } from '../../src/contracts/office-time';
-import { actionMatchesProject, githubFailureMatchesProject, type AzureBuild, type HumanAction, type OfficeSnapshot, type ProviderObservation } from '../../src/shared';
+import { actionMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, type AzureBuild, type HumanAction, type OfficeSnapshot, type ProviderObservation } from '../../src/shared';
 import { credentialFailure } from '../office/credential-failure';
 import { PROJECT_BINDINGS } from '../office/projects';
 import { sanitize } from '../office/security';
@@ -34,6 +34,7 @@ function pendingBuildTimings(prior: Timings, builds: AzureBuild[], inventoryAt: 
 /** A refresh can replace the builds while retaining the old deployment, or update PRs without the board. */
 function observed(state: OfficeSnapshot, scope: ProviderObservation['scope']) {
     const project = state.project!;
+    if (project.provider === 'github' && !githubInventoryMatchesProject(state)) return;
     if (scope === 'board') return state.github?.board?.observedAt;
     if (scope !== 'staging') return state[project.provider]?.observedAt;
     const environment = PROJECT_BINDINGS.get(project.id)?.azure.deployment.environment;
@@ -52,7 +53,7 @@ export function providerProgressAction(state: OfficeSnapshot, now: Date, old?: H
     const saved = active?.observation;
     const check = providerRefresh(state, project, now);
     const request = check.request;
-    const board = provider === 'github' && state.github?.board?.error;
+    const board = provider === 'github' && githubInventoryMatchesProject(state) && state.github?.board?.error;
     const builds = provider === 'azure' ? state.azure?.builds : undefined;
     const failedBuild = builds?.find(build => build.timingError);
     const error = source?.error || board || failedBuild?.timingError || '';

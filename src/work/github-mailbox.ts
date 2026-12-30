@@ -1,4 +1,25 @@
-import { githubFailureMatchesProject, type OfficeSnapshot } from '../shared';
+import { githubFailureMatchesProject, githubInventoryMatchesProject, type HarnessRequest, type OfficeSnapshot } from '../shared';
+
+function verifiedRefresh(state: OfficeSnapshot, request: HarnessRequest, requests: HarnessRequest[]) {
+    const binding = request.providerRefresh, receipt = request.observation;
+    const time = Date.parse(receipt?.observedAt || '');
+    return binding?.provider === 'github' && binding.project === state.project?.id && binding.repository === state.project.repository &&
+        request.status === 'completed' && receipt?.outcome === 'fresh' && receipt.request === request.id && !!receipt.claim &&
+        time >= Date.parse(request.requestedAt) && (!receipt.prior || time > Date.parse(receipt.prior)) &&
+        requests.filter(row => row.id === request.id).length === 1;
+}
+
+/** Retain the receipt that settled the failure even when another inventory is still being checked. */
+export function mailboxRefreshProof(state: OfficeSnapshot, requests: HarnessRequest[], now: number) {
+    const since = Date.parse(state.intake.githubFailure?.since || state.intake.lastChecked);
+    if (!state.intake.error || state.project?.provider !== 'github' || !Number.isFinite(since)) return;
+    for (let index = requests.length - 1; index >= 0; index--) {
+        const request = requests[index];
+        if (request.action !== 'refresh' || request.lane !== 'operations' || request.key || request.head) continue;
+        const observed = Date.parse(request.observation?.observedAt || '');
+        if (observed > since && observed <= now && verifiedRefresh(state, request, requests)) return request.id;
+    }
+}
 
 /** A refresh can replace a mailbox failure without running the mailbox handler. */
 export function pendingGitHubMailbox(state: OfficeSnapshot, now = Date.parse(state.serverTime)) {
@@ -12,17 +33,21 @@ export function pendingGitHubMailbox(state: OfficeSnapshot, now = Date.parse(sta
     const observed = Date.parse(stamp);
     const since = Date.parse(failure?.since || intake.lastChecked);
     if (!Number.isFinite(observed) || observed > now || observed < since) return true;
+    if (!githubInventoryMatchesProject(state)) return true;
     const direct = github.directObservation;
     if (direct) return direct.project !== project.id || direct.repository !== project.repository || direct.observedAt !== stamp;
-    // A newer queued check does not invalidate the last completed observation.
+
     const requests = state.coordination?.requests ?? [];
-    const refresh = requests.filter(row => row.action === 'refresh' && row.lane === 'operations' &&
-        !row.key && !row.head && row.providerRefresh && row.observation?.observedAt === stamp).at(-1);
-    if (!refresh) return false;
-    const binding = refresh.providerRefresh!;
-    return binding.project !== project.id || binding.provider !== 'github' || binding.repository !== project.repository ||
-        requests.filter(row => row.id === refresh.id).length !== 1 || refresh.status !== 'completed' ||
-        refresh.observation?.outcome !== 'fresh' || refresh.observation.request !== refresh.id ||
-        !refresh.observation.claim || !(observed >= Date.parse(refresh.requestedAt)) ||
-        !!refresh.observation.prior && !(observed > Date.parse(refresh.observation.prior));
+    if (mailboxRefreshProof(state, requests, now)) return false;
+    const refreshes = requests.filter(row => row.action === 'refresh' && row.lane === 'operations' && !row.key && !row.head);
+    const requestId = github.inventoryOrigin?.requestId;
+    const refresh = refreshes.filter(row => requestId ? row.id === requestId : row.observation?.observedAt === stamp).at(-1);
+    if (!refresh) {
+        // New publications name their request. For older snapshots, preserve the historical fallback
+        // only when no unfinished or unverified request could have published this inventory.
+        return !!requestId || refreshes.some(row =>
+            (row.status === 'working' || row.status === 'completed' && (!row.observation || row.observation.outcome === 'unknown')) &&
+            observed >= Date.parse(row.requestedAt) && (!row.observation?.prior || observed > Date.parse(row.observation.prior)));
+    }
+    return refresh.observation?.observedAt !== stamp || !verifiedRefresh(state, refresh, requests);
 }

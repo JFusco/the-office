@@ -21,6 +21,7 @@ import { enqueueRequest, executeRequest } from '../../../server/scheduling/reque
 import { Store } from '../../../server/store/store';
 import { withAssignment } from '../../../server/workers/assignment-context';
 import { conversationRecheck } from '../../../src/conversations/recheck';
+import { providerWall } from '../../../src/scene/provider-wall';
 import { resumablePilots } from '../../../server/conversations/recheck';
 import type { DependabotAdoption, Ticket } from '../../../src/shared';
 import { MARKED_AT, markAwaitingRepair } from '../incidents/repair/mark-fixture';
@@ -217,6 +218,9 @@ test.each(['ticket-job:stopped', 'time:hours', ''])('an old tab cannot request a
 
 test('a claimed GitHub inventory check admits one observation with the final answer, never a second message or request', async () => {
     const { state, store, chat, engine, followup } = fixture();
+    const foreign = enqueueRequest(store, 'refresh');
+    foreign.providerRefresh!.repository = 'other/repository';
+    state.outbox = currentOutbox(store);
     const input = request('github');
     const data = { ...input, recheckRevision: conversationRecheck(state, input)!.revision };
     expect(() => chat.enqueue({ ...data, role: 'qa' })).toThrow('No check');
@@ -232,19 +236,23 @@ test('a claimed GitHub inventory check admits one observation with the final ans
         expect(() => chat.enqueue({ ...data, ...change })).toThrow('different request');
     const claim = store.claimWork({ projectId: store.project.id, kind: 'conversation', id: message.id }, 'test', 'conversation:pm')!;
     const commits: boolean[] = [];
-    store.listeners.add(event => { if (event.kind === 'message-answered') commits.push(state.coordination?.requests?.length === 1); });
+    store.listeners.add(event => { if (event.kind === 'message-answered') commits.push(state.coordination?.requests?.length === 2); });
     await withAssignment(claim, 'delivery', () => chat.pump(message.id));
     store.finishClaim(claim.id, 'completed');
     expect(commits).toEqual([true]);
-    expect(state.coordination?.requests).toMatchObject([{ action: 'refresh', lane: 'operations', key: '' }]);
+    const current = state.coordination!.requests![1];
+    expect(current).toMatchObject({ action: 'refresh', lane: 'operations', key: '',
+        providerRefresh: { project: store.project.id, provider: 'github', repository: store.project.repository } });
+    expect(enqueueRequest(store, 'refresh')).toBe(current);
     const read = vi.spyOn(engine, 'observe').mockResolvedValue(undefined);
-    await executeRequest(store, engine, {} as Coordinator, state.coordination!.requests![0]);
+    await executeRequest(store, engine, {} as Coordinator, current);
     expect(read).toHaveBeenCalledOnce();
     state.github!.status = 'idle';
     expect(chat.enqueue(data)).toBe(message);
     await chat.pump();
     expect(followup).toHaveBeenCalledOnce();
-    expect(state.coordination?.requests).toHaveLength(1);
+    expect(state.coordination?.requests).toEqual([foreign, current]);
+    expect(foreign).toMatchObject({ status: 'queued', providerRefresh: { repository: 'other/repository' } });
 });
 
 test('a second identical direct mailbox timeout replaces the offered check even at the same clock time', async () => {
@@ -389,6 +397,43 @@ test.each([
     expect(active().map(item => item.id)).toEqual(replacement === 'failure' ? ['github'] : []);
     expect(state.outbox.find(item => item.id === 'intake')?.status).toBe('resolved');
     expect(conversationRecheck(read(), topic)).toBeUndefined();
+});
+
+test('a held mailbox check preserves the standing inventory failure until a verified read', async () => {
+    const { engine, state, store } = fixture();
+    state.tickets = [];
+    state.coordination = coordination();
+    state.outbox = [];
+    let now = new Date('2026-10-05T10:01:00Z');
+    store.clock = { ...store.clock, now: () => now };
+    const error = 'GitHub request timed out';
+    state.github!.error = error;
+    Object.assign(state.intake, { status: 'blocked', error });
+    state.outbox = currentOutbox(store);
+    const prior = state.github!.observedAt, until = '2026-10-05T10:03:00Z';
+    const poll = vi.spyOn(engine.github, 'poll').mockResolvedValueOnce({ until });
+    const read = () => ({ ...state, outbox: currentOutbox(store) });
+    const active = () => read().outbox.filter(item => item.status !== 'resolved');
+    expect(conversationRecheck(read(), request('github'))?.kind).toBe('github');
+    engine.requestMail();
+    await engine.drainMail();
+    expect(active()).toMatchObject([{ id: 'github', status: 'watching',
+        observation: { state: 'quota', observedAt: prior }, nextAction: expect.stringContaining('6:03:00 AM EDT') }]);
+    expect(active()[0].detail).toContain(error);
+    expect(providerWall(read()).status).toBe('Waiting for quota');
+    expect(actionableCount(read())).toBe(0);
+    expect(conversationRecheck(read(), request('github'))).toBeUndefined();
+    now = new Date(until);
+    expect(active()).toMatchObject([{ id: 'github', observation: { state: 'failed', observedAt: prior } }]);
+    expect(conversationRecheck(read(), request('github'))?.kind).toBe('github');
+    poll.mockImplementationOnce(async () => {
+        const { id: project, repository } = store.project;
+        state.github = { status: 'idle', error: '', observedAt: until, issues: [], prs: [], runs: [],
+            directObservation: { project, repository, observedAt: until } };
+        return undefined;
+    });
+    await engine.checkMail();
+    expect(active()).toEqual([]);
 });
 
 test.each(['intake', 'github'] as const)('a competing read that arrives during the %s answer prevents dispatch', async action => {

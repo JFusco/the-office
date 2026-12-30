@@ -6,6 +6,8 @@ import { projectOutbox } from '../../../server/conversations/outbox';
 import { rememberProviderRecoverySuccess } from '../../../server/conversations/provider-refresh';
 import { azureBinding } from '../../../server/office/project-bindings';
 import { projectById } from '../../../server/office/projects';
+import { requestMail } from '../../../server/jira-azure/mailbox';
+import type { Engine } from '../../../server/scheduling/engine';
 import { outboxSummary } from '../../../src/conversations/outbox-summary';
 import { conversationRecheck } from '../../../src/conversations/recheck';
 import { cleanupFakes, fakeGitHub } from '../delivery/support/fake-github';
@@ -56,6 +58,12 @@ test('a timeout, retry, quota and unknown history keep the saved data until a ne
     retry.status = 'working'; s.github.status = 'working';
     expect(show(12).observation?.state).toBe('working');
     s.github.status = 'blocked'; finish(retry, 'failed');
+    s.github.error = 'HTTP 401 Bad credentials';
+    expect(show(12)).toMatchObject({ status: 'watching', title: 'GitHub rejected the Office credentials',
+        observation: { owner: 'IT', state: 'failed', observedAt: at(10) },
+        nextAction: expect.stringContaining('Ellis owns the follow-up. Next IT check') });
+    expect(outboxSummary(s).count).toBe(0);
+    s.github.error = old.error;
     finish(enqueue(13), 'failed');
     expect(show(13)).toMatchObject({ status: 'watching', observation: { owner: 'IT' },
         nextAction: expect.stringContaining('The latest check failed. Ellis owns the follow-up. Next IT check') });
@@ -106,12 +114,39 @@ test.each([false, true])('a successful inventory refresh keeps the mailbox alert
         return s.outbox.filter(row => row.id === 'intake' && row.status !== 'resolved');
     };
     expect(active(11)).toHaveLength(1);
-    finish(enqueue(13), 'fresh', at(14));
+    const refresh = enqueue(13);
+    refresh.status = 'working';
     s.github = { status: 'idle', observedAt: at(14), error: '', issues: [], prs: [], runs: [] };
+    if (held) s.github.inventoryOrigin = { ...refresh.providerRefresh!, requestId: refresh.id };
+    expect(active(14)).toHaveLength(1);
+    finish(refresh, 'unknown');
+    refresh.observation!.claim = null;
+    expect(active(14)).toHaveLength(1);
+    finish(refresh, 'fresh', at(14));
+    const binding = refresh.providerRefresh;
+    delete refresh.providerRefresh;
+    expect(active(14)).toHaveLength(1);
+    refresh.providerRefresh = binding;
     expect(active(14)).toEqual([]);
     expect(active(15)).toEqual([]);
-    enqueue(16);
+    const next = enqueue(16);
     expect(active(16)).toEqual([]);
+    store.clock = { ...store.clock, now: () => new Date(at(17)) };
+    requestMail.call({ store } as Engine);
+    expect(s.pendingMail).toBeDefined();
+    expect(s.intake.githubFailure?.since).toBe(held ? at(10) : undefined);
+    expect(active(17)).toEqual([]);
+    expect(outboxSummary(s).count).toBe(0);
+    next.status = 'working';
+    s.github.observedAt = at(18);
+    s.github.inventoryOrigin = { ...next.providerRefresh!, requestId: next.id };
+    expect(active(18)).toEqual([]);
+    finish(next, 'unknown');
+    next.observation!.claim = null;
+    expect(active(19)).toEqual([]);
+    expect(outboxSummary(s).count).toBe(0);
+    finish(next, 'fresh', at(18));
+    expect(active(20)).toEqual([]);
     expect(outboxSummary(s).count).toBe(0);
 });
 
@@ -222,11 +257,37 @@ test('only credential evidence asks for sign-in and the IT login item owns the s
         followUps: [{ id: 'project-progress', owner: 'Morgan', detail: s.github.error }],
         recoveries: { 'project-progress': { status: 'needs-human', attempts: 3, detail: s.github.error, requestId: lastITCheck.id, nextAt: '' } } };
     for (const minute of [15, 16, 17]) {
-        finish(enqueue(minute), 'failed');
+        const retry = enqueue(minute);
+        finish(retry, 'failed');
+        s.github.failureOrigin = { ...retry.providerRefresh!, requestId: retry.id };
         expect(show(minute)).toMatchObject({ status: 'watching', observation: { owner: 'Morgan' },
             nextAction: expect.stringContaining('Morgan owns the follow-up.') });
         expect(outboxSummary(s).count).toBe(0);
     }
+});
+
+test.each(['github', 'azure'] as const)('a repeated %s timeout keeps the active IT check and its schedule', provider => {
+    const { store } = fakeGitHub(), s = store.state;
+    if (provider === 'azure') s.project = projectById('cec');
+    const { enqueue, finish, show } = testProject(s);
+    const error = 'Request timed out', nextAt = at(18);
+    const assigned = enqueue(11), later = enqueue(12);
+    finish(assigned, 'failed');
+    finish(later, 'failed');
+    if (provider === 'github') {
+        s.github = { status: 'blocked', error, observedAt: at(10), issues: [], prs: [], runs: [],
+            failureOrigin: { ...later.providerRefresh!, requestId: later.id } };
+    } else {
+        Object.assign(s.azure, { status: 'blocked', error, observedAt: at(10), failedRefreshId: later.id });
+    }
+    s.it = { projectId: s.project!.id, reports: [], services: [], checkedAt: at(11), nextCheckAt: nextAt, status: 'retrying',
+        followUps: [{ id: 'project-progress', owner: 'IT', detail: error }],
+        recoveries: { 'project-progress': { status: 'retrying', attempts: 1, detail: error, requestId: assigned.id, nextAt } } };
+    expect(show(13)).toMatchObject({ status: 'watching', observation: { owner: 'IT' } });
+    expect(show(13).nextAction).toContain('9:18');
+    expect(outboxSummary(s).count).toBe(0);
+    s[provider]!.error = 'A different failure';
+    expect(show(14).observation?.owner).not.toBe('IT');
 });
 
 test.each([false, true])('an IT handoff survives refresh retention until a later success (success: %s)', successful => {

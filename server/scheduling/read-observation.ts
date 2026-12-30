@@ -2,6 +2,7 @@ import type { HarnessRequest, ReadObservation, WorkClaim } from '../../src/contr
 
 /** A private receipt for this invocation. Background and concurrent readers never share it. */
 export interface ReadAttempt {
+    requestId?: string;
     read?: 'fresh' | 'failed' | 'partial' | 'deferred';
     observedAt?: string;
     adoptions?: 'started' | 'returned';

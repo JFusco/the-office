@@ -91,6 +91,8 @@ export class GitHubMonitor {
   }
   private async observe(attempt?:ReadAttempt){
     if(this.polling)return;this.polling=true;
+    const {id:project,repository}=this.store.project;
+    const origin={project,repository,...(attempt?.requestId && {requestId:attempt.requestId})};
     const standing=this.store.state.github&&{status:this.store.state.github.status,error:this.store.state.github.error};
     const prior=this.store.state.github??={status:'idle',observedAt:'',error:'',issues:[],prs:[],runs:[]};
     prior.status='working';this.store.save();
@@ -128,9 +130,9 @@ export class GitHubMonitor {
         if(heldBy(e)&&board?.error&&boardRefusal!==undefined)throw new Error(board.error.includes(boardRefusal)?board.error:`${boardRefusal} ${board.error}`);
         throw e;
       }
-      const state:GitHubState={status:'idle',observedAt,error:'',prs,checkProvenance:checks.byPR,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
+      const state:GitHubState={status:'idle',observedAt,inventoryOrigin:origin,error:'',prs,checkProvenance:checks.byPR,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
         runs:runs.workflow_runs.map((r:any)=>({id:r.id,workflowId:r.workflow_id,comparison:workflowComparison(r),name:r.name||r.display_title,status:r.status,conclusion:r.conclusion||'',head:r.head_sha,branch:r.head_branch,event:r.event,attempt:r.run_attempt,url:r.html_url,createdAt:r.created_at,updatedAt:r.updated_at,startedAt:r.run_started_at||''}))};
-      if(!attempt&&!board?.error)state.directObservation={project:this.store.project.id,repository:this.store.project.repository,observedAt};
+      if(!attempt&&!board?.error)state.directObservation={project,repository,observedAt};
       rememberSupersededProofs(this.store, [...prior.runs, ...state.runs]);
       this.store.state.github=state;
       if(state.directObservation)rememberProviderRecoverySuccess(this.store.state,this.store.project,this.store.clock.now());
@@ -147,8 +149,10 @@ export class GitHubMonitor {
       if(heldBy(e)){if(standing)Object.assign(prior,standing);else delete this.store.state.github;throw e;}
       if(attempt)attempt.read='failed';
       prior.status='blocked';prior.error=String(e);
+      prior.failureOrigin=origin;
+      delete prior.mailboxQuotaUntil;
       if(attempt)delete prior.directFailure;
-      else prior.directFailure={project:this.store.project.id,repository:this.store.project.repository,id:randomUUID()};
+      else prior.directFailure={project,repository,id:randomUUID()};
       if(e instanceof PRInventoryError)prior.observationFailure='pr-inventory';else delete prior.observationFailure;
       this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');
     }

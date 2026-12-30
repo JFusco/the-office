@@ -1,5 +1,6 @@
 import type { StatementSync } from 'node:sqlite';
 import type { Store } from '../store/store';
+import { mailboxRefreshProof } from '../../src/work/github-mailbox';
 import { workKey, type HarnessRequest } from '../../src/contracts/work';
 
 /** Idempotent provider reads with no reconciliation value once completed. */
@@ -35,7 +36,11 @@ export function pruneCompletedReads(requests: HarnessRequest[], retained = RETAI
  */
 export function pruneStoredReads(store: Store, requests: HarnessRequest[]): number {
     let unfinished: StatementSync | undefined;
+    const mailboxInventoryRequest = store.state.intake.error && (mailboxRefreshProof(store.state, requests, store.clock.now().getTime())
+        ?? store.state.github?.inventoryOrigin?.requestId);
     return pruneCompletedReads(requests, RETAINED_PER_ACTION, request => {
+        // The mailbox can still carry the error this saved inventory replaced.
+        if (request.id === mailboxInventoryRequest && request.observation?.outcome === 'fresh') return true;
         unfinished ??= store.db.prepare("SELECT 1 FROM work_claims WHERE work_key=? AND status <> 'completed' LIMIT 1");
         return !!unfinished.get(workKey({ projectId: store.project.id, kind: 'reconciliation', id: request.id }));
     });

@@ -1,4 +1,4 @@
-import { githubFailureMatchesProject, type HarnessRequest, type OfficeProject, type OfficeSnapshot } from '../../src/shared';
+import { githubFailureMatchesProject, githubInventoryMatchesProject, type HarnessRequest, type OfficeProject, type OfficeSnapshot } from '../../src/shared';
 import { RETAINED_PER_ACTION } from '../operations/request-retention';
 
 /** Only project refreshes read the work view. Neither an assignment poll nor a health probe can clear it. */
@@ -25,8 +25,10 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
         return receipt?.outcome === 'fresh' && stamp >= Date.parse(request?.requestedAt || '') && stamp <= time &&
             (!receipt.prior || stamp > Date.parse(receipt.prior));
     };
-    const fresh = freshReceipt(request, receipt) && source?.status === 'idle' && !source.error && source.observedAt === receipt?.observedAt;
     const github = project.provider === 'github' ? state.github : undefined;
+    const fresh = freshReceipt(request, receipt) && source?.status === 'idle' && !source.error && source.observedAt === receipt?.observedAt &&
+        githubInventoryMatchesProject({ github, project }) &&
+        (!github?.inventoryOrigin?.requestId || github.inventoryOrigin.requestId === request?.id);
     const matches = (read: { project: string; repository: string } | undefined) =>
         read?.project === project.id && read.repository === project.repository;
     const direct = github?.directObservation;
@@ -52,15 +54,26 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
         directStamp <= time && directStamp > Date.parse(first.requestedAt) ? direct?.observedAt :
         refreshes.slice(Math.max(0, recoveryIndex)).reverse().find(row => freshReceipt(row, receiptFor(row)))?.observation?.observedAt
     );
+    const githubFailureRequestId = github?.failureOrigin?.requestId ??
+        (github?.failureOrigin || directFailure ? null : undefined);
+    const failedRequestId = project.provider === 'github' ? githubFailureRequestId : state.azure?.failedRefreshId;
+    const recoveryFailed = receiptFor(recoveryRequest)?.outcome === 'failed';
+    const assignedFailure = recoveryRequest && recoveryFailed &&
+        (failedRequestId === recoveryRequest.id || failedRequestId === undefined &&
+            recoveryRequest === refreshes.filter(row => row.status !== 'queued').at(-1));
+    // A direct poll is separate. Another scheduled check of the same failure keeps its assigned owner.
+    const replacedFailure = recoveryFailed && failedRequestId === null;
     const assigned = !!recovery && recovery.status !== 'resolved' && !!first && unique(first) && matchingFailure &&
-        !recorded && !verified && !!source?.error && recovery.detail === source.error;
+        !recorded && !verified && !!source?.error && (assignedFailure || !replacedFailure && recovery.detail === source.error);
     const owner = assigned && (report?.owner === 'Morgan' && recovery.status === 'needs-human' ||
         report?.owner === 'IT' && recovery.status === 'retrying') ? report.owner : undefined;
     const scheduled = owner === 'IT' && recovery && recovery.attempts < 3 && Date.parse(recovery.nextAt) > time ? recovery.nextAt : '';
     const held = project.provider === 'github' && report?.routine && report.owner === 'IT' &&
         Date.parse(report.nextAt || '') > time && Date.parse(it?.checkedAt || '') <= time ? report.nextAt : '';
     const deadline = request?.providerRefresh?.quotaUntil || '';
-    const quotaUntil = held || (outcome === 'deferred' && Date.parse(deadline) > time ? deadline : '');
+    const mailboxHold = matchingFailure && github?.error && github.mailboxQuotaUntil;
+    const quotaUntil = held || (mailboxHold && Date.parse(mailboxHold) > time ? mailboxHold : '') ||
+        (outcome === 'deferred' && Date.parse(deadline) > time ? deadline : '');
     const prior = receipt?.prior && Date.parse(receipt.prior) <= time ? receipt.prior : '';
     return { request, prior, outcome, owner, scheduled, quotaUntil, fresh: !!(fresh || directRead), direct: directRead, directFailure,
         superseded: recovery?.requestId && verified ? { recovery, requestId: recovery.requestId, observedAt: verified } : undefined };
