@@ -162,10 +162,11 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const r of latest)
         if (!(state.project ? holdReason(state.project, r.key) : topLevelHold(r.key)) && ['blocked', 'interrupted'].includes(r.status) && !r.retry?.nextAt && !capabilityBlocked.includes(r) && !state.coordination?.jobs?.some(j => j.key === r.key && j.pr && j.status !== 'cancelled') && !awaitingRepair('intake', r.id))
             item(`assignment:${r.id}`, `${r.key} intake needs follow-up`, r.detail, 'pm', r.key, r.url);
-    if (state.project?.provider !== 'github' && state.intake.status === 'blocked' && state.intake.error)
-        item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
     const previous = outbox.find(action => action.id === state.project?.provider);
     const observation = providerProgressAction(state, at, previous);
+    // A first mailbox failure can predate any GitHub observation. Keep its check until a provider row covers it.
+    if (observation?.observation?.provider !== 'github' && state.intake.status === 'blocked' && state.intake.error)
+        item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
     if (observation) {
         current.add(observation.id);
         if (previous) outbox[outbox.indexOf(previous)] = observation;

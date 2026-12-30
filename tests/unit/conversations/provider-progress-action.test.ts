@@ -122,6 +122,19 @@ test('a standing timeout after a fresh receipt is a failure while an unbound com
     expect(show(13).observation).toMatchObject({ state: 'unknown', observedAt: at(11) });
 });
 
+test('the first mailbox check gives way to one GitHub check when the provider supplies the failure', () => {
+    const { store } = fakeGitHub(), s = store.state;
+    const topic = { role: 'pm' as const, ticket: '', actionId: 'intake' };
+    Object.assign(s.intake, { status: 'blocked', error: 'Request timeout', lastChecked: at(10) });
+    s.outbox = projectOutbox(s, new Date(at(11)));
+    expect(conversationRecheck(s, topic)?.kind).toBe('intake');
+    s.github = { status: 'blocked', observedAt: at(10), error: s.intake.error, issues: [], prs: [], runs: [] };
+    s.outbox = projectOutbox(s, new Date(at(12)));
+    expect(conversationRecheck(s, topic)).toBeUndefined();
+    expect(s.outbox.filter(item => item.status !== 'resolved').map(item => item.id)).toEqual(['github']);
+    expect(conversationRecheck(s, { ...topic, actionId: 'github' })?.kind).toBe('github');
+});
+
 test('an Azure outage does not swallow an independent Jira mailbox stop', () => {
     const s = initialSnapshot();
     s.project = projectById('cec');
