@@ -25,6 +25,27 @@ const followup = z.object({
     cleanup: z.array(z.object({ head: sha, status: z.literal('completed') })).min(1),
 });
 
+export type RefusedNativeClaim = { authorId: string; startedAt: string; publicationRunId?: string };
+
+function containsIdentity(value: unknown, identities: ReadonlySet<string>): boolean {
+    if (typeof value === 'string') return identities.has(value);
+    return value !== null && typeof value === 'object' && Object.entries(value).some(([key, child]) =>
+        identities.has(key) || containsIdentity(child, identities));
+}
+
+/** The pre-dispatch active gate must predate completion. No refused session can own
+ * a publication in either the scheduled ledger or its separate manual reruns. */
+function distinctAuthors(ledger: { completed: Record<string, unknown>; manual?: unknown },
+    native: z.infer<typeof completion>, refused: readonly RefusedNativeClaim[]) {
+    const authors = new Set(refused.map(row => row.authorId));
+    if (refused.some(row => !(Date.parse(row.startedAt) <= Date.parse(native.completedAt)) ||
+        row.publicationRunId && row.publicationRunId !== native.publicationRunId)) return false;
+    if (!ledger.completed || typeof ledger.completed !== 'object' || Array.isArray(ledger.completed)) return false;
+    if (Object.values(ledger.completed).some(entry => entry && typeof entry === 'object' &&
+        'authorId' in entry && typeof entry.authorId === 'string' && authors.has(entry.authorId))) return false;
+    return !containsIdentity(ledger.manual, new Set([...authors, native.id, native.publicationRunId]));
+}
+
 /** Separate proof of native completion, never a claim that the retired Office execution is fully known. */
 export async function retiredBrainCompletion(store: Store, checkpoint: DailyCheckpoint, run: MaintenanceRun,
     read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command) {
@@ -35,7 +56,8 @@ export async function retiredBrainCompletion(store: Store, checkpoint: DailyChec
 /** The operator may verify an exhausted wrapper before recording an incomplete history.
  * Its original native publication can finish after the Office worker has stopped. */
 export async function publishedBrainCompletion(store: Store, checkpoint: DailyCheckpoint, run: MaintenanceRun,
-    read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command) {
+    read: (path: string) => string = path => readFileSync(path, 'utf8'), execute: typeof command = command,
+    refused?: readonly RefusedNativeClaim[]) {
     if (store.project.id !== 'brain' || store.project.repository !== 'JFusco/brain' ||
         !['blocked', 'interrupted'].includes(run.status) || run.retirement?.failedNative !== undefined || !run.nativeRunId || run.stage !== 'brain-maintenance') return;
     const workers = (store.state.workLog || []).filter(work => work.requestId === run.id && work.stage === 'brain-maintenance');
@@ -46,6 +68,7 @@ export async function publishedBrainCompletion(store: Store, checkpoint: DailyCh
         const root = store.project.repo, ledgerPath = resolve(root, '.state/nightly.json'), ledgerRaw = read(ledgerPath);
         const ledger = JSON.parse(ledgerRaw), native = completion.parse(ledger.completed?.[checkpoint.date]);
         if (ledger.active != null || native.id !== run.nativeRunId || native.slotDate !== checkpoint.date || native.authorId !== worker.sessionId ||
+            refused?.length && !distinctAuthors(ledger, native, refused) ||
             !(Date.parse(native.completedAt) >= Date.parse(worker.startedAt) && Date.parse(native.completedAt) <= store.clock.now().getTime())) return;
         const followPath = resolve(root, `.state/nightly/follow-up/${native.id}.json`), followRaw = read(followPath), follow = followup.parse(JSON.parse(followRaw));
         if (follow.runId !== native.id || follow.authorId !== native.authorId || follow.publicationRunId !== native.publicationRunId ||

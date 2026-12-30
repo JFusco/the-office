@@ -1,4 +1,4 @@
-import { publishedBrainCompletion, retiredBrainCompletion } from './brain/retired-completion';
+import { publishedBrainCompletion, retiredBrainCompletion, type RefusedNativeClaim } from './brain/retired-completion';
 import { brainCheckpointCompletion } from './brain/checkpoint-completion';
 import { workKey } from '../../src/shared';
 import type { Store } from '../store/store';
@@ -37,7 +37,8 @@ const nativeChecks = new WeakMap<Store, Map<string, number>>();
 
 /** All projects reconcile stale checkpoints from their exact linked work, retaining the prior failure. */
 export async function reconcileCompletedCheckpoints(store: Store, read?: (path: string) => string, execute?: typeof command, now = store.clock.now().getTime(),
-    selected?: { checkpoint: DailyCheckpoint; retire?: () => void; current: () => boolean; commit: (receipt: Receipt) => void }) {
+    selected?: { checkpoint: DailyCheckpoint; retire?: () => void; refused?: readonly RefusedNativeClaim[];
+        current: () => boolean; commit: (receipt: Receipt) => void }) {
     if (store.state.paused || store.state.draining || !store.state.coordination?.enabled) return;
     for (const checkpoint of store.state.coordination.checkpoints) {
         if (selected && (selected.checkpoint !== checkpoint || !selected.current())) continue;
@@ -52,7 +53,7 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         const binding = () => JSON.stringify({ run, checkpoint, workers: store.state.workLog?.filter(work => work.requestId === run.id && work.stage === 'brain-maintenance') });
         const before = binding();
         const priorRun = { status: run.status, stage: run.stage, endedAt: run.endedAt, error: run.error };
-        const retired = selected?.retire ? await publishedBrainCompletion(store, checkpoint, run, read, execute) :
+        const retired = selected?.retire ? await publishedBrainCompletion(store, checkpoint, run, read, execute, selected.refused) :
             !finished && run.retirement ? await retiredBrainCompletion(store, checkpoint, run, read, execute) : undefined;
         if (selected?.retire && !retired) return;
         const native = retired || (finished ? undefined : await brainCheckpointCompletion(store, checkpoint, run, read, execute));
