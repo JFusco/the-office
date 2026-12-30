@@ -12,6 +12,7 @@ test('known Slack and maintenance recovery messages explain the outstanding chan
     const failure = 'Worker exited with surviving subprocesses; effects require reconciliation';
     expect(recoveryLanguage(failure)).toBe('Worker exited with surviving subprocesses; any changes still need to be checked');
     expect(recoveryLanguage('Original effects remain uncertain')).toBe('The original changes are still unconfirmed');
+    expect(recoveryLanguage('Original effects accounted for.')).toBe('The original changes were verified.');
     expect(recoveryLanguage('Original effects reconciled only')).toBe('Only the original changes were checked');
     expect(recoveryLanguage('Nested effect unknown')).toBe('It is still unclear whether a step within the original run made a change');
 });

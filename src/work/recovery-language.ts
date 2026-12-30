@@ -33,6 +33,7 @@ function instruction(text: string) {
             'Check the untracked source before copying the draft')
         .replace(/\beffects require reconciliation\b/g, 'any changes still need to be checked')
         .replace(/\bOriginal effects remain uncertain\b/g, 'The original changes are still unconfirmed')
+        .replace(/\bOriginal effects accounted for\./g, 'The original changes were verified.')
         .replace(/\boriginal effects reconciled only\b/gi, 'Only the original changes were checked')
         .replace(/\bnested effect unknown\b/gi, 'It is still unclear whether a step within the original run made a change')
         .replace(/\b[Rr]econciliation\b/g, word => word[0] === 'R' ? 'Verification' : 'verification')

@@ -279,11 +279,15 @@ test('a parent PR cannot hide an unowned validation failure', () => {
     for (const progression of [[], [scheduled]])
         expect(views(store, progression)).toMatchObject({ progress: { state: 'blocked' }, row: { group: 'stopped' },
             action: { detail: job.detail } });
-    const row = () => ticketUpdates({ ...store.state, teamQueue: deliveryTeamQueue(store, []) }).find(row => row.key === job.key);
+    const row = (progression: Parameters<typeof deliveryTeamQueue>[1] = []) =>
+        ticketUpdates({ ...store.state, teamQueue: deliveryTeamQueue(store, progression) }).find(row => row.key === job.key);
     expect(row()).toMatchObject({ status: 'blocked', summary: job.detail, next: '' });
     job.status = 'queued';
     expect(views(store)).toMatchObject({ progress: { state: 'waiting' }, row: { group: 'waiting' } });
     expect(row()).toMatchObject({ status: 'waiting', next: 'Waiting for parent PR #42.' });
+    expect(row([{ ...scheduled, eligibility: {
+        state: 'waiting', owner: 'Sam', reason: 'Check the saved validation inputs.', nextCheckAt: null,
+    } }])).toMatchObject({ status: 'waiting', next: 'Next: Sam · Check the saved validation inputs.' });
 });
 
 test('a prerequisite wait keeps its reservation and leaves the adoption answerable', () => {

@@ -148,6 +148,14 @@ test('projected stops use the recorded owner and accepted worker only', () => {
  expect(deliveryChanges(before,s)[0]).toContain(candidate.detail);
  expect(deliveryChanges(before,s)[0]).not.toMatch(/Morgan|Sam|test run/);
 
+ const historical = snapshot([candidate]);
+ expect(ticketUpdates(historical)[0]).toMatchObject({ summary: candidate.detail, next: 'Next: ' + next });
+ expect(deliveryChanges(before,historical)).toEqual([expect.stringContaining('Next: ' + next)]);
+ expect(deliveryChanges(before,historical)[0]).not.toContain('Morgan');
+ historical.teamQueue = [{ project: 'brain', job: candidate, writerRecovery: { owner: 'Alex', next: 'Check the saved work.' } }];
+ expect(ticketUpdates(historical)[0].next).toBe('Next: Alex · Check the saved work.');
+ expect(deliveryChanges(before,historical)[0]).toContain('Next: Alex · Check the saved work.');
+
  Object.assign(progress, { state: 'working', owner: 'Sam', next: 'Await the result of the accepted assignment.', workerId: audit.id });
  s.workLog.push({ ...audit, id: 'unrelated', elapsedMs: 99000 });
  expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: true, phase: expect.stringContaining('Sam checks'),

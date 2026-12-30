@@ -26,7 +26,11 @@ function deliveryUpdate(snapshot: OfficeSnapshot, job: TicketJob) {
  const current = retryAt && !retrying ? { ...job, retry: undefined } : job;
  const projectedStop = stopped(job) ? progress : undefined;
  const action = projectedStop?.next ?? deliveryAction(current, writer, parkPickup(snapshot));
- const stopNext = projectedStop ? nextLine(projectedStop.owner, action) : nextLine(writer?.owner || actionOwner(action, ROLE_NAMES.pm), action);
+ const unassignedValidation = stopped(job) && job.stage === 'validate' && job.stop?.kind === 'local-qa' &&
+  !projectedStop && !writer?.owner && !action && !snapshot.workLog?.some(work =>
+   work.requestId === job.id && work.ticket === job.key && ['running', 'stopping'].includes(work.status));
+ const stopNext = unassignedValidation ? nextLine('', 'No one is assigned to check where the run stopped.') :
+  nextLine(projectedStop ? projectedStop.owner : writer?.owner || actionOwner(action, ROLE_NAMES.pm), action);
  return { progress, writer, retrying, current, action, stopNext };
 }
 export function ticketUpdates(snapshot:OfficeSnapshot){
@@ -53,7 +57,8 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
    const agent = work && snapshot.agents.find(a=>a.id===work.role&&a.ticket===j.key&&['working','disconnected'].includes(a.activity));
    const retry = progress.state === 'waiting' && retrying;
    const ci = progress.state === 'waiting' && waitingForCIRepair(j);
-   const parent = progress.state === 'waiting' && !stopped(j) && !ci && !retry && j.dependsOnPR;
+   const parent = progress.state === 'waiting' && !stopped(j) && !ci && !retry &&
+    (!progress.next || progress.next === 'Recheck the prerequisite.') && j.dependsOnPR;
    const detail = writer?.queuedWait ? writer.detail : progress.state === 'blocked' && j.status !== 'completed' ? j.detail : '';
    rows.set(j.key, {
     key:j.key, title, status:progress.state === 'passed' ? 'completed' : retry ? 'retrying' : progress.state,

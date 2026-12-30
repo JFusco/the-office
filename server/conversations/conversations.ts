@@ -56,7 +56,7 @@ export class Conversations {
         if (original && legacyItAnswer(this.store.state, original)) {
             const slackReadback = data.role === 'pm' && this.store.state.slackDeliveries?.some(delivery =>
                 delivery.requestId === original.id && delivery.status === 'uncertain' && !supersedingDelivery(this.store.state, delivery));
-            if (!slackReadback) throw new Error('Morgan’s answer is saved. Use the exact-message Ellis recovery command for this handoff.');
+            if (!slackReadback) throw new Error('Morgan’s answer is saved. Check whether Ellis received the original question before asking again.');
         }
         const admission = admitRecheck(this, data);
         const delivery = data.actionId.startsWith('ticket-job:');
