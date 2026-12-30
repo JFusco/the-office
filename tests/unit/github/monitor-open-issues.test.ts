@@ -12,6 +12,9 @@ import { generatedPR, graphqlPulls, included, isInventoryQuery, REPOSITORY, type
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 
+const origin = { project: 'brain', repository: REPOSITORY };
+const failedRead = { status: 'blocked', failureOrigin: origin, directFailure: { ...origin, id: expect.stringMatching(/^[a-f0-9-]{36}$/) } };
+
 /** An isolated store without a board, on the test's clock. */
 function store() {
     const root = mkdtempSync(join(tmpdir(), 'office-monitor-issues-'));
@@ -149,7 +152,7 @@ test('a failed read of the issue that left the list publishes nothing and keeps 
     w.open = [{ ...THIRD, title: 'Third, edited' }, SECOND];
     w.before = call => { if (call === 'issues/1') throw new Error('gh exited 1: issue read unavailable'); };
     await x.monitor.poll();
-    expect(x.store.state.github).toEqual({ ...before.github, status: 'blocked', error: 'Error: gh exited 1: issue read unavailable' });
+    expect(x.store.state.github).toEqual({ ...before.github, ...failedRead, error: 'Error: gh exited 1: issue read unavailable' });
     expect(x.store.state.tickets).toEqual(before.tickets);
     expect(x.lists()).toEqual([]);
 });
@@ -194,7 +197,7 @@ test('a failed fallback blocks with the list’s error, after both reads, and ke
     Object.assign(w, { open: [SECOND], page: partial, before: (call: string) => { if (call === LIST) throw new Error('gh exited 1: list unavailable'); } });
     await x.monitor.poll();
     expect(x.calls).toEqual(['inventory', RUNS, LIST]);
-    expect(x.store.state.github).toEqual({ ...before.github, status: 'blocked', error: 'Error: gh exited 1: list unavailable' });
+    expect(x.store.state.github).toEqual({ ...before.github, ...failedRead, error: 'Error: gh exited 1: list unavailable' });
     expect(x.store.state.tickets).toEqual(before.tickets);
 });
 
@@ -226,7 +229,7 @@ test('a failed Actions read with no usable list sends no REST list and publishes
     Object.assign(w, { open: [SECOND], page: partial, before: (call: string) => { if (call === RUNS) throw new Error('gh exited 1: runs unavailable'); } });
     await x.monitor.poll();
     expect(x.calls).toEqual(['inventory', RUNS]);
-    expect(x.store.state.github).toEqual({ ...before.github, status: 'blocked', error: 'Error: gh exited 1: runs unavailable' });
+    expect(x.store.state.github).toEqual({ ...before.github, ...failedRead, error: 'Error: gh exited 1: runs unavailable' });
     expect(x.store.state.tickets).toEqual(before.tickets);
 });
 
@@ -286,7 +289,7 @@ test('a provider error for the issue selection blocks the observation: no ordina
     x.calls.length = 0; x.queries.length = 0;
     Object.assign(w, { open: CHANGED, answer: issueError });
     await x.monitor.poll();
-    expect(x.store.state.github).toEqual({ ...before.github, status: 'blocked', error: `Error: ${ISSUE_ERROR}` });
+    expect(x.store.state.github).toEqual({ ...before.github, ...failedRead, error: `Error: ${ISSUE_ERROR}` });
     expect(x.store.state.github!.observationFailure).toBeUndefined();
     expect(x.store.state.tickets).toEqual(before.tickets);
     expect(x.calls).toEqual(['inventory', RUNS]);

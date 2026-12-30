@@ -55,7 +55,9 @@ test('a mailbox check under a hold keeps the last check and any error, even befo
     Object.assign(x.store.state.intake, { status: 'blocked', lastChecked: '2026-11-26T12:00:00.000Z', error: 'Error: gh exited 1: API rate limit exceeded (HTTP 403)' });
     const intake = { ...x.store.state.intake };
     await x.engine.checkMail();
-    expect(x.store.state.intake).toEqual(intake);
+    expect(x.store.state.intake).toEqual({ ...intake, githubFailure: {
+        project: x.store.project.id, repository: x.store.project.repository, since: intake.lastChecked, quotaUntil: UNTIL,
+    } });
     expect(x.calls).toEqual([]);
 });
 
@@ -63,13 +65,15 @@ test('a requested mailbox check under a hold mirrors the standing GitHub observa
     const x = engine({ value: true }), error = 'Error: gh exited 1: API rate limit exceeded (HTTP 403)';
     x.store.state.github = { status: 'blocked', error, observedAt: '2026-11-26T12:57:00.000Z', issues: [], prs: [], runs: [] };
     Object.assign(x.store.state.intake, { status: 'blocked', lastChecked: '2026-11-26T12:57:00.000Z', error });
-    // Asking for a check sets the old error aside until the check completes.
+    // A queued request is not a new observation. Preserve the failure through the hold.
     x.engine.requestMail();
-    expect(x.store.state.intake).toMatchObject({ status: 'idle', error: '' });
+    expect(x.store.state.pendingMail?.github).toEqual({ project: x.store.project.id, repository: x.store.project.repository });
+    expect(x.store.state.intake).toMatchObject({ status: 'blocked', error, lastChecked: '2026-11-26T12:57:00.000Z' });
     expect(await x.engine.drainMail()).toBe(true);
     expect(x.calls).toEqual([]);
     expect(x.store.state.intake).toMatchObject({ status: 'blocked', lastChecked: '2026-11-26T12:57:00.000Z', error });
-    expect(x.store.state.github).toMatchObject({ status: 'blocked', error, observedAt: '2026-11-26T12:57:00.000Z' });
+    expect(x.store.state.github).toMatchObject({ status: 'blocked', error, observedAt: '2026-11-26T12:57:00.000Z', mailboxQuotaUntil: UNTIL });
+    expect(x.store.state.pendingMail).toBeUndefined();
 });
 
 test.each([
