@@ -1158,10 +1158,12 @@ function azureOriginMatchesProject(origin: OfficeSnapshot['azure']['readOrigin']
 }
 
 export function azureInventoryMatchesProject({ azure, project }: Pick<OfficeSnapshot, 'azure' | 'project'>) {
-    return azureOriginMatchesProject(azure.inventoryOrigin, project);
+    // Older inventories can lack an origin. An absent inventory has no data to attribute.
+    return !!azure && azureOriginMatchesProject(azure.inventoryOrigin, project);
 }
 
 export function azureReadMatchesProject({ azure, coordination, project }: Pick<OfficeSnapshot, 'azure' | 'coordination' | 'project'>) {
+    if (!azure) return false;
     const binding = azure.failedRefreshId
         ? coordination?.requests?.find(row => row.id === azure.failedRefreshId)?.providerRefresh
         : undefined;

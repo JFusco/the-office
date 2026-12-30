@@ -73,7 +73,12 @@ test('full health includes only hands-off GitHub scan summaries and deployment h
     const engine = { busy: false, agents, ctoAgents: agents, itAgents: agents, knowledgeAgents: agents };
     for (const project of [{ id: 'brain', provider: 'github' }, { id: 'other', provider: 'azure' }])
         offices.entries.set(project.id, { store: { project, activeClaims: () => [], state: {}, timings: { report: () => ({}) } }, engine });
-    expect(JSON.parse(await health(ctx)).alertScans).toMatchObject([{ project: 'brain', lastComplete: null, lastAttempt: null }]);
+    const report = JSON.parse(await health(ctx));
+    expect(report.alertScans).toMatchObject([{ project: 'brain', lastComplete: null, lastAttempt: null }]);
+    expect(report.readiness).toMatchObject([
+        { projectId: 'brain', providerAgeMs: null },
+        { projectId: 'other', providerAgeMs: null },
+    ]);
     const url = new URL('http://127.0.0.1:4318/api/health?deployment=1');
     expect(await (await apiRoute(new Request(url), url, ctx))!.json()).not.toHaveProperty('alertScans');
 });
