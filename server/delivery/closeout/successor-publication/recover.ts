@@ -80,6 +80,8 @@ export async function verifiedSuccessorForCloseout(delivery: GitHubDelivery, job
     const observed = await verifyEvidence(delivery, job);
     const { observedAt: _, ...identity } = saved;
     if (!isDeepStrictEqual(observed, identity)) throw new Error('The verified successor publication changed');
+    if (await reconcileCIDiagnosis(delivery, job, undefined, undefined, 'closeout') !== true)
+        throw Error('The original publication diagnosis is no longer verified');
     return 'The original release attempt failed. The verified successor published ' + saved.package + '@' +
         recovery.request.version + ' from ' + observed.source.slice(0, 7) + '. ' + observed.release;
 }

@@ -2,55 +2,28 @@ import { verifyMergeActions } from '../../../../server/delivery/closeout/closeou
 import { mergeRetry } from '../../../fixtures/merge-retry';
 import { observeBinaryWrite, type WriteObservation } from '../../../../server/workers/binary-write-observation';
 import { logDestination } from '../../../../server/delivery/repairs/workflow-log/destination';
-import { currentAssignment } from '../../../../server/workers/assignment-context';
 import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { test, expect, vi } from 'vitest';
-import { mkdirSync, writeFileSync, readFileSync, openSync, closeSync, writeSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync, openSync, closeSync, writeSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ciFixture, instructionRead, newHead, oldHead } from '../../../fixtures/ci-repair';
+import { instructionRead, newHead, oldHead } from '../../../fixtures/ci-repair';
 
 /** Provider and local commands other than the read-only repository instruction read. */
 const otherCalls = (calls: { bin: string; args: string[] }[]) => calls.filter(call => !instructionRead(call));
-import { workerProfile } from '../../../../server/workers/worker-profiles';
-import * as processes from '../../../../server/workers/process';
 import * as completion from '../../../../server/workers/worker-completion';
+import * as cacheEvidence from '../../../../server/delivery/repairs/gh-log-cache-evidence';
 import { digest, rootArtifact } from '../../../../server/store/readback-evidence';
 import { reconcileCIDiagnosis } from '../../../../server/delivery/repairs/reconcile-ci-diagnosis';
 
-function setup() {
-    const f = ciFixture(); Object.assign(f.job, { stage: 'ci-recovery', status: 'working', mergeCommit: newHead, ciRecoveryAttemptAt: '2026-11-09T08:00:00Z' });
-    vi.spyOn(processes, 'processGroupAlive').mockReturnValue(false);
-    const putWorker = (stage: string, readOnly: boolean, result: unknown) => {
-        const id = crypto.randomUUID(), sessionId = `native-${id}`, claim = currentAssignment()?.claim || f.store.claimWork({ projectId: 'brain', kind: 'delivery', id: f.job.id }, id, 'ci-recovery')!;
-        const work: any = { id, sessionId, claimId: claim.id, lane: 'delivery', requestId: f.job.id, ticket: f.job.key, role: 'pm', provider: 'codex', stage,
-            status: 'completed', executionStatus: 'completed', startedAt: '2026-11-09T08:00:01Z', endedAt: '2026-11-09T08:00:02Z', processId: 2147483400 };
-        f.store.state.workLog ??= []; f.store.state.workLog.push(work); if(!currentAssignment())f.store.finishClaim(claim.id, 'completed');
-        const dir = resolve(f.root, 'sessions', id); mkdirSync(dir, { recursive: true });
-        const put = (name: string, value: unknown) => writeFileSync(resolve(dir, name), JSON.stringify(value));
-        const profile = workerProfile(stage, readOnly), wrapper = { session: sessionId, provider: 'codex', result };
-        put('provider.json', { project: 'brain', repository: f.store.project.repository, role: 'pm', provider: 'codex', readOnly });
-        put('result.json', wrapper); put('capabilities.json', profile);
-        put('assignment.json', { id, stage, role: 'pm', lane: 'delivery', claimId: claim.id, work: claim.work, scope: { repository: f.store.project.repository, worktree: f.store.project.repo, artifacts: dir }, profile: profile.name });
-        put('assignment-identity.json', { attemptId: id, requestId: f.job.id, projectId: 'brain', repository: f.store.project.repository, role: 'pm', threadId: sessionId });
-        put('execution-completion.json', { workerId: id, session: sessionId, provider: 'codex', resultSha256: digest(wrapper) });
-        return work;
-    };
-    const original = putWorker('ci-recovery', false, { outcome: 'needs-human', issue: 0, summary: 'Provider download failure; no writes', receipts: [] });
-    const roots = { codex: resolve(f.root, 'native'), claude: resolve(f.root, 'claude') }, directory = resolve(roots.codex, '2026/11/09'); mkdirSync(directory, { recursive: true });
-    const nativePath = resolve(directory, `rollout-${original.sessionId}.jsonl`), input = JSON.stringify({ cmd: 'gh api repos/JFusco/brain/pulls/323' });
-    const rows = [{ type: 'session_meta', payload: { id: original.sessionId, cwd: f.store.project.repo } },
-        { type: 'response_item', payload: { type: 'function_call', call_id: 'original-read', name: 'exec_command', arguments: input } },
-        { type: 'response_item', payload: { type: 'function_call_output', call_id: 'original-read', output: 'Synthetic PR read' } }];
-    writeFileSync(nativePath, rows.map(r => JSON.stringify(r)).join('\n'));
-    const audit = { outcome: 'passed', originalWorkerId: original.id, nativeSha256: rootArtifact(roots.codex, nativePath).sha256,
-        completeNativeExecution: true, noExternalWrites: true, summary: 'Complete original execution was read-only', calls: [{ id: 'original-read', inputSha256: digest(input), classification: 'read-only' }] };
-    let runs = 0;
-    f.engine.agents.run = async (_role, task, _schema, options) => {
-        runs++; expect(task).toContain('EVERY paired call'); expect(options?.readOnly).toBe(true);
-        putWorker('ci-recovery-original-readback', true, structuredClone(audit)); return structuredClone(audit) as any;
-    };
-    return { ...f, original, roots, nativePath, audit, putWorker, runs: () => runs };
+import { replaceWorkerResult, setup } from '../../../fixtures/ci-diagnosis';
+
+function expectOfficeCheckpointPrompt(prompt: string) {
+    expect(prompt).toContain('the Office writes completed-output.json and office-checkpoint.json after the worker returns');
+    expect(prompt).toContain('A worker call that writes either file is unapproved and must never be classified as owned-diagnostic');
+    expect(prompt).not.toContain("that original worker's own completed-output.json");
+    expect(prompt).not.toContain('ticket or completed output');
 }
+
 test('a completed no-write diagnosis is audited once with actual native and worker identities, then reused durably', async () => {
     const f = setup(); expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(true);
     expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(f.job.ciRecoveryNoWriteProof?.originalWorkerId).toBe(f.original.id);
@@ -61,6 +34,7 @@ test('a completed no-write diagnosis is audited once with actual native and work
 });
 test('closeout accepts an authenticated legacy audit-only proof and rejects a changed artifact', async () => {
     const f = setup();
+    f.useNativeFixture();
     await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).resolves.toBe(true);
     const { calls } = mergeRetry(f);
     f.job.stage = 'closeout';
@@ -71,6 +45,76 @@ test('closeout accepts an authenticated legacy audit-only proof and rejects a ch
     await expect(close()).rejects.toThrow('Saved CI diagnosis reconciliation identity changed');
     expect(calls).toHaveLength(1);
     expect(f.runs()).toBe(1);
+});
+test.each(['new run', 'existing run'])('recovery and closeout check the original cache lookup scope with a %s', async mode => {
+    const f = setup();
+    f.useNativeFixture();
+    const scanner = { runId: 123, attempt: 1, head: newHead, evidencePath: '/registered/scanner' };
+    if (mode === 'existing run') f.job.mergeScannerRetry = scanner;
+    await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job))).resolves.toBe(true);
+    const saved = structuredClone(f.job.ciRecoveryNoWriteProof);
+    const { calls } = mergeRetry(f);
+    f.job.mergeScannerRetry = scanner;
+    const caches = [{ path: '/registered/run-log-123-456.zip',
+        sha256: 'a'.repeat(64), size: 64, runId: 123, createdAt: f.original.startedAt, modifiedAt: f.original.endedAt }];
+    const recover = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, () => caches));
+    if (mode === 'new run') await expect(recover()).resolves.toBe(true);
+    else await expect(recover()).rejects.toThrow('log-cache evidence changed');
+    expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+    vi.spyOn(cacheEvidence, 'ghLogCacheEvidence').mockReturnValue(caches);
+    f.job.stage = 'closeout';
+    const close = () => claimedDelivery(f.store, f.job, () => verifyMergeActions(f.delivery, f.job));
+    if (mode === 'new run') await expect(close()).resolves.toContain('Merge Actions passed');
+    else await expect(close()).rejects.toThrow('log-cache evidence changed');
+    expect(calls).toHaveLength(mode === 'new run' ? 1 : 0);
+    expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+    expect(f.runs()).toBe(1);
+});
+
+test('recovery authenticates the saved reader before its first audit history import', async () => {
+    const f = setup();
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots));
+    await expect(reconcile()).resolves.toBe(true);
+    const saved = structuredClone(f.job.ciRecoveryNoWriteProof)!;
+    const reader = f.store.state.workLog!.find(w => w.id === saved.readerWorkerId)!;
+    f.store.db.exec('DELETE FROM ci_diagnosis_audits');
+    replaceWorkerResult(f.root, reader, { ...f.audit, summary: 'Changed original reader summary' });
+    const retained = () => f.store.db.prepare('SELECT reader FROM ci_diagnosis_audits').all();
+    await expect(reconcile()).rejects.toThrow('audit evidence changed');
+    expect(retained()).toEqual([]);
+    replaceWorkerResult(f.root, reader, f.audit);
+    await expect(reconcile()).resolves.toBe(true);
+    expect(retained()).toEqual([{ reader: reader.id }]);
+    expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+    expect(f.runs()).toBe(1);
+});
+
+test.each(['native session', 'reader verdict', 'log cache'])('closeout rejects changed %s on the first import of an audit-only proof', async changed => {
+    const f = setup();
+    f.useNativeFixture();
+    if (changed === 'log cache') vi.spyOn(cacheEvidence, 'ghLogCacheEvidence').mockReturnValue([{
+        path: '/registered/run-log-123-456.zip', sha256: 'b'.repeat(64), size: 64, runId: 123,
+        createdAt: f.original.startedAt, modifiedAt: f.original.endedAt }]);
+    await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job))).resolves.toBe(true);
+    const saved = structuredClone(f.job.ciRecoveryNoWriteProof)!;
+    f.store.db.exec('DELETE FROM ci_diagnosis_audits'); // A proof saved before audit history existed.
+    if (changed === 'native session') {
+        writeFileSync(f.nativePath, readFileSync(f.nativePath, 'utf8') + '\n' + JSON.stringify({ type: 'event_msg' }));
+    } else if (changed === 'reader verdict') {
+        const reader = f.store.state.workLog!.find(w => w.id === saved.readerWorkerId)!;
+        replaceWorkerResult(f.root, reader, { ...f.audit, outcome: 'blocked', noExternalWrites: false });
+    } else {
+        vi.spyOn(cacheEvidence, 'ghLogCacheEvidence').mockReturnValue([{ path: '/registered/run-log-123-456.zip',
+            sha256: 'a'.repeat(64), size: 64, runId: 123, createdAt: f.original.startedAt, modifiedAt: f.original.endedAt }]);
+    }
+    const { calls } = mergeRetry(f);
+    f.job.stage = 'closeout';
+    await expect(claimedDelivery(f.store, f.job, () => verifyMergeActions(f.delivery, f.job))).rejects.toThrow('evidence changed');
+    expect(calls).toEqual([]);
+    expect(f.store.db.prepare('SELECT reader FROM ci_diagnosis_audits').all()).toEqual([]);
+    expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+    expect(f.runs()).toBe(1);
+    expect(otherCalls(f.calls)).toEqual([]);
 });
 test('the read-back carries AGENTS.md from the fetched target and names that copy at launch', async () => {
     const f = setup(), execute = f.delivery.execute, audit = f.engine.agents.run;
@@ -102,6 +146,8 @@ test.each(['external', 'blocked'])('a bound %s audit leaves ordinary read-back a
     if (kind === 'external') f.audit.calls[0].classification = 'external';
     if (kind === 'blocked') f.audit.outcome = 'blocked';
     expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(false);
+    expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots))).toBe(false);
+    expect(f.runs()).toBe(1);
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.stage).toBe('ci-recovery'); expect(otherCalls(f.calls)).toHaveLength(0);
 });
 test.each(['incomplete', 'wrong-input'])('an audit with %s coverage remains a hard evidence failure', async kind => {
@@ -126,6 +172,7 @@ test('potential cache facts stay bound to the full audit and are rechecked befor
     const original = f.engine.agents.run;
     f.engine.agents.run = async (role, prompt, schema, options) => {
         expect(prompt).toContain('permitted ONLY in');
+        expectOfficeCheckpointPrompt(prompt);
         expect(prompt).toContain(cache.sha256); expect(prompt).toContain('facts alone never prove who wrote'); expect(prompt).toContain('Unlisted cache paths');
         return original(role, prompt, schema, options);
     };
@@ -136,15 +183,39 @@ test('potential cache facts stay bound to the full audit and are rechecked befor
     await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read))).rejects.toThrow('log-cache evidence changed');
     expect(f.runs()).toBe(1); expect(otherCalls(f.calls)).toHaveLength(0);
 });
-test('cache drift during a full audit never saves affirmative proof or settles the original attempt', async () => {
+test.each(['passed', 'blocked'] as const)('cache drift during a %s audit keeps the original attempt blocked', async outcome => {
     const f = setup(); let reads = 0;
+    f.audit.outcome = outcome;
     const cache = { path: '/registered/gh/run-log-123-456.zip', sha256: 'a'.repeat(64), size: 64, runId: 123, createdAt: '2026-11-09T08:00:01Z', modifiedAt: '2026-11-09T08:00:01Z' };
     const read = () => [{ ...cache, sha256: ++reads === 1 ? 'a'.repeat(64) : 'b'.repeat(64) }];
-    await expect(claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read))).rejects.toThrow('log-cache evidence changed during audit');
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, read));
+    await expect(reconcile()).rejects.toThrow('log-cache evidence changed during audit');
+    await expect(reconcile()).rejects.toThrow('Retained CI audit diagnostic input or log-cache evidence changed');
+    expect(f.runs()).toBe(1);
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined(); expect(f.job.ciRecoveryAttemptAt).toBe('2026-11-09T08:00:00Z'); expect(otherCalls(f.calls)).toHaveLength(0);
 });
 
-test.each(['opaque worker shell','prospective refusal','prelaunch executable refusal','missing archive','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
+test('a retained audit binds the scanner run even when both cache lookups are empty', async () => {
+    const f = setup();
+    const scanner = { runId: 123, attempt: 1, head: newHead, evidencePath: '/registered/scanner' };
+    f.job.mergeScannerRetry = scanner;
+    const run = f.engine.agents.run;
+    f.engine.agents.run = async (...args) => {
+        const result = await run(...args);
+        f.job.mergeScannerRetry = { ...scanner, runId: 124 };
+        return result;
+    };
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, () => []));
+    await expect(reconcile()).rejects.toThrow('log-cache scope changed');
+    expect(f.store.db.prepare('SELECT reader FROM ci_diagnosis_audits').all()).toHaveLength(1);
+    await expect(reconcile()).rejects.toThrow('Retained CI audit diagnostic input or log-cache evidence changed');
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    f.job.mergeScannerRetry = scanner;
+    await expect(reconcile()).resolves.toBe(true);
+    expect(f.runs()).toBe(1);
+});
+
+test.each(['opaque worker shell','prospective refusal','prelaunch executable refusal','missing archive','archive removed after audit','changed archive','zero calls','unpaired output'])('reconciles %s under the original assignment and full native audit', async mode => {
     const f = setup(), owner = {project:f.store.project.id,repository:f.store.project.repository,job:f.job.id,merge:newHead,
         run:123,attempt:1,invocation:crypto.randomUUID()};
     const paths = logDestination(f.root,owner,true);
@@ -200,6 +271,7 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
         if (prelaunch) expect(prompt).toContain('"captureLaunch":"not-started"');
         if (missing) expect(prompt).toContain('"excerptEvidenceMissing":true');
         expect(prompt).toContain('cannot classify any original worker call');
+        expectOfficeCheckpointPrompt(prompt);
         return reader(role,prompt,schema,options);
     };
     if (missing || empty || contradictory || prelaunch) {
@@ -217,7 +289,14 @@ test.each(['opaque worker shell','prospective refusal','prelaunch executable ref
         expect(f.job.ciRecoveryAttemptAt).toBe(marker);
         expect(otherCalls(f.calls)).toEqual([]);
     } else {
-        expect(await claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, cacheReader))).toBe(false);
+        const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, cacheReader));
+        await expect(reconcile()).resolves.toBe(false);
+        if (mode === 'archive removed after audit') {
+            rmSync(paths.archive);
+            await expect(reconcile()).resolves.toBe(false);
+            rmSync(paths.receipt);
+            await expect(reconcile()).rejects.toThrow('Retained CI audit diagnostic input or log-cache evidence changed');
+        }
     }
     expect(f.runs()).toBe(contradictory ? 0 : 1);
     expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
@@ -239,6 +318,25 @@ function refusedCapture(mode: string) {
         claim: f.original.claimId, disposition: 'gap', reason };
     return { ...f, paths };
 }
+
+test.each(['unchanged', 'changed diagnostic input'])('reuses the original audit after a retry becomes successful with %s evidence', async mode => {
+    const f = refusedCapture(mode), { current, failure, page } = mergeRetry(f);
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots));
+    page.workflow_runs = [failure];
+    await expect(reconcile()).resolves.toBe(false);
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    const reader = f.store.state.workLog!.find(w => w.stage === 'ci-recovery-original-readback')!;
+    page.workflow_runs = [current];
+    if (mode === 'changed diagnostic input') {
+        writeFileSync(f.paths.archive, 'late archive');
+        await expect(reconcile()).rejects.toThrow('Retained CI audit diagnostic input or log-cache evidence changed');
+        expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    } else {
+        await expect(reconcile()).resolves.toBe('verified-retry');
+        expect(f.job.ciRecoveryNoWriteProof?.readerWorkerId).toBe(reader.id);
+    }
+    expect(f.runs()).toBe(1);
+});
 
 test.each(['valid', 'archive', 'paused', 'bad digest', 'changed retry'])('ordinary recovery with %s proof', async mode => {
     const f = refusedCapture(mode), { current, failure, pr, calls: retryReads } = mergeRetry(f);
@@ -296,6 +394,11 @@ test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained p
     if (mode === 'valid') {
         await expect(reconcile()).resolves.toBe(true);
         expect(f.job.ciRecoveryNoWriteProof?.readerWorkerId).toBe(reader.id);
+        f.job.stage = 'closeout';
+        const close = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots, undefined, 'closeout'));
+        await expect(close()).resolves.toBe(true);
+        replaceWorkerResult(f.root, reader, { ...f.audit, summary: 'Changed reader evidence' });
+        await expect(close()).rejects.toThrow('audit evidence changed');
     } else if (mode === 'unconfirmed capture') {
         await expect(reconcile()).rejects.toThrow('verified pre-launch capture refusal');
         expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
@@ -305,4 +408,23 @@ test.each(['valid', 'unconfirmed capture', 'external call'])('reads a retained p
     }
     expect(f.runs()).toBe(0);
     expect(otherCalls(f.calls)).toHaveLength(0);
+});
+
+test('publisher recovery requires the selected reader’s retained input binding', async () => {
+    const f = refusedCapture('valid'), { failure, page } = mergeRetry(f);
+    page.workflow_runs = [failure];
+    const reconcile = () => claimedDelivery(f.store, f.job, () => reconcileCIDiagnosis(f.delivery, f.job, f.roots));
+    await expect(reconcile()).resolves.toBe(false);
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    const reader = f.store.state.workLog!.find(w => w.stage === 'ci-recovery-original-readback')!;
+    f.job.ciPublisherRecovery = { head: f.job.head, merge: newHead, request: { failedRun: 123, failedAttempt: 1,
+        successorRun: 124, successorAttempt: 1, version: '1.0.0', auditWorker: reader.id } };
+    const original = JSON.parse(readFileSync(resolve(f.root, 'sessions', f.original.id, 'result.json'), 'utf8')).result;
+    replaceWorkerResult(f.root, f.original, { ...original, summary: 'Changed original diagnosis' });
+    await expect(reconcile()).rejects.toThrow('Retained CI audit diagnostic input or log-cache evidence changed');
+    expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+    replaceWorkerResult(f.root, f.original, original);
+    await expect(reconcile()).resolves.toBe(true);
+    expect(f.job.ciRecoveryNoWriteProof?.readerWorkerId).toBe(reader.id);
+    expect(f.runs()).toBe(1);
 });

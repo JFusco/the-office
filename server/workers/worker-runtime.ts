@@ -1,3 +1,4 @@
+import { prepareCICheckpoint } from './ci-checkpoint';
 import { markerReceipt } from '../delivery/recovery/marker/receipt';
 import type { ReviewCompletion } from '../delivery/pipeline/technical-review/assignment';
 import type { TechnicalReviewRuntime } from './technical-review-handoff';
@@ -168,12 +169,19 @@ export class WorkerRuntime {
                 inputTokens: stream.usageTotals().input_tokens, outputTokens: stream.usageTotals().output_tokens });
         };
 
-        const saveIdentity = (threadId: string) => writeFileSync(identityPath, JSON.stringify({ attemptId: id, requestId: opts.requestId || '', projectId: this.store.project.id, repository: this.store.project.repository, role, threadId, observedAt: this.store.clock.now().toISOString() }), { mode: 0o600, flag: 'wx' });
+        let checkpoint: ReturnType<typeof prepareCICheckpoint> | undefined;
+        const saveIdentity = (threadId: string) => {
+            const identity = { attemptId: id, requestId: opts.requestId || '', projectId: this.store.project.id,
+                repository: this.store.project.repository, role, threadId, observedAt: this.store.clock.now().toISOString() };
+            writeFileSync(identityPath, JSON.stringify(identity), { mode: 0o600, flag: 'wx' });
+            checkpoint?.bindIdentity(digest(identity));
+        };
         // Claude receives this exact --session-id before its first tool call.
         // Codex assigns its identity in thread.started below.
         if (claude) saveIdentity(id);
         const continuation = this.store.state.coordination?.continuations?.find(item => item.runId === opts.requestId || item.id === claim?.work.id);
-        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, ...(claude && registeredJob ? {candidate:{head:registeredJob.head || registeredJob.candidateBase,branch:registeredJob.branch,worktree:registeredJob.worktree}} : {}), ...(binding ? {writerBinding:binding} : {}), work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
+        const officeCheckpoint = !claude && !binding && !opts.readOnly && role === 'pm' && opts.stage === 'ci-recovery';
+        writeFileSync(resolve(dir, 'assignment.json'), JSON.stringify({ id, ...(officeCheckpoint && { officeCheckpoint: 1 }), ...(claude && registeredJob ? {candidate:{head:registeredJob.head || registeredJob.candidateBase,branch:registeredJob.branch,worktree:registeredJob.worktree}} : {}), ...(binding ? {writerBinding:binding} : {}), work: claim?.work || { projectId: this.store.project.id, kind: 'conversation', id: opts.requestId || id }, claimId: claim?.id || null, lane: assignment?.lane || claim?.lane || null, stage: opts.stage || 'assignment', role, attempt: this.store.state.workLog?.filter(work => work.requestId === opts.requestId && work.stage === opts.stage).length || 0, expectedVersion: String(this.store.state.revision), feature: opts.featureContext || null, scope: { repository: this.store.project.repository, worktree: opts.cwd, artifacts: dir }, profile: profile.name, timing: { enqueuedAt: queueTiming?.enqueuedAt || opts.enqueuedAt || startedAt, readyAt: queueTiming?.readyAt || claim?.claimedAt || startedAt, claimedAt: queueTiming?.claimedAt || claim?.claimedAt || startedAt }, original: continuation?.original || null, parent: continuation?.repair || null }), { mode: 0o600 });
         const activity = workerActivity(role, opts.stage || 'assignment', this.store.project.name, opts.ticket);
         this.store.agent(role, { activity: 'working', task: activity, ticket: opts.ticket || '', sessionId: claude ? id : '', provider: claude ? 'claude' : 'codex', model: requestedModel ?? '', effort: requestedEffort ?? '', observedModel: '' });
         writeFileSync(resolve(dir, 'provider.json'), JSON.stringify({ project: this.store.project.id, repository: this.store.project.repository, provider: claude ? 'claude' : 'codex', model: requestedModel, effort: requestedEffort, ...(binding ? {writerRouteSha256:digest(binding)} : {}), session: claude ? id : null, role, readOnly: !!opts.readOnly }, null, 2), { mode: 0o600 });
@@ -230,7 +238,8 @@ export class WorkerRuntime {
             if (role === 'knowledge') args.push('-c', 'web_search="disabled"');
             if (!claude)
                 args.push(...suppliedInstructionsCodexArguments(opts.suppliedInstructions), '-');
-            if (!claude && !binding && !opts.readOnly)
+            if (officeCheckpoint) task += '\nReturn your complete structured result. The Office saves the completion checkpoint itself. Leave checkpoint files untouched.';
+            else if (!claude && !binding && !opts.readOnly)
                 task += `\nCOMPLETION CHECKPOINT: After all authorized work and read-backs are finished, save the exact complete JSON response matching the provided output schema at ${resolve(dir, 'completed-output.json')}, then return that same compact JSON. This lets the Office recover a final response output limit without repeating any actions. Do not save an incomplete or unverified result.`;
             const writerOutputs = binding?.outputs ?? reviewOutputs;
             if (writerOutputs) task = task.replaceAll('save their full output under ' + opts.artifactsRoot + '.', 'save their full output under ' + writerOutputs + '.');
@@ -319,13 +328,14 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const program = claude ? 'claude' : 'codex', cwd = opts.cwd || ROOT;
             if (sourceBoundary) assertSourceReviewCommand(program, args, { ...launchPolicy, cwd }, sourceBoundary, schemaPath, route);
             contract.before(args, cliInput, schemaPath);
+            if (officeCheckpoint) checkpoint = prepareCICheckpoint(this.store, id);
             const raw = await this.execute(program, args, { ...launchPolicy, ...(environment ? { env: environment } : {}), cwd, input: cliInput, ...budget, interruptFirst: claude, signal: controller.signal, onLifecycle: diagnostic => { if (!retainLifecycle(dir, diagnostic)) this.store.emit('worker-diagnostic-unavailable', 'Worker lifecycle diagnostic could not be retained; execution outcome unchanged.', role, opts.ticket); }, onStragglersTerminated: group => this.store.emit('activity', `Stopped leftover helper processes (group ${group}) after a clean exit.`, role, opts.ticket), onSpawn: pid => { this.store.checkpointWork(id, this.store.clock.monotonic() - started, { processId: pid }); }, onLine: line => {
                 consumed += line.length + 1;
                 consumeLine(line);
             } }).catch(error => {
                 contractRefusal = contract.refused(error) || undefined;
                 if (contractRefusal) throw error;
-                const recovered = !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
+                const recovered = !officeCheckpoint && !claude && !binding && !opts.readOnly && !(TIMED_OUT_WRITER.test(String(error)) && actionsInFlight > 0) ? completedOutputWithProof(dir, error, schema) : undefined;
                 if (recovered === undefined)
                     throw error;
                 writeFileSync(resolve(dir, 'output-error.json'), JSON.stringify({ error: sanitize(String(error)), recoveredFrom: 'completed-output.json', at: new Date().toISOString() }));
@@ -374,6 +384,7 @@ READ-ONLY EXECUTION: Keep filesystem writes prohibited. Native TWG reads may req
             const completion = { session, provider: claude ? 'claude' as const : 'codex' as const,
                 resultSha256: createHash('sha256').update(readFileSync(resolve(dir, 'result.json'))).digest('hex') };
             writeFileSync(resolve(dir, 'execution-completion.json'), JSON.stringify({ workerId: id, ...completion, checkpointSha256 }), { mode: 0o600, flag: 'wx' });
+            checkpoint?.write(measured, session, result);
             if (!normalization && !checkpointSha256) contract.compatible();
             if (opts.technicalReview) reviewCompletion = completion;
             const outcome = (result as any)?.outcome;

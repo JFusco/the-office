@@ -1,4 +1,5 @@
-import { assertSavedCIAuditOnly, reconcileCIDiagnosis } from '../repairs/reconcile-ci-diagnosis';
+import { assertHistoricalCIAudits, assertSavedCIAuditOnly, reconcileCIDiagnosis } from '../repairs/reconcile-ci-diagnosis';
+import { assertNoCIAuditConflict } from '../repairs/ci-audit-history';
 import { AttestedCloseoutWait, attestedCloseoutCards } from './attested-closeout-cards';
 import { verifiedSuccessorForCloseout } from './successor-publication/recover';
 import { currentAttestedRecheck } from '../publication/attested-metadata-state';
@@ -15,6 +16,7 @@ import { targetPush } from './target-push';
 
 /** Verifies merge-commit Actions, or the completed CI repair chain, before any closeout write. */
 export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJob): Promise<string> {
+    assertNoCIAuditConflict(delivery.store, job);
     if (job.ciPublisherRecovery) return verifiedSuccessorForCloseout(delivery, job);
     if (job.ciRecoveryNoWriteProof && (job.ciDiagnosticAssignment || job.ciDiagnosticInput) ||
         !job.ciFollowupKey && job.ciDiagnosticAssignment?.reason === 'executable-uncertain') {
@@ -27,6 +29,7 @@ export async function verifyMergeActions(delivery: GitHubDelivery, job: TicketJo
         const repair = delivery.jobs.find(candidate => candidate.key === job.ciFollowupKey);
         if (repair?.status !== 'completed' || !repair.mergeCommit)
             throw new Error(`CI repair ${job.ciFollowupKey} has not completed with a verified merge`);
+        if (!job.ciRecoveryNoWriteProof) assertHistoricalCIAudits(delivery.store, job);
         return `Original merge Actions failed; repair ${job.ciFollowupKey} merged at ${repair.mergeCommit.slice(0, 7)} and passed.`;
     }
     const { status, runs } = await targetPush(delivery, job.mergeCommit!);
