@@ -97,7 +97,7 @@ type RecordInput = Candidate & Pick<LocalQAStop, 'side' | 'step'> & ReturnType<t
 };
 
 /** Keep every command apart from the success receipts that Lead and the merge preflight reopen. */
-export function saveQACommand(root: string, record: RecordInput) {
+export function saveQACommand(root: string, record: RecordInput, remember?: (name: string, bytes: string) => void) {
     const { side, step, candidate, outcome, exit, signal, failureMessage } = record;
     const dir = resolve(root, 'diagnostics'), name = side + '-' + step + '.json';
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -107,6 +107,7 @@ export function saveQACommand(root: string, record: RecordInput) {
         executable: redactEvidence(record.executable), command: record.command.map(redactEvidence),
         cases: record.cases.map(c => ({ id: c.id, title: redactEvidence(c.title), file: redactEvidence(c.file) })) });
     writeFileSync(resolve(dir, name), data, { flag: 'wx', mode: 0o600 });
+    remember?.('diagnostics/' + name, data);
     if (outcome === 'passed') return;
     const diagnostic = basename(root) + '/diagnostics/' + name;
     const pointer = resolve(dir, 'failure.json');

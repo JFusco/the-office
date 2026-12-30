@@ -14,17 +14,23 @@ const query = `query OfficeClosingMerge($owner:String!, $name:String!, $number:I
     }
 }`;
 
+/** Read the most recent close or reopen without imposing a particular relationship to a candidate. */
+export async function latestClosure(delivery: Pick<GitHubDelivery, 'store' | 'execute'>, number: number) {
+    const [owner, name] = delivery.store.project.repository.split('/');
+    const { repository } = await projectGraphql(delivery.store, delivery.execute, query, { owner, name, number });
+    const issue = repository?.issue, nodes = issue?.timelineItems?.nodes;
+    const event = Array.isArray(nodes) && nodes.length === 1 ? nodes[0] : null;
+    return { repo: repository, issue, event };
+}
+
 /** Link the last closure to its own merged PR. A Done card, PR mention or earlier closure proves nothing. */
 export async function closingMerge(delivery: GitHubDelivery, number: number, closure: { node: string; closedAt: string; reason: string },
     stopped: string, candidate: { head: string; branch: string }) {
-    const { store, execute } = delivery, { repository, target } = store.project;
-    const [owner, name] = repository.split('/');
+    const { repository, target } = delivery.store.project;
     const stoppedAt = Date.parse(stopped), closedAt = Date.parse(closure.closedAt);
     if (closure.reason !== 'completed' || !(stoppedAt < closedAt))
         throw Error('The completed closure must follow the stop');
-    const { repository: repo } = await projectGraphql(store, execute, query, { owner, name, number });
-    const issue = repo?.issue, nodes = issue?.timelineItems?.nodes;
-    const event = Array.isArray(nodes) && nodes.length === 1 ? nodes[0] : null, pull = event?.closer;
+    const { repo, issue, event } = await latestClosure(delivery, number), pull = event?.closer;
     const mergedAt = Date.parse(pull?.mergedAt);
     if (repo?.nameWithOwner !== repository || issue?.id !== closure.node || issue.number !== number ||
         issue.state !== 'CLOSED' || issue.stateReason !== 'COMPLETED' || issue.closedAt !== closure.closedAt ||

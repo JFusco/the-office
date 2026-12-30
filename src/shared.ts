@@ -429,6 +429,11 @@ export interface TicketJob {
         /** The unchanged proposal, checkout and human inputs a planning handoff covers. */
         planningSha256?: string;
         major?: { candidate: string; root: string; seal: string };
+        supplementalQA?: { candidate: string; number: number; origin: string; originRoot: string; source: string; queuedAt: string;
+            state: 'queued' | 'running' | 'passed' | 'failed'; root?: string; claim?: string; execution?: string; worker?: string;
+            artifacts?: Record<string, string> };
+        supplementalRefusal?: { candidate: string; root: string; source: string };
+        supplementalEnvironment?: { attempt: number; diagnostic: string };
         /** Original stop retained for historical independent planning assessments. */
         rejectedPlan?: { stop: NonNullable<TicketJob['stop']>; detail: string };
         /** A blocked writer's refused reduction and the exact facts on which the Office parked or stopped. */
@@ -516,6 +521,9 @@ export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: str
     majorBranch?: string;
     /** Last material observation only. Never grants admission or merge authority. */
     reservationObservation?: import('./contracts/major-reservation').ReservationObservation;
+    majorAdmission?: { order: number; head?: string };
+    majorSettlement?: import('./contracts/major-settlement').MajorSettlement;
+    majorFollowup?: string;
     /** Each conflicted head of this PR and its bot-owned redo (`server/delivery/repairs/bot-redo/`). */
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a Dependabot command or Renovate's own rebase control. */
@@ -536,8 +544,13 @@ export interface BotRedo {
     failure?: string;
     /** The PR closed without merge while this redo was open; the closer is named only on a matching provider event. */
     closed?: { at: string; closedAt: string; head: string; closer: string; attributed: boolean };
+    /** A verified Pin Courier redo's first observation of a replacement without its native link. */
+    linkWait?: { job: string; adoption: string; effect: string; pr: number; issue: number; branch: string; sha: string;
+        replacement: string; firstSeenAt: string; deadline: string; conflict?: boolean; restored?: boolean };
     /** A qualified, linked replacement head; binds the exact request Effect it settles. */
-    settled?: { effectId: string; project: string; repository: string; pr: number; adoption: string; bot: string; sha: string; replacement: string; at: string; evidence: string; cause: 'attributed' | 'unknown' };
+    settled?: { effectId: string; project: string; repository: string; pr: number; adoption: string; bot: string; sha: string; replacement: string; at: string; evidence: string; cause: 'attributed' | 'unknown';
+        /** The recovered missing-link card still owns its lane return and any previously dispatched comment. */
+        linkStopCard?: string };
     /** The last stop reported for this head; an event is emitted only when it changes. */
     stop?: string;
 }
@@ -581,6 +594,8 @@ export interface Coordination {
     time?: TimeLedgerState;
     pickup?: PickupPolicy;
     jobs?: TicketJob[];
+    /** The first saved setup revision for an active delivery claim. */
+    deliverySetupVisits?: Record<string, string>;
     enabled: boolean;
     activatedAt: string;
     lastTickAt: string;

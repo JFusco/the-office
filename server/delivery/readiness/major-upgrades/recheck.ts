@@ -14,7 +14,7 @@ export const mismatch = (text: string) => text === legacyMismatch || text.starts
 const delay = 5 * 60_000;
 
 export function beforeMajorQA(store: Store, job: TicketJob) {
-    return !job.steps.some(s => s.stage === 'validate' || s.stage === 'major-checks' || s.stage === 'major-review' || s.major) &&
+    return !job.steps.some(s => s.stage === 'validate' || s.stage === 'major-checks' || s.stage === 'major-review' || s.major || s.supplementalQA) &&
         !store.state.workLog?.some(w => w.requestId === job.id && w.stage === 'github-major-checks');
 }
 

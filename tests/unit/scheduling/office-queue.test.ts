@@ -3,6 +3,9 @@ import { providerErrors } from '../../../server/incidents/sources/provider-error
 import { withAssignment } from '../../../server/workers/assignment-context';
 import * as processTools from '../../../server/workers/process';
 import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
+import { createCandidate } from '../../../server/delivery/candidate/create-candidate';
+import { pmQueueItems } from '../../../src/work/pm-queue';
+import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { azureBinding } from '../../../server/office/project-bindings';
 import { noOpenPRs, isInventoryQuery } from '../github/support/pull-fixtures';
 import { markAwaitingRepair, unmark } from '../incidents/repair/mark-fixture';
@@ -53,6 +56,38 @@ function offices(limit = 1) {
     return office;
 }
 const reply = { handoffProject: '', pickupChange: null, reply: 'Synthetic response', notifyRoles: [], question: '', goalChanges: [], slackRequests: [], notes: [], receipts: [] };
+test('a replacement for a missing candidate intent keeps the original implement claim', async () => {
+    const office = offices(), { store } = office.get('cms-field-vocabulary');
+    store.project.repo = resolve(store.dataRoot, 'repo');
+    const oldBase = 'a'.repeat(40), base = 'b'.repeat(40);
+    const job: TicketJob = { id: 'implement', key: 'GH-173', status: 'working', stage: 'implement',
+        requestedAt: store.clock.now().toISOString(), candidateBase: oldBase, head: '', detail: '', steps: [],
+        branch: 'codex/uncreated', worktree: resolve(store.dataRoot, 'uncreated'), pr: 0, prUrl: '' };
+    store.state.coordination!.jobs = [job];
+    const work = { projectId: store.project.id, kind: 'delivery' as const, id: job.id };
+    const claim = store.claimWork(work, 'scheduler', job.stage)!;
+    const execute = async (program: string, [cmd, ...args]: string[]) => {
+        expect(program).toBe('git');
+        if (cmd === 'remote') return 'https://github.com/' + store.project.repository;
+        if (cmd === 'rev-parse') return base;
+        if (cmd === 'branch') return job.branch;
+        if (['for-each-ref', 'fetch', 'worktree', 'status'].includes(cmd)) return '';
+        throw Error('Unexpected candidate command: ' + [cmd, ...args].join(' '));
+    };
+    expect(await createCandidate(store, execute, job, { number: 173, title: 'Missing candidate intent' }, () => {}))
+        .toMatchObject({ base, reused: false });
+    store.beginWork({ id: 'implement-worker', ticket: job.key, requestId: job.id, claimId: claim.id, lane: 'delivery',
+        stage: 'github-implement', role: 'developer', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
+    const read = () => office.snapshot(store.project.id);
+    const shown = read();
+    expect(shown.teamQueue!.find(row => row.job.id === job.id)?.progress?.state).toBe('working');
+    expect(pmQueueItems(shown).find(row => row.key === job.key)?.group).toBe('active');
+    expect(shown.projects!.find(project => project.id === store.project.id)?.working).toBe(1);
+    job.candidateBase = 'c'.repeat(40);
+    store.save();
+    expect(read().teamQueue!.find(row => row.job.id === job.id)?.progress?.state).toBe('blocked');
+    expect(read().projects!.find(project => project.id === store.project.id)?.working).toBe(0);
+});
 test('a repair wait stays visible without counting either the unowned failure or the wait as a decision', () => {
     const office = offices(), cms = office.get('cms-field-vocabulary');
     cms.store.state.coordination!.jobs = [{ id: 'job', key: 'GH-173', status: 'blocked', stage: 'lead-pr', requestedAt: '2026-11-19T19:00:00Z', detail: 'Error: Worktree is missing', head: 'abc1234', stop: { kind: 'unclassified', at: '2026-11-19T19:46:40.000Z' }, steps: [], pr: 176, prUrl: 'https://example.test/pr/176', retry: { attempts: 3, nextAt: '', history: [], exhausted: true } }] as any;
@@ -71,17 +106,26 @@ test('a repair wait stays visible without counting either the unowned failure or
     expect(needsYou()).toBe(before);
     expect(shown()).toContain('ticket-job:job');
 });
-test('project queue totals count a bound delivery reconciliation once through worker acceptance', () => {
+test.each(['unclassified', 'authority'] as const)('project totals count a bound reconciliation for a %s stop through worker acceptance', kind => {
     const office = offices(), { store } = office.get('cms-field-vocabulary');
     const job: TicketJob = { id: 'stopped-qa', key: 'GH-173', status: 'blocked', stage: 'validate', detail: 'QA stopped',
-        requestedAt: '2026-11-19T19:00:00Z', head: 'abc1234', stop: { kind: 'unclassified', at: '2026-11-19T19:46:40.000Z' },
+        requestedAt: '2026-11-19T19:00:00Z', head: 'abc1234', stop: { kind, at: '2026-11-19T19:46:40.000Z' },
         steps: [], pr: 0, prUrl: '', branch: '', worktree: '' };
     store.state.coordination!.jobs = [job];
     store.state.workLog = [{ id: 'original-qa', ticket: job.key, requestId: job.id, stage: 'github-validate', status: 'failed' } as WorkTime];
     const counts = () => office.summaries().find(summary => summary.id === store.project.id)!;
+    const snapshot = () => office.snapshot(store.project.id);
+    const action = () => snapshot().outbox.find(item => item.id === 'ticket-job:' + job.id);
+    const assertDecisions = (count: number) => {
+        expect(counts().needsYou).toBe(count);
+        expect(outboxSummary(snapshot()).count).toBe(count);
+    };
     const before = counts();
+    assertDecisions(kind === 'authority' ? 1 : 0);
     const request = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
     expect(counts()).toMatchObject({ working: before.working, queued: before.queued + 1 });
+    expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'queued' } });
+    assertDecisions(0);
     enqueueRequest(store, 'check-it');
     const other = counts().queued;
     expect(other).toBe(before.queued + 2);
@@ -91,6 +135,39 @@ test('project queue totals count a bound delivery reconciliation once through wo
     store.state.workLog.push({ id: 'reader', claimId: claim.id, ticket: job.key, requestId: job.id, stage: 'validation-readback',
         lane: 'delivery', role: 'qa', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
     expect(counts()).toMatchObject({ queued: other - 1, working: before.working + 1 });
+    expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'working' } });
+    assertDecisions(0);
+    job.pr = 176;
+    job.mergeApprovalRequired = true;
+    const stale = snapshot();
+    expect(stale.teamQueue!.find(row => row.job.id === job.id)?.progress?.state).toBe('working');
+    expect(stale.coordination!.jobs!.find(current => current.id === job.id)?.mergeApprovalRequired).toBe(false);
+    expect(ticketProgress(stale, store.project.id, job.key).state).toBe('working');
+    expect(stale.outbox.some(item => item.id === 'merge-approval:' + job.id && item.status === 'open')).toBe(false);
+    expect(job.mergeApprovalRequired).toBe(true);
+    assertDecisions(0);
+    delete job.mergeApprovalRequired;
+    job.pr = 0;
+    store.state.workLog.at(-1)!.status = 'failed';
+    request.status = 'blocked';
+    store.finishClaim(claim.id, 'interrupted');
+    expect(action()).toMatchObject({ status: 'open', delivery: { state: 'blocked', operation: 'Recovery attempt blocked.' } });
+    assertDecisions(kind === 'authority' ? 1 : 0);
+
+    const head = 'b'.repeat(40);
+    Object.assign(job, { status: 'watching', stage: 'lead-pr', pr: 176, head, mergeApprovalRequired: true,
+        reviewContext: { head, issueUpdatedAt: '', prUpdatedAt: '', baseSha: '', target: 'main', step: 0 },
+        steps: [{ stage: 'lead-pr', result: { outcome: 'passed', commit: 'a'.repeat(40), findings: [] } }] });
+    expect(snapshot().outbox.some(item => item.id === 'merge-approval:' + job.id && item.status === 'open')).toBe(false);
+    job.steps[0].result.commit = head;
+    const ready = snapshot();
+    expect(ready.teamQueue!.find(row => row.job.id === job.id)?.progress)
+        .toMatchObject({ decision: true, next: 'Review PR #176' });
+    expect(ready.outbox.filter(item => item.ticket === job.key && item.status === 'open').map(item => item.id))
+        .toEqual(['merge-approval:' + job.id]);
+    assertDecisions(1);
+    expect(ticketProgress({ ...stale, teamQueue: undefined, coordination: store.state.coordination }, store.project.id, job.key))
+        .toMatchObject({ phase: 'Needs your approval', owner: 'You' });
 });
 
 test('project and badge totals agree when a pilot question refers to a nonempty gate version', () => {

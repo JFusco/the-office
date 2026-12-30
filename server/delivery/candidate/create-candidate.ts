@@ -36,9 +36,11 @@ export async function createCandidate(store: Store, execute: Execute, job: Ticke
     const repo = store.project.repo, target = store.project.target;
     await checkCompetingCheckout(execute, repo, job);
     assertCurrent();
+    let previousBase: string | undefined;
     if (job.worktree && job.branch && !existsSync(job.worktree) && !job.head) {
         assertCurrent();
         // Intent was saved but the worktree was never created; no implementation exists to lose.
+        previousBase = job.candidateBase;
         Object.assign(job, { branch: '', worktree: '', candidateBase: undefined });
     }
     if (job.worktree && job.branch) {
@@ -77,7 +79,7 @@ export async function createCandidate(store: Store, execute: Execute, job: Ticke
     assertCurrent();
     // Durable intent precedes the local write so a crash leaves a recognizable, reusable candidate.
     Object.assign(job, { branch: identity.branch, worktree: identity.worktree, candidateBase: base });
-    store.save();
+    store.save(previousBase ? { jobId: job.id, previousBase } : undefined);
     assertCurrent();
     await execute('git', ['worktree', 'add', '-b', identity.branch, identity.worktree, base], { cwd: repo, timeout: 120000 });
     const created = await readCandidate(execute, identity.worktree);

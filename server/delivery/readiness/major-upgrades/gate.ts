@@ -7,7 +7,7 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 
 /** The first lead slot only enrolls a major. Observation owns pending checks and bot rebases. */
-export async function routeMajor(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+export async function routeMajor(delivery: GitHubDelivery, job: TicketJob, pr: any, stores?: () => import('../../pipeline/dependencies').DependencyStores) {
     const { store, jobs } = delivery, head = job.head;
     assertAutomationEffects(store, job);
     if (job.stage === 'validate' || job.steps.some(step => step.major)) {
@@ -15,7 +15,7 @@ export async function routeMajor(delivery: GitHubDelivery, job: TicketJob, pr: a
             const input = await majorCandidate(delivery, job, pr);
             assertDeliveryMayMutate(store, jobs, job, head);
             if (job.stage === majorNext(store, job, input)) {
-                await assessMajor(delivery, job, input);
+                await assessMajor(delivery, job, input, stores);
                 return true;
             }
         }

@@ -6,11 +6,37 @@ import { Store } from '../../../server/store/store';
 import { projectById } from '../../../server/office/projects';
 import { writerOutbox } from '../../../server/conversations/writer-outbox';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
+import { reconcileReadRetries } from '../../../server/scheduling/read-retries';
 import type { HumanAction, TeamMessage } from '../../../src/shared';
 import { cleanupFakes, fakeGitHub } from '../delivery/support/fake-github';
-import { STOPPED } from '../delivery/attempts/retry-fixture';
+import { STOPPED, transientDraft } from '../delivery/attempts/retry-fixture';
 
 afterEach(cleanupFakes);
+
+test('CLI Outbox lists monitored delivery with its phase alongside open actions', () => {
+    const { f: { store, engine, root }, job } = transientDraft(fakeGitHub());
+    store.state.paused = false;
+    store.clock = { ...store.clock, now: () => new Date(STOPPED) };
+    reconcileReadRetries(store, store.clock.now());
+    const read = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
+    engine.agents.readWriterOutbox = read;
+    const action = read().find(item => item.id === 'ticket-job:' + job.id)!;
+    expect(action).toMatchObject({ status: 'watching', delivery: { phase: 'Waiting · automatic retry of draft PR' } });
+    const open = { id: 'question:open', status: 'open' };
+    const outbox = [open, action, { id: 'question:resolved', status: 'resolved' }];
+    const preload = 'data:text/javascript,' + encodeURIComponent(`
+        globalThis.fetch = async (url, init) => {
+            if (init || new URL(url).pathname !== '/api/office') throw new Error('Unexpected request');
+            return Response.json(${JSON.stringify({ outbox })});
+        };
+    `);
+    const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'outbox',
+        '--project', store.project.id], { encoding: 'utf8', timeout: 20000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([open, action]);
+    expect(() => new Conversations(store, engine, root).enqueue({ id: crypto.randomUUID(), ticket: job.key,
+        actionId: action.id, body: 'Can I retry?', deliveryVisit: action.delivery?.visit })).toThrow('The Office is tracking');
+});
 
 // Exercise the real CLI against a fake snapshot and transport. The receiving Office still decides eligibility.
 test('a stale CLI hours reply surfaces the refusal and cannot queue a refresh', () => {

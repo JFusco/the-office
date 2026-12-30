@@ -116,6 +116,36 @@ test('Close dismisses the outbox drawer when the open item is removed', async ({
     await expect(drawer).toHaveCount(0);
 });
 
+test('an approval loses its control when a changed head resolves the open item', async ({ page, request }) => {
+    const project = 'brain', key = 'GH-255', head = 'a'.repeat(40);
+    const snapshot = await (await request.get('/api/office?project=brain')).json();
+    const job = { id: 'review', key, stage: 'lead-pr', status: 'watching', head, pr: 42,
+        prUrl: 'https://example.test/pr/42', mergeApprovalRequired: true };
+    const item = { ...reply, id: 'merge-approval:' + job.id, role: 'pm', ticket: key,
+        title: 'Approve PR #42 merge', status: 'open' };
+    const publish = async () => {
+        const response = await request.post('/__fixture/snapshot?project=brain', { data: {
+            outbox: [item], coordination: { ...snapshot.coordination, jobs: [job] },
+        } });
+        expect(response.ok()).toBe(true);
+    };
+    await publish();
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption(project);
+    await page.getByRole('button', { name: 'Open your outbox, 1 needs you', exact: true }).click();
+    await page.getByRole('button', { name: 'Awaiting approval 1', exact: true }).click();
+    await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
+    const detail = page.locator('[data-outbox-detail]');
+    const approve = detail.getByRole('button', { name: 'Approve merge of PR #42', exact: true });
+    await expect(approve).toBeVisible();
+    job.head = 'b'.repeat(40);
+    item.status = 'resolved';
+    await publish();
+    await expect(detail.getByText('Resolved', { exact: true })).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true })).toBeVisible();
+});
+
 test('a QA reply stays with the original stop across interruption, a second stop and replacement of the candidate', async ({ page, request }) => {
     const project = 'brain', ticket = 'GH-255', id = 'qa', at = '2026-12-03T03:00:00.000Z';
     const job = { id, key: ticket, stage: 'validate', status: 'blocked', requestedAt: at, steps: [], head: 'a'.repeat(40),
@@ -168,7 +198,7 @@ test('a QA reply stays with the original stop across interruption, a second stop
             const regions = new Set(records.map(record => (record.target instanceof Element ? record.target : record.target.parentElement)
                 ?.closest('[role="status"], [role="log"]')).filter(Boolean));
             for (const region of regions)
-                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role')!);
+                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role') + ': ' + region.textContent);
         });
         observer.observe(inspector, { subtree: true, childList: true, characterData: true });
         Object.assign(window, { deliveryAnnouncements: announcements });
@@ -176,12 +206,23 @@ test('a QA reply stays with the original stop across interruption, a second stop
     Object.assign(delivery, { phase, decision: true });
     await publish();
     const announcements = () => page.evaluate(() => (window as Window & { deliveryAnnouncements?: string[] }).deliveryAnnouncements);
-    await expect.poll(announcements).toEqual(['status']);
+    const phaseAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement]);
     await expect(log).not.toContainText(phase);
+    await reply.focus();
+    const next = 'Confirm the changed retry time at 4:30 AM.';
+    delivery.next = next;
+    await publish();
+    const nextAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · ' + next + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
+    await expect(log).not.toContainText(next);
+    await publish();
     item.title = 'Verify the current changes';
     await publish();
     await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
-    expect(await announcements()).toEqual(['status']);
+    expect(await announcements()).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
     messages.push({ ...messages[0], id: 'reply-from-morgan', from: 'pm', to: 'pm', body: 'Morgan confirmed the original QA stop.' });
     await publish();
     await expect(log).toContainText('Morgan confirmed the original QA stop.');

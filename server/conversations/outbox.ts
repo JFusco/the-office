@@ -1,6 +1,7 @@
 import { recoveryLanguage } from '../../src/work/recovery-language';
 import type { ChangeReader } from './pending-delivery-change';
 import { reservationOutbox } from './reservation-outbox';
+import { linkRepairEpisode, linkRepairPending } from '../delivery/repairs/bot-redo/link-wait';
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -16,7 +17,7 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { checkpointSuperseded } from '../maintenance/superseded';
 import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
-import { parkedProviderWait, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
+import { mergeApprovalActionable, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
 import { stoppedDeliveryTitle, stopInstruction } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
@@ -72,7 +73,7 @@ function deliveryStopKind(state: OfficeSnapshot, j: TicketJob, at: Date, reads?:
     if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) return { kind: 'published' } as const;
     if (!['blocked', 'interrupted'].includes(j.status)) return;
     // Without the owning store's current decision the saved timer stands as before.
-    if (!retryingDelivery(state, j, at, retries) && !awaitingRepair()) return { kind: 'stopped' } as const;
+    if (!retryingDelivery(state, j, at, retries) && !linkRepairPending(state, j, at) && !awaitingRepair()) return { kind: 'stopped' } as const;
 }
 
 type ReservationReads = {
@@ -100,7 +101,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
             delete old.adoptionDecision;
             delete old.reservationDetail;
         }
-        if (old && old.detail === detail && old.title === title && old.status === 'open' &&
+        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === 'open' &&
             old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
         // and the saved version it came from so independent reads produce the same revision.
@@ -192,19 +193,20 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         }
     }
     for (const j of state.coordination?.jobs || [])
-        if (j.mergeApprovalRequired)
+        if (mergeApprovalActionable(j))
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || []) {
         const stop = deliveryStopKind(state, j, at, freezeReads, retries);
         if (stop?.kind === 'metadata')
             item(`ticket-job:${j.id}`, j.parked!.published ? stoppedDeliveryTitle(j) : stop.park.title, stop.park.detail, 'pm', j.key, j.prUrl);
         else if (stop?.kind === 'published') {
-            const { reason, instruction, stage } = j.parked!;
+            const { reason, instruction } = j.parked!;
             // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
             const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
+            const next = publishedParkAction(j, pickup);
             const detail = instruction
                 ? [reason, !reason.includes(instruction) && instruction].filter(Boolean).join('\n\n')
-                : `${reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${stage}.` : ''}`;
+                : [reason, next].filter(Boolean).join('\n');
             item(`ticket-job:${j.id}`, stoppedDeliveryTitle(j), detail, 'pm', j.key, j.prUrl);
         }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
@@ -254,11 +256,13 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         item(`message:${d.requestId}`, 'Slack hasn’t confirmed the message', `Check the conversation with ${d.targetName}. The Office won’t send the message again.
 ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
     // An adoption still in progress is not a question. Combine stalled or blocked adoptions with any delivery stop.
-    const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
-        a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
+    const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => (['refused', 'blocked'].includes(a.status) ||
+        a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS) &&
+        !state.coordination?.jobs?.some(job => job.pr === a.pr && job.key === 'GH-' + a.issue && linkRepairEpisode(state, job)));
     const deliveryStops = reservationReads?.deliveryStops;
-    reservationOutbox(state, outbox, current, now, adoptionStops, a =>
-        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url),
+    reservationOutbox(state, outbox, current, now, adoptionStops, (a, ticket) =>
+        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm',
+            ticket ?? (a.issue ? `GH-${a.issue}` : ''), a.url),
         reads?.unsettled, reservationReads?.activeWork, deliveryStops === undefined ? undefined :
             job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
                 (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||

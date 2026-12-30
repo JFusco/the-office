@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2026-12-29-office-reliability-pr-roadmap-3e3106be3f.md]
+issue: 'https://github.com/jfusco/the-office/issues/2530'
+issues: ['https://github.com/jfusco/the-office/issues/2530']
 ---
 
 # Why the next major upgrade is waiting

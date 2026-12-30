@@ -99,9 +99,39 @@ export class Store {
         this.save();
     }
     /** Writes the top-level keys of the state that changed since the last save (`state-parts.ts`). */
-    save(): void {
+    save(candidateSetup?: { jobId: string; previousBase: string }): void {
         this.requireActiveTransaction();
+        this.recordDeliverySetupVisits(candidateSetup);
         this.savedChars = this.parts.save(this.state, this.transactionDepth > 0);
+    }
+    private recordDeliverySetupVisits(candidateSetup?: { jobId: string; previousBase: string }): void {
+        const coordination = this.state.coordination;
+        if (!coordination) return;
+        const jobs = (coordination.jobs ?? []).filter(job => job.status === 'working' &&
+            (job.stage === 'implement' && job.candidateBase || job.stage === 'prepare-pr' && job.existingPR && job.head));
+        if (!jobs.length && !coordination.deliverySetupVisits) return;
+        const previous = coordination.deliverySetupVisits;
+        const visits: Record<string, string> = {};
+        for (const claim of this.activeClaims()) {
+            if (claim.work.kind !== 'delivery') continue;
+            if (previous?.[claim.id]) {
+                visits[claim.id] = previous[claim.id];
+                continue;
+            }
+            if (claim.status !== 'running' || claim.lane !== 'delivery' || claim.work.projectId !== this.project.id) continue;
+            const job = jobs.find(job => job.id === claim.work.id && job.stage === claim.stage);
+            if (!job || this.state.workLog?.some(work => work.claimId === claim.id)) continue;
+            const stop = job.stop?.at ?? claim.deliveryStop;
+            const previousBases: (string | undefined)[] = ['', undefined];
+            if (candidateSetup?.jobId === job.id && job.stage === 'implement' && !job.head &&
+                candidateSetup.previousBase !== job.candidateBase)
+                previousBases.push(candidateSetup.previousBase);
+            const sameSetup = previousBases.some(candidateBase =>
+                claim.deliveryVisit === deliveryVisit(this.project.id, { ...job, head: '', candidateBase }, stop));
+            if (sameSetup) visits[claim.id] = deliveryVisit(this.project.id, job, stop);
+        }
+        if (Object.keys(visits).length) coordination.deliverySetupVisits = visits;
+        else delete coordination.deliverySetupVisits;
     }
     private requireActiveTransaction(): void {
         if (this.transactionDepth && (!this.db.isOpen || !this.db.isTransaction))
@@ -254,8 +284,14 @@ export class Store {
             throw new Error('Work claim not found');
         const claim: WorkClaim = JSON.parse(row.body);
         claim.status = status;
-        if (status !== 'running' && status !== 'stopping')
+        if (status !== 'running' && status !== 'stopping') {
             claim.endedAt = this.clock.now().toISOString();
+            if (claim.work.kind === 'delivery' && claim.stage === 'review') {
+                delete claim.deliveryVisit;
+                delete claim.deliveryStop;
+                delete claim.deliverySteps;
+            }
+        }
         this.statement('UPDATE work_claims SET status=?,body=? WHERE id=?').run(status, JSON.stringify(claim), id);
     }
     activeClaims(): WorkClaim[] {

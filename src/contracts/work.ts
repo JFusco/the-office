@@ -336,7 +336,7 @@ export interface HarnessRequest {
     /** Identity of the project refresh, independent of assignment polls and health probes. */
     providerRefresh?: { project: string; provider: 'github' | 'azure'; repository: string; quotaUntil?: string };
     /** Presentation only. Recovery must still validate its own original evidence. */
-    deliveryVisit?: { visit: string; id: string; action: string; head: string };
+    deliveryVisit?: { visit: string; id: string; action: string; head: string; boardPreflightId?: string };
     markerReview?: { selected: { job: string; episode: string; commit: string; target: string }; binding: string };
     /** One verified pre-dispatch ownership stop on an already preserved wiki decision. */
     wikiOwnershipReturn?: { episode: string; stop: string; binding: string; at: string };

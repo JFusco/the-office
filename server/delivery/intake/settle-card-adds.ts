@@ -15,7 +15,8 @@ const lastRead = new WeakMap<object, Map<string, number>>();
 /** The GitHub source of a card add whose adoption or alert record has finished its own work; otherwise nothing. */
 function finishedOwner(store: Store, attemptId: string): 'bot-adoption' | 'alerts' | undefined {
     const c = store.state.coordination;
-    if (c?.adoptions?.some(record => record.id === attemptId && ['adopted', 'withdrawn'].includes(record.status))) return 'bot-adoption';
+    if (c?.adoptions?.some(record => record.id === attemptId && (['adopted', 'withdrawn'].includes(record.status) ||
+        !!record.majorAdmission && ['blocked', 'refused'].includes(record.status)))) return 'bot-adoption';
     if (c?.alertIssues?.some(record => record.id === attemptId && ['tracked', 'resolved'].includes(record.status))) return 'alerts';
 }
 

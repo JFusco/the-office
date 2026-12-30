@@ -31,7 +31,7 @@ const commands:Record<string,string>={intake:'check-mail',pause:'pause',resume:'
 const base=`http://127.0.0.1:${PORT}`;
 try{
   if(cmd==='projects'){console.log(JSON.stringify(await(await fetch(`${base}/api/projects`)).json(),null,2));}
-  else if(cmd==='outbox'){const r=await fetch(`${base}${scoped("/api/office")}`);const s=await r.json();console.log(JSON.stringify(s.outbox.filter((a:any)=>a.status==='open'),null,2));}
+  else if(cmd==='outbox'){const r=await fetch(`${base}${scoped("/api/office")}`);const s=await r.json();console.log(JSON.stringify(s.outbox.filter((a:any)=>a.status==='open'||a.status==='watching'&&a.delivery),null,2));}
   else if(cmd==='chat'||cmd==='reply'){
     const option=(flag:string)=>{const index=args.indexOf(flag);return index<0?'':args[index+1]||'';};
     const s=await (await fetch(`${base}${scoped("/api/office")}`)).json();
@@ -42,7 +42,9 @@ try{
     const recheck=args.includes('--recheck');
     const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
     const delivery=action?.id.startsWith('ticket-job:');
-    const ticket=delivery?(prior?.ticket??action.ticket):(action?.ticket||option('--ticket'));
+    const reservation=action&&/^(dependabot|major-reservation):/.test(action.id);
+    const ticket=delivery?(prior?.ticket??action.ticket):
+      ((reservation&&prior?.actionId===action.id?prior.ticket:undefined)??(action?.ticket||option('--ticket')));
     const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId:action?.id||''};
     const deliveryVisit=delivery?(prior?prior.deliveryVisit:action.delivery?.visit):undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;

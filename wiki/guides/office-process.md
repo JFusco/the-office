@@ -254,6 +254,27 @@ when the Office has no work in progress for it.
 The explanation grants no permission to admit another upgrade or change
 GitHub, and a missing PR in a list proves neither a merge nor a decline.
 
+For an owner merge, the Office checks the original tracker and its latest
+closure, the final PR head and the commit that reached the target. A manual
+tracker closure also needs GitHub's link back to this PR. A later green
+commit cannot stand in for passing push checks on the merge itself. The
+Office keeps the first failed result when checks run again. A changed head
+does not inherit earlier QA. The Office compares a clean integration when
+the historical inputs are available and reports a conflicting tree.
+The Office then checks the original assignment and other projects for work
+that still depends on it. It confirms the evidence again before recording
+an owner merge and releasing that upgrade's place. It keeps prior QA,
+notices, time records, checkout cleanup and board history intact.
+
+When the project owner closes the PR without merging it and the matching
+tracker is closed, the Office records **Declined**. It checks the latest
+close event and any reopening. An unmerged PR needs no push checks. Neither
+owner outcome grants Office QA, merge or closeout credit. A changed head
+or later refusal keeps the original place until the outcome is verified.
+The Office checks the receipt before admitting one successor, including
+when an earlier refusal qualifies again. A later conflicting observation
+needs a follow-up and never cancels work already admitted.
+
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
 positive test and a negative control. The harness exports both revisions,
@@ -271,6 +292,46 @@ nested suite in the same file. TAP remains available for diagnosis.
 Version 2 receipts bind both observations to their runner, test hashes,
 candidate, side and revision. Merge preflight reopens the pair and its
 seal. Existing unversioned pairs keep their original seal calculation.
+
+Existing tests come first. Supplemental QA defaults to off. Enabling
+`OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
+A read-only QA worker can return one `missing-coverage` check with its
+specific gap repeated as the blocker. The Office keeps the blocked
+result and reserves at most two proposals per job and candidate on the
+validate lane. Each new assignment gets its own claim. The Office
+rechecks ownership, holds, prerequisites, pending writes and the
+candidate before dispatch and acceptance.
+
+A restart verifies a saved coverage refusal, proposal or completed pair
+before assigning more work. The harness also recovers a verified installation
+or test failure and uses the same disposition as the live run. This includes
+an interrupted checkpoint when the saved diagnostic matches the command and
+its process group has stopped.
+An authorized requeue can reuse the same reservation after an environment
+stop or confirmed termination of an
+incomplete run. An invalid proposal, failed or incomplete baseline test,
+or another explicit gap can spend the second attempt. QA receives bounded
+validation feedback or the previous proposal and a pointer to private
+diagnostics. Redrafting cannot reset the allowance. IT sees an environment
+follow-up with the saved diagnostic while that stop is current. An
+after-side regression goes to the PM for an authorized writer. An
+incomplete after-side result also needs PM assessment. A failed QA verdict
+with completion proof ends the attempt before execution and keeps the
+worker's reason. An ineligible passing verdict also ends the attempt and
+records the reported concern or the eligibility rule it failed. Exhaustion
+leaves one decision for the PM.
+
+QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
+JSON or text fixtures. The proposal is limited to 32 KiB. After each
+frozen installation the harness creates a fresh `office-qa`
+directory in the isolated copy, verifies identical bytes and runs the tests
+without network access. It keeps the proposal, expected behavior, file
+hashes, runtime and both observations with the job. The harness records
+receipt and failure-diagnostic hashes as it writes them. The merge check
+reopens the original refusal, any failed baseline, the worker proofs and
+the paired results. Independent review must check that both cases exercise
+the affected behavior. Proposals grant no rights to change the project or
+its PR.
 
 A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
@@ -357,8 +418,9 @@ missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 A card add whose result was not confirmed (a lost response, or a restart mid-write) stays
 uncertain, and a later pass that finds the card on the board takes it without returning to that
-add. Once the adoption is `adopted` or `withdrawn`, or an alert record (below) is `tracked` or
-`resolved`, each full assignment poll reads the board the add targeted, under the add's saved
+add. Each full assignment poll reads the board for an `adopted` or `withdrawn` adoption,
+a `blocked` or `refused` major with a saved admission, or a `tracked` or `resolved` alert.
+The read targets the original board and uses the add's saved
 writer, after alert tracking and before discovery (`server/delivery/intake/settle-card-adds.ts`).
 Exactly one card for the issue settles the add as verified; nothing is sent again. A missing card,
 more than one, or a failed read leaves it uncertain, and that add is read again 15 minutes later
@@ -947,6 +1009,32 @@ asks the bot once per conflicted head, across delivery jobs and restarts. The re
 `@dependabot rebase`, or a check of Renovate's own rebase box on a Pin Courier PR. A box already checked is waited on. A PR with no single box is
 a recorded producer prerequisite, because the Office cannot read Pin Courier's effective
 configuration. Each request is an Effect with read-back and is never resent.
+
+When a verified Pin Courier rebase produces a replacement without the native issue link, merge
+blocks immediately, even if the description still says `Closes`. The Office asks the next adoption
+poll to recheck the PR and commits, editor, description, original tracker and native association
+together. A blocked adoption must qualify again. Only a verified bot edit can trigger the guarded
+link repair. The Office reads an uncertain PATCH back under its original intent and never repeats it.
+
+For three minutes from the first missing-link observation on that replacement, the stop stays
+visible but the Office defers moving the card to Block, posting a stop comment and asking for
+help in Outbox. Polls, mixed provider reads, quota holds and restarts keep the same deadline.
+Existing dispatched operations still get read back. A description that matches the Office's
+saved body and writer can keep waiting under that deadline. Human edits and identity conflicts
+surface immediately. Once
+the deadline passes, the ordinary stopped-card and Outbox rules apply if the link is still missing.
+If adoption has verified the link on the current qualified replacement, the missing-link stop no longer
+asks for help, even after the deadline. Merge still waits for the ordinary replacement observation.
+If that check fails at or after the original deadline, the Office shows the new failure and
+uses the usual stopped-card and Outbox rules for that failure. A timeout cannot
+revive an unsent move or comment for the missing link that GitHub already restored.
+If the link drops again before that observation qualifies the replacement, the original deadline
+still applies. A qualified replacement clears the wait. Its verified commits must end at the
+observed head. If the delivery remains blocked at merge after that observation pass, the usual
+stopped-card and Outbox rules apply. If an earlier Block move landed, its
+normal guarded lane return can proceed without sending an obsolete stop comment. Settlement
+retires matching unsent moves and comments and preserves dispatched changes for verification.
+A later QA failure is a separate stop.
 
 A distinct head on the same PR and branch settles the request once the original executor finishes,
 when it passes the original qualifier and has its native issue link. This retires an unsent

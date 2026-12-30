@@ -96,3 +96,17 @@ test('a claimed stage retires a closed issue before starting a worker', async ()
     expect(a.job.status).toBe('cancelled');
     expect(a.execute).toHaveBeenCalledTimes(1);
 });
+
+test('a claimed preparation leaves a closed major for guarded settlement', async () => {
+    const { store, delivery, job, execute } = fixture();
+    job.branch = '';
+    store.state.coordination!.adoptions = [{
+        bot: 'pin-courier', id: 'admitted-major', pr: job.pr, issue: 312,
+        status: 'adopted', url: job.prUrl, majorBranch: 'renovate/office-major-claimed', title: '', at: '', detail: '',
+    }];
+    registerDeliveryFixture(store, job);
+    await claimedDelivery(store, job, () => delivery.step(job));
+    expect(job.status).toBe('blocked');
+    expect(job.steps).toEqual([]);
+    expect(execute.mock.calls.some(([, args]) => args[1]?.endsWith('/issues/312'))).toBe(true);
+});
