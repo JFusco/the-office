@@ -10,7 +10,7 @@ test('Slack confirmations link to verified messages; uncertain deliveries have n
   await page.goto('/');await page.getByRole('button',{name:'Chat with Morgan',exact:true}).click();
   const cards=page.getByRole('complementary',{name:'Slack delivery'});await expect(cards).toHaveCount(2);
   await expect(cards.first().getByRole('link',{name:'View sent message'})).toHaveAttribute('href',state.slackDeliveries[0].permalink);
-  await expect(cards.first()).toContainText('Synthetic mention <@UFIXTURE>');await expect(cards.last()).toContainText('Slack delivery needs read-back');await expect(cards.last().getByRole('link')).toHaveCount(0);
+  await expect(cards.first()).toContainText('Synthetic mention <@UFIXTURE>');await expect(cards.last()).toContainText('Slack hasn’t confirmed the message');await expect(cards.last().getByRole('link')).toHaveCount(0);
   await page.getByRole('link',{name:'View sent message'}).focus();await expect(page.getByRole('link',{name:'View sent message'})).toBeFocused();
   await page.screenshot({path:evidence('office-slack-ui-fixture.png')});
 });

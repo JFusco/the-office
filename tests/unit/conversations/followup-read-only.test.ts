@@ -82,3 +82,17 @@ test('the worker runs and returns a write-capable GitHub issue request as writab
     await expect(engine.agents.followup('pm', human)).resolves.toMatchObject({ readOnly: false });
     expect(run.mock.calls[0][3]).toMatchObject({ readOnly: false });
 });
+
+test('the saved answer keeps the worker’s read-only decision even for an unconfirmed receipt', async () => {
+    const { Conversations } = await import('../../../server/conversations/conversations');
+    const store = fixture('brain'), engine = new Engine(store);
+    const chat = new Conversations(store, engine, store.dataRoot);
+    const receipt = { id: 'query', action: 'read-state', verified: false, uncertain: true, detail: 'Lookup failed', target: 'issue' };
+    vi.spyOn(engine.agents, 'followup').mockResolvedValue({ ...reply, receipts: [receipt], readOnly: true } as never);
+    const id = crypto.randomUUID();
+    chat.enqueue({ id, body: 'How is delivery going?' });
+    await chat.pump();
+    expect(store.state.messages.find(m => m.requestId === id && m.from === 'pm')).toMatchObject({
+        status: 'answered', followupReadOnly: true, receipts: [receipt],
+    });
+});

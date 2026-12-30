@@ -48,9 +48,10 @@ export function maintenanceAction(run: Pick<MaintenanceRun, 'id' | 'readbackRetr
     const retry = run.readbackRetry, plan = retryPlan(retry);
     if (!retry || plan?.kind !== 'counted') return '';
     if (workLog?.some(work => ['running', 'stopping'].includes(work.status) && work.stage === 'maintenance-readback' && work.requestId === run.id))
-        return 'The Office awaits the result of the read-back in progress.';
+        return 'The Office is checking the original maintenance run.';
+    if (!Number.isFinite(Date.parse(retry.nextAt))) return '';
     const when = Date.parse(retry.nextAt) > now ? `at ${at(retry.nextAt)}` : 'on its next pass';
     // The count is saved before the read starts and survives an interruption.
     const attempt = plan.attempt <= plan.limit ? ` (attempt ${plan.attempt}/${plan.limit})` : '';
-    return `The Office reads the run back ${when}${attempt}. No approval needed.`;
+    return `The Office checks the original run ${when}${attempt}. No approval needed.`;
 }

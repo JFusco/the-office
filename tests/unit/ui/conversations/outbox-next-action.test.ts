@@ -49,7 +49,7 @@ test('a question about a pickup lane leaves only the next owner', () => {
 test('an explicit next action repeated in the detail is said once, and other evidence stays available', () => {
     const { card, detail } = views(item('ticket-job:b', 'Original stop. Morgan reads back the original job.\nRun log: exit 1 in step publish.', 'Morgan reads back the original job.'));
     for (const view of [card, detail]) {
-        expect(count(view, 'Morgan reads back the original job.')).toBe(1);
+        expect(count(view, 'Morgan checks the original job.')).toBe(1);
         expect(count(view, 'Original stop.')).toBe(1);
     }
     expect(detail).toContain('Run log: exit 1 in step publish.');

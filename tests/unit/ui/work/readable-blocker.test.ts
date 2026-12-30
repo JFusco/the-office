@@ -11,6 +11,12 @@ const summaryCopy = shortSummary(detail);
 const cause = 'A [skip release] commit could not be shown to leave the npm package unchanged: incomplete coverage: the remote boundary a commit is not in this repository; nothing is fetched to decide. Nothing was pushed; a person decides.';
 
 describe('readableBlocker', () => {
+    test('classifies the saved wording before translating the displayed sentences', () => {
+        const cause = 'Verification stopped because ' + 'the local checks did not provide a result '.repeat(3).trim() + '.';
+        expect(readablePreview(cause + '\nRead back the saved card before resuming.', 160))
+            .toBe(cause + ' Check the saved card before resuming.');
+        expect(readableCause(['Effect unconfirmed; read back, never resent', 'Push refused.'])).toBe('Push refused.');
+    });
     test('three copies of one stop, one of them cut, read as the cause once and the next owner', () => {
         expect(schedulerCopy.endsWith('a …')).toBe(true);
         expect(summaryCopy).toBe(`Error: ${cause}`);
@@ -72,6 +78,8 @@ describe('readableBlocker', () => {
         expect(readableCause([text], 70)).toBe('First cause sentence. Nothing was pushed; a person decides.');
         expect(readableCause([text], 90)).toBe('First cause sentence. Second detail sentence. Nothing was pushed; a person decides.');
         expect(readablePreview(detail, 160)).toBe(cause);
+        expect(readablePreview([long, 'Review reduction refused.', 'No eligible new board decision.'].join('\n'), 240))
+            .toBe(long + ' The Office kept the required checks. No eligible new board decision.');
     });
 
     test('identical causes collapse to one, and a preview reads only the first line with links named', () => {

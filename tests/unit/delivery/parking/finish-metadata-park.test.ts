@@ -52,11 +52,12 @@ test('a dispatched PR card move that stays unobservable stops every pass with it
     }
     expect(f.blockMoves()).toEqual(['issue-card>block', 'pr-card>block']); expect(f.writes.posts).toEqual([]);
     const item = outboxItem(f)!;
-    expect(item.title).toBe('GH-5 decision comment is not confirmed');
+    expect(item.title).toBe('GH-5 board card move is not confirmed');
     expect(item.detail).toContain(f.job.parked!.reason);
-    expect(item.detail).toContain('The Office has not confirmed its decision comment on the issue, and a card may already be in Block.');
-    expect(item.detail).toContain("Not yet read back: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
-    expect(item.detail).toContain('Moving a card cannot resume this job until the comment is confirmed.');
+    expect(item.detail).toContain('The Office has not confirmed the move to Block.');
+    expect(item.detail).not.toContain('decision comment');
+    expect(item.detail).toContain("Still unconfirmed: the move of the pull request's card to Block. Error: gh: HTTP 502 Bad Gateway");
+    expect(item.detail).toContain('Moving a card cannot resume this job while the park is unpublished.');
     // A read that fails keeps the park and the error the attempt left; the outbox still names it.
     let failRead = true;
     f.hooks.before = call => { if (failRead && String(call.request?.query).includes('fieldValues') && call.request!.variables.item === 'pr-card') { failRead = false; throw new Error('gh: HTTP 503 reading the card'); } };

@@ -1,3 +1,4 @@
+import { recoveryLanguage } from './recovery-language';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { shortSummary } from './work-summary';
 
@@ -9,8 +10,9 @@ const BARE = /^(?:Blocked|Failed, not retried|Effect unconfirmed; read back, nev
 const NEXT_LABEL = /^(?:Next needed|Next owner|Next)\s*:\s*/i;
 const CUT = /\s*(?:…|\.\.\.)$/;
 const BOUNDARY = /(?<=[.!?…])\s+(?=\S)/;
+const REVIEW_REFUSAL = 'Review reduction refused.';
 /** The sentence that carries the decision or the next step. */
-const DECISION = /^(?:verify|recheck|move (?:this|the) (?:issue )?card|read back)\b|\b(?:decides?|decision|approv\w*|reply|next|retr(?:y|ies)|nothing (?:was|is) (?:pushed|sent|resent))\b/i;
+const DECISION = /^(?:verify|recheck|review reduction refused|move (?:this|the) (?:issue )?card|read back)\b|\b(?:decides?|decision|approv\w*|reply|next|retr(?:y|ies)|nothing (?:was|is) (?:pushed|sent|resent))\b/i;
 
 function unlabelled(text: string) {
     let out = text.trim(), before = '';
@@ -32,20 +34,21 @@ function copyOf(a: string, b: string) {
     return stem !== x && !!stem && y.startsWith(stem);
 }
 const sameAs = (a: Sentence, b: Sentence) => copyOf(a.raw, b.raw) || copyOf(a.text, b.text);
-const sentence = (raw: string): Sentence => ({ raw, text: withoutIdentifiers(raw) });
+const sentence = (raw: string): Sentence => ({ raw, text: recoveryLanguage(withoutIdentifiers(raw)) });
 /** A cut mark on its own, left when a copy was cut just after a sentence, says nothing. */
 const empty = (item: Sentence) => !item.text.replace(CUT, '').trim();
 
-/** Whole sentences up to `limit`: the first and the last decision sentence always stay; a single long sentence is never cut. */
-function within(list: string[], limit: number) {
-    const decision = list.map((text, i) => i > 0 && DECISION.test(text) ? i : -1).reduce((last, i) => Math.max(last, i), -1);
-    const keep = new Set(list.length ? [0, decision].filter(i => i >= 0) : []);
-    let length = [...keep].reduce((sum, i) => sum + list[i].length + 1, -1);
-    list.forEach((text, i) => {
+/** Keep the first sentence, the review refusal and the last decision whole before budgeting other sentences. */
+function within(list: Sentence[], limit: number) {
+    const decision = list.map((item, i) => i > 0 && DECISION.test(item.raw) ? i : -1).reduce((last, i) => Math.max(last, i), -1);
+    const refusal = list.findIndex(item => item.raw === REVIEW_REFUSAL);
+    const keep = new Set(list.length ? [0, refusal, decision].filter(i => i >= 0) : []);
+    let length = [...keep].reduce((sum, i) => sum + list[i].text.length + 1, -1);
+    list.forEach(({ text }, i) => {
         if (keep.has(i) || length + text.length + 1 > limit) return;
         keep.add(i); length += text.length + 1;
     });
-    return list.filter((_, i) => keep.has(i));
+    return list.filter((_, i) => keep.has(i)).map(item => item.text);
 }
 
 /** Sentences read as one paragraph; a part without a closing stop gets one before the next part. */
@@ -67,8 +70,8 @@ export function readableCause(causes: (string | false | null | undefined)[], lim
         if (cut >= 0) kept[cut] = next;
         else kept.push(next);
     }
-    const shown = kept.filter(item => !item.hidden).map(item => item.text);
-    const real = shown.filter(text => !BARE.test(text));
+    const shown = kept.filter(item => !item.hidden);
+    const real = shown.filter(item => !BARE.test(item.raw));
     return joinSentences(within(real.length ? real : shown, limit));
 }
 
@@ -78,8 +81,10 @@ export function readableCause(causes: (string | false | null | undefined)[], lim
  */
 export function readablePreview(text = '', limit = 240, action = '') {
     const later = text.split('\n').filter(line => line.trim()).slice(1);
-    const decision = later.flatMap(line => sentences(shortSummary(line, Number.POSITIVE_INFINITY))).filter(item => DECISION.test(item)).at(-1);
-    return readableCause([shortSummary(text, Number.POSITIVE_INFINITY), decision], limit, action);
+    const decisions = later.flatMap(line => sentences(shortSummary(line, Number.POSITIVE_INFINITY))).filter(item => DECISION.test(item));
+    // A board decision can follow the refusal. Show why the checks stayed in place alongside the latest action.
+    const refusal = decisions.find(item => item === REVIEW_REFUSAL);
+    return readableCause([shortSummary(text, Number.POSITIVE_INFINITY), refusal, decisions.at(-1)], limit, action);
 }
 
 /** What a saved text holds beyond the sentences already on screen, line by line and in its own wording. */
@@ -95,7 +100,7 @@ export function remainingEvidence(detail = '', shown: (string | false | null | u
 
 /** The recorded next action without its "Next needed:" or "Next owner:" label. */
 export function recordedAction(text = '') {
-    return withoutIdentifiers(text.trim().replace(NEXT_LABEL, ''));
+    return recoveryLanguage(withoutIdentifiers(text.trim().replace(NEXT_LABEL, '')));
 }
 
 /** One Next line: the owner and the recorded action, or only the owner when none is recorded. Never invents an action. */

@@ -108,11 +108,11 @@ test('Team Updates ticks the actual reconciliation worker without new snapshots 
  await request.post('/__fixture/snapshot?project=cec&push=0',{data:{agents:state.agents,coordination:{...state.coordination,jobs:[{id:'blocked-delivery',key:'GH-67',stage:'implement',status:'blocked',requestedAt:now,updatedAt:now,detail:'Candidate awaits saved-execution reconciliation',head:'a'.repeat(40),worktree:'/fixture/owned-worktree',branch:'fixture-67',pr:0,prUrl:'',steps:[]}]},workLog:[{id:'team-updates-clock',role:'lead',task:'Saved implementation audit',ticket:'GH-67',stage:'implementation-readback',requestId:'audit-request',sessionId:'fixture',provider:'fixture',model:'fixture',effort:'fixture',status:'running',startedAt:now,lastHeartbeatAt:now,endedAt:'',elapsedMs:58000,queuedMs:0,inputTokens:null,outputTokens:null,durationUncertain:false,reportedAt:''}]}});
  const fixed=await(await request.get('/api/office')).json();const anchor=await fixedSnapshotClock(page,fixed);await page.goto('/');
  const updates=page.getByRole('region',{name:/Team updates/});
- await expect(updates).toContainText('Delivery blocked · Sam reconciles saved work');await expect(updates).toContainText('Sam: Reconciling saved implementation');await anchor();
+ await expect(updates).toContainText('Delivery blocked · Sam checks saved work');await expect(updates).toContainText('Sam: Checking saved implementation');await anchor();
  await expect(updates).toContainText('58s elapsed');
  await page.clock.runFor(2000);await expect(updates).toContainText('1m 0s elapsed');
  await page.clock.runFor(1000);await expect(updates).toContainText('1m 1s elapsed');
- await expect(updates).toContainText('Delivery awaits Sam’s reconciliation result');
+ await expect(updates).toContainText('Delivery is waiting for Sam’s check');
  await page.clock.runFor(33000);await expect(updates).toContainText('58s elapsed · last confirmed');await page.clock.runFor(2000);await expect(updates).toContainText('58s elapsed · last confirmed');
  const saved=await(await request.get('/api/office')).json();expect(saved.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(saved.coordination.time.entries)).toBe(published);expect(await(await request.get('/__fixture/writes')).json()).toEqual([]);
 });

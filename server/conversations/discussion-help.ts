@@ -27,7 +27,7 @@ export async function consultDeliveryTeam(chat: Conversations, message: TeamMess
         const brief = request ? `${reply.reply}\nRead only. Supply the requested ${request.need} for Morgan. ${request.question}` : reply.reply;
         const response = await chat.engine.agents.followup(role, message, brief);
         if (response.goalChanges.length) throw new Error('Goal changes belong to the PM or CTO Office');
-        const result = { ...answer, id: crypto.randomUUID(), from: role, to: 'pm' as const, body: response.reply, recipients: [], receipts: response.receipts, question: request ? '' : response.question, sessionId: chat.store.state.agents.find(a => a.id === role)?.sessionId || '', createdAt: chat.store.clock.now().toISOString() };
+        const result = { ...answer, id: crypto.randomUUID(), from: role, to: 'pm' as const, body: response.reply, recipients: [], receipts: response.receipts, followupReadOnly: response.readOnly, question: request ? '' : response.question, sessionId: chat.store.state.agents.find(a => a.id === role)?.sessionId || '', createdAt: chat.store.clock.now().toISOString() };
         chat.record(result);
         if (request) findings.push({ request, reply: response.reply, receipts: response.receipts, question: response.question });
     }
@@ -37,6 +37,6 @@ export async function consultDeliveryTeam(chat: Conversations, message: TeamMess
     const result = await chat.engine.agents.followup('pm', message, brief);
     if (result.goalChanges.length || result.pickupChange || result.slackRequests.length || result.notes.length || result.notifyRoles.length || result.help?.length || result.goalReport || result.handoffProject)
         throw new Error('The discussion conclusion is read-only and cannot dispatch another request.');
-    chat.record({ ...answer, id: crypto.randomUUID(), body: result.reply, recipients: [], receipts: result.receipts, question: result.question,
+    chat.record({ ...answer, id: crypto.randomUUID(), body: result.reply, recipients: [], receipts: result.receipts, followupReadOnly: result.readOnly, question: result.question,
         sessionId: chat.store.state.agents.find(a => a.id === 'pm')?.sessionId || '', createdAt: chat.store.clock.now().toISOString() });
 }

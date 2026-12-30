@@ -25,10 +25,13 @@ export interface JiraQueueProgress {
 
 /** Read-only projection. A chat reply can describe this visit but cannot advance it. */
 export interface DeliveryProgress extends TicketProgress {
+    /** The accepted worker for this visit, when progress is working. */
+    workerId?: string;
+    /** The current scheduled retry, after checking its eligibility and binding. */
+    retryAt?: string;
     decision?: true;
     operation?: string;
     request?: string;
-    workerId?: string;
 }
 
 /** Order jobs oldest first, with a stable identity tie-break when both dates are known. */

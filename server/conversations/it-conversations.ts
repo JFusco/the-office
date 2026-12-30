@@ -56,12 +56,12 @@ export async function pumpIT(this: Conversations, id?: string) {
                 message.sessionId = this.store.state.agents.find(a => a.id === 'it')?.sessionId || '';
                 this.record({ id: replyId, itHandoff: message.itHandoff, requestId: original.id, from: 'it', to: 'pm', ticket: original.ticket, actionId: original.actionId,
                     body: reply.reply, status: 'answered', createdAt: this.store.clock.now().toISOString(), sessionId: message.sessionId,
-                    recipients: [], receipts: reply.receipts, recheck: false, error: '', question: reply.question });
+                    recipients: [], receipts: reply.receipts, followupReadOnly: reply.readOnly, recheck: false, error: '', question: reply.question });
                 this.store.emit('message-handoff-answered', 'Ellis replied to Morgan in the original conversation.', 'it', message.ticket);
             });
             return;
         }
-        const answer: TeamMessage = { ...message, id: message.from === 'human' ? itReplyId(message.id) : crypto.randomUUID(), from: 'it', body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'it')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, recheck: false, error: '', question: reply.question };
+        const answer: TeamMessage = { ...message, id: message.from === 'human' ? itReplyId(message.id) : crypto.randomUUID(), from: 'it', body: reply.reply, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'it')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, followupReadOnly: reply.readOnly, recheck: false, error: '', question: reply.question };
         this.record(answer);
         const target = itFollowupSource(this.store.state, message)?.original.id ?? message.id;
         const verified = itDisposition(answer, target) === 'answered';

@@ -15,13 +15,24 @@ export function metadataParkAction(job: TicketJob): { title: string; detail: str
     const edit = parked.metadata ? parked.reason : `${parked.reason} ${parked.instruction.split('\n\n')[0]}`;
     if (!parked.unconfirmed?.length && parked.stopped)
         return { title: `${job.key} metadata park needs a prerequisite restored`, detail: `${edit}\n${parked.stopped}\nMoving a card cannot resume this job while the park is unpublished.` };
-    return { title: `${job.key} decision comment is not confirmed`, detail: [
+    const writes = parked.unconfirmed || [];
+    const onlyComment = writes.length > 0 && writes.every(({ write }) => write.startsWith('the decision comment on issue #'));
+    const onlyCardMoves = writes.length > 0 && writes.every(({ write }) => write.startsWith('the move of '));
+    const checkError = parked.commentReadError &&
+        `The Office could not check the decision comment on issue #${job.key.slice(3)}: ${parked.commentReadError}`;
+    const title = onlyComment ? 'decision comment is not confirmed' : onlyCardMoves ? 'board card move is not confirmed' :
+        writes.length ? 'board park changes are not confirmed' : 'saved decision comment could not be checked again';
+    const lead = onlyComment ? 'The Office has not confirmed its decision comment on the issue, and a card may already be in Block.' :
+        onlyCardMoves ? 'The Office has not confirmed the move to Block.' :
+        writes.length ? 'The Office has not confirmed the following changes.' : 'The decision comment was previously verified.';
+    const resume = onlyComment || !writes.length ? 'until the comment is confirmed' : 'while the park is unpublished';
+    return { title: `${job.key} ${title}`, detail: [
         edit,
-        'The Office has not confirmed its decision comment on the issue, and a card may already be in Block.',
-        ...(parked.unconfirmed || []).map(write => `Not yet read back: ${write.write}. ${write.error}`),
-        ...(parked.commentReadError ? [`Read-back of the decision comment on issue #${job.key.slice(3)} failed: ${parked.commentReadError}`] : []),
+        lead,
+        ...writes.map(write => `Still unconfirmed: ${write.write}. ${write.error}`),
+        ...(checkError ? [checkError] : []),
         ...(parked.stopped ? [parked.stopped] : []),
         `Last stop: ${job.detail}`,
-        'Moving a card cannot resume this job until the comment is confirmed. The Office reads each write it sent back against its original request and never sends it again.',
+        `Moving a card cannot resume this job ${resume}. The Office checks the original changes without sending them again.`,
     ].join('\n') };
 }

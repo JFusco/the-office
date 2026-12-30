@@ -7,7 +7,7 @@ import { subjectLabel } from '../office/without-identifiers';
 import type { WriterRecoveryView } from '../contracts/writer-restart';
 import type { OfficeSnapshot, AssignmentReview, TicketJob } from '../shared';
 import { waitingForCIRepair, deliveryLabel, readinessWait, maintenanceIssue, parkedProviderWait } from './work-summary';
-import { readableBlocker, readableCause, readablePreview } from './readable-blocker';
+import { joinSentences, readableBlocker, readableCause, readablePreview } from './readable-blocker';
 import { deliveryAction, intakeAction, maintenanceAction } from './recorded-action';
 import { localJiraStop } from './jira-stop-announcement';
 import { parkPickup } from './park-pickup';
@@ -79,13 +79,13 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
     if (maintenance?.blockerFollowup && project) {
         const f = maintenance.blockerFollowup, key = maintenanceIssue(maintenance, project.repository);
         if (key && !rows.some(r => r.project === project.id && r.key === key))
-            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: f.status === 'completed' ? `Refresh waiting on GH-${f.issue}` : f.status === 'working' ? 'Morgan is routing the source repair' : f.status === 'queued' ? 'Source repair handoff queued' : 'Source repair handoff needs read-back', detail: readablePreview(f.detail, 480), at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: f.status === 'completed' ? 'waiting' : f.status === 'working' ? 'active' : f.status === 'queued' ? 'queued' : 'stopped', blockedBy: f.issue ? [`GH-${f.issue}`] : [] });
+            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: f.status === 'completed' ? `Refresh waiting on GH-${f.issue}` : f.status === 'working' ? 'Morgan is routing the source repair' : f.status === 'queued' ? 'Source repair handoff queued' : 'Source repair assignment unconfirmed', detail: readablePreview(f.detail, 480), at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: f.status === 'completed' ? 'waiting' : f.status === 'working' ? 'active' : f.status === 'queued' ? 'queued' : 'stopped', blockedBy: f.issue ? [`GH-${f.issue}`] : [] });
     }
     else if (maintenance && !maintenance.retirement && project && ['blocked', 'interrupted'].includes(maintenance.status)) {
         const key = maintenanceIssue(maintenance, project.repository);
         if (key && !rows.some(r => r.project === project.id && r.key === key)) {
             const next = maintenanceAction(maintenance, snapshot.workLog);
-            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'Recovery queued for Morgan' : 'Maintenance stopped', detail: readablePreview(maintenance.steps.at(-1)?.result.summary || maintenance.error, 480, next), next, at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: maintenance.readbackRetry && !maintenance.readbackRetry.exhausted ? 'queued' : 'stopped' });
+            rows.push({ id: `maintenance:${maintenance.id}`, project: project.id, projectName: project.name, key, title: snapshot.github?.issues.find(i => i.key === key)?.title || 'Project maintenance', phase: next ? 'Maintenance check pending' : 'Maintenance stopped', detail: readablePreview(maintenance.steps.at(-1)?.result.summary || maintenance.error, 480, next), next, at: maintenance.endedAt, pr: 0, prUrl: '', paused: paused(project.id), group: next ? 'queued' : 'stopped' });
         }
     }
     const rank = { active: 0, queued: 1, waiting: 2, stopped: 3 };
@@ -142,7 +142,9 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         row.next = progress.next;
         const detail = delivery.job.status === 'completed' ? progress.cause :
             delivery.job.status === 'working' && progress.state !== 'working' ? '' : row.detail;
-        row.detail = [detail, progress.operation].filter(Boolean).join(' ');
+        row.detail = progress.cause
+            ? joinSentences([readableCause([progress.cause, detail], Number.POSITIVE_INFINITY, progress.next), progress.operation])
+            : [detail, progress.operation].filter(Boolean).join(' ');
     }
     // Keep the originating blocker alongside the current dependency or read-back action.
     for (const row of rows) {

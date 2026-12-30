@@ -118,13 +118,49 @@ test('blocked delivery names its actual running reconciliation worker and shared
  s.serverTime='2026-10-30T14:00:00Z';s.azure={builds:[]};s.agents=[{id:'lead',activity:'working',ticket:job.key,task:`${job.key} · Working on your request · Inspecting project files`}];
  s.workLog=[{id:'audit',role:'lead',ticket:job.key,requestId:'actual-audit',stage:'implementation-readback',status:'running',lastHeartbeatAt:s.serverTime,elapsedMs:58000}];
  const initial=ticketUpdates(liveTiming(s,100,100,true,true))[0];
- expect(initial.status).toBe('blocked');expect(initial.workerActive).toBe(true);expect(initial.phase).toContain('Sam reconciles');expect(initial.summary).toContain('Sam: Reconciling saved implementation');expect(initial.summary).toContain('58s elapsed');expect(initial.next).toContain('reconciliation result');expect(initial.next).not.toContain('Stopped');
+ expect(initial.status).toBe('blocked');expect(initial.workerActive).toBe(true);expect(initial.phase).toContain('Sam checks');expect(initial.summary).toContain('Sam: Checking saved implementation');expect(initial.summary).toContain('58s elapsed');expect(initial.next).toContain('Sam’s check');expect(initial.next).not.toContain('Stopped');
  expect(ticketUpdates(liveTiming(s,100,2100,true,true))[0].summary).toContain('1m 0s elapsed');
  expect(ticketUpdates(liveTiming(s,100,3100,true,true))[0].summary).toContain('1m 1s elapsed');
  s.agents[0].activity='disconnected';
  const stale=ticketUpdates(liveTiming(s,100,36100,false,true))[0];expect(stale.workerActive).toBe(false);expect(stale.summary).toContain('58s elapsed · last confirmed');
  s.workLog[0].status='completed';s.agents[0].activity='idle';
  const finished=ticketUpdates(liveTiming(s,100,45000,true,true))[0];expect(finished.summary).not.toContain('elapsed');expect(finished.workerActive).toBe(false);expect(finished.status).toBe('blocked');expect(finished.next).toBe('Next owner: Morgan');expect(s.workLog[0].elapsedMs).toBe(58000);
+});
+
+test('projected stops use the recorded owner and accepted worker only', () => {
+ const next = 'No one is assigned to check where the run stopped.';
+ const candidate = { ...job, stage: 'validate', status: 'blocked', stop: { kind: 'uncertain-effect' } };
+ const s = snapshot([candidate]);
+ const before = snapshot([{ ...candidate, status: 'working' }]);
+ const progress = { state: 'blocked', owner: '', cause: 'The Office couldn’t finish checking this change', next };
+ s.teamQueue = [{ project: 'brain', job: candidate, progress }];
+ expect(ticketUpdates(s)[0]).toMatchObject({ summary: progress.cause, next: 'Next: ' + next });
+ expect(deliveryChanges(before,s)[0]).toContain(next);
+ expect(deliveryChanges(before,s)[0]).not.toContain('Morgan');
+
+ candidate.stop.kind = 'local-qa';
+ candidate.detail = 'Dependency installation failed to start before the major upgrade.';
+ Object.assign(progress, { cause: undefined, next: '' });
+ s.agents = [{ id: 'lead', activity: 'working', ticket: job.key, task: 'GH-263 · Inspecting project files' }];
+ const audit = { id: 'audit', role: 'lead', ticket: job.key, stage: 'validation-readback', status: 'running', elapsedMs: 58000 };
+ s.workLog = [audit];
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: false, summary: candidate.detail, next: '' });
+ expect(deliveryChanges(before,s)[0]).toContain(candidate.detail);
+ expect(deliveryChanges(before,s)[0]).not.toMatch(/Morgan|Sam|test run/);
+
+ const historical = snapshot([candidate]);
+ expect(ticketUpdates(historical)[0]).toMatchObject({ summary: candidate.detail, next: 'Next: ' + next });
+ expect(deliveryChanges(before,historical)).toEqual([expect.stringContaining('Next: ' + next)]);
+ expect(deliveryChanges(before,historical)[0]).not.toContain('Morgan');
+ historical.teamQueue = [{ project: 'brain', job: candidate, writerRecovery: { owner: 'Alex', next: 'Check the saved work.' } }];
+ expect(ticketUpdates(historical)[0].next).toBe('Next: Alex · Check the saved work.');
+ expect(deliveryChanges(before,historical)[0]).toContain('Next: Alex · Check the saved work.');
+
+ Object.assign(progress, { state: 'working', owner: 'Sam', next: 'Await the result of the accepted assignment.', workerId: audit.id });
+ s.workLog.push({ ...audit, id: 'unrelated', elapsedMs: 99000 });
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: true, phase: expect.stringContaining('Sam checks'),
+  summary: expect.stringContaining('58s elapsed') });
+ expect(deliveryChanges(before,s)[0]).toContain('Sam');
 });
 
 test('a completed maintenance run keeps its outcome on Team updates and outranks older finished deliveries',()=>{
@@ -150,7 +186,7 @@ test('a stopped maintenance run names the Office’s pending read-back, else Mor
   steps:[{role:'pm',stage:'brain-maintenance',at:'',result:{outcome:'blocked',summary:savedSummary,ledger:'',blocker:'',candidates:[],receipts:[{id:'i',action:'create issue',target:'https://github.com/JFusco/brain/issues/337',verified:true,uncertain:false,detail:''}]}}]};
  s.maintenance={runs:[run]};
  const row=()=>ticketUpdates(s).find(r=>r.key==='GH-337')!;
- expect(row()).toMatchObject({phase:'Maintenance stopped',next:'Next needed: Morgan reconciles the failed sources and catalog changes. Preserve the native retry gate; no automatic publication.'});
+ expect(row()).toMatchObject({phase:'Maintenance stopped',next:'Next needed: Check the saved results and any attempted changes before restarting maintenance.'});
  expect(row().summary.length).toBeGreaterThan(240);
  expect(row().summary).toBe(summary);
  // A later line that is only an identifier adds nothing, never "No update yet.".
@@ -158,25 +194,25 @@ test('a stopped maintenance run names the Office’s pending read-back, else Mor
  expect(row().summary).toBe(summary);
  run.steps[0].result.summary=savedSummary;
  const nextAt='2099-01-01T00:00:00.000Z';
- const action=`The Office reads the run back at ${officeTime(nextAt,'second')} (attempt 3/3). No approval needed.`;
+ const action=`The Office checks the original run at ${officeTime(nextAt,'second')} (attempt 3/3). No approval needed.`;
  run.readbackRetry={attempts:2,nextAt,history:[],exhausted:false};
  run.steps[0].result.summary+='\nNext: '+action;
- expect(row()).toMatchObject({phase:'Recovery queued for Morgan',status:'queued',summary,next:'Next: '+action});
+ expect(row()).toMatchObject({phase:'Maintenance check pending',status:'queued',summary,next:'Next: '+action});
  run.steps[0].result.summary=savedSummary;
  run.readbackRetry.nextAt='2026-11-06T22:41:00.000Z';
- expect(row().next).toBe('Next: The Office reads the run back on its next pass (attempt 3/3). No approval needed.');
+ expect(row().next).toBe('Next: The Office checks the original run on its next pass (attempt 3/3). No approval needed.');
 
  const readback={stage:'maintenance-readback',requestId:run.id,status:'running'};
  s.workLog=[readback];
  run.readbackRetry={...run.readbackRetry,nextAt};
- expect(row().next).toBe('Next: The Office awaits the result of the read-back in progress.');
+ expect(row().next).toBe('Next: The Office is checking the original maintenance run.');
  readback.status='interrupted';
  run.readbackRetry.attempts=3;
- expect(row().next).toBe(`Next: The Office reads the run back at ${officeTime(nextAt,'second')}. No approval needed.`);
+ expect(row().next).toBe(`Next: The Office checks the original run at ${officeTime(nextAt,'second')}. No approval needed.`);
  run.readbackRetry.nextAt='2026-11-06T22:41:00.000Z';
- expect(row().next).toBe('Next: The Office reads the run back on its next pass. No approval needed.');
+ expect(row().next).toBe('Next: The Office checks the original run on its next pass. No approval needed.');
  run.readbackRetry.exhausted=true;
- expect(row().next).toContain('Morgan reconciles the failed sources');
+ expect(row().next).toContain('Check the saved results');
  // A running run keeps its short summary: only a stop shows the whole explanation.
  run.status='working';
  expect(row().summary.length).toBeLessThanOrEqual(240);
@@ -208,7 +244,7 @@ test('a planned delivery retry shows its counted attempt and limit, or a GitHub 
  expect(counted.next).toContain('publication retry');
  expect(counted.next).not.toContain('read retry');
  const board=ticketUpdates(snapshot([{...job,status:'blocked',stage:'draft',retry:{attempts:0,limit:3,nextAt,history:[],exhausted:false,binding:{mode:'board'}}}]))[0];
- expect(board.next).toContain('card read-back');
+ expect(board.next).toContain('card check');
  expect(board.next).toContain('(attempt 1/3)');
  const quota=ticketUpdates(snapshot([{...job,status:'blocked',stage:'lead-pr',retry:{attempts:0,nextAt,history:[],exhausted:false,quota:{since:'2026-11-27T12:00:00.000Z'},failure:{category:'provider-limit',retryAt:nextAt,detail:'rate limit',dispatched:true},binding:{mode:'read'}}}]))[0];
  expect(quota.next).toContain('GitHub quota wait');

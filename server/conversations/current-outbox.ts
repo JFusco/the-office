@@ -1,3 +1,4 @@
+import { pendingDeliveryChange } from './pending-delivery-change';
 import { vendorReadbackAction } from '../maintenance/vendor-readback-action';
 import { vendorReadbackConversationHistory } from './vendor-readback-history';
 import { unsettledEffects } from '../operations/unsettled-effects';
@@ -25,7 +26,7 @@ export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'c
     return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
         message => !!vendorReadbackAction(state, message.actionId, message.id) &&
             vendorReadbackConversationHistory(state, message, effects ??= unsettledEffects(store)),
-        backlogPromotions, { keepAdoptionSeparate, activeWork: () => store.activeClaims().map(claim => claim.work) });
+        backlogPromotions, { keepAdoptionSeparate, activeWork: () => store.activeClaims().map(claim => claim.work) }, pendingDeliveryChange(store));
 }
 
 /** Intake refreshes promotion actions from Effects. Other transactions keep the saved projection. */

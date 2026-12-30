@@ -164,7 +164,7 @@ test('historical recovery closes the outbox through a bound reply and retains bo
     const open = () => projectOutbox(f.store.state).some(item => item.id === `message:${id}` && item.status === 'open');
     const standing = () => f.projection().find(item => item.work.id === id)?.eligibility.state;
     expect([open(), standing()]).toEqual([true, 'blocked']);
-    expect(() => f.conversations.enqueue({ id: crypto.randomUUID(), actionId: `message:${id}`, body: 'Please rerun.' })).toThrow('exact-message Ellis recovery');
+    expect(() => f.conversations.enqueue({ id: crypto.randomUUID(), actionId: `message:${id}`, body: 'Please rerun.' })).toThrow('Check whether Ellis received the original question before asking again.');
     reconcileBlockerFollowups(f.store);
     expect(f.store.state.messages.filter(message => message.actionId === `message:${id}`)).toHaveLength(0);
     const admitted = recoverItHandoff(f.store, id, () => false);
@@ -311,7 +311,7 @@ test('an unresolved Slack warning retains its PM read-back action on the same hi
         f.store.state.outbox = projectOutbox(f.store.state);
         expect(f.store.state.outbox.find(item => item.id === actionId)?.role).toBe('pm');
         const html = renderToStaticMarkup(createElement(Outbox, { snapshot: f.store.state, initialId: actionId, sendMessage: async () => {} }));
-        expect(html).toContain('Read back a Slack delivery');
+        expect(html).toContain('Slack hasn’t confirmed the message');
         expect(html).toContain('Verify original Slack delivery');
         expect(html).toContain('<textarea');
         const input = { id: crypto.randomUUID(), actionId, body: 'Read back the existing delivery.' };
@@ -320,7 +320,7 @@ test('an unresolved Slack warning retains its PM read-back action on the same hi
         expect(f.conversations.enqueue(input)).toBe(reader);
         expect(() => f.conversations.enqueue({ ...input, role: 'it' })).toThrow('different request');
         expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('No check');
-        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' })).toThrow('exact-message Ellis recovery');
+        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID(), role: 'it' })).toThrow('Check whether Ellis received the original question before asking again.');
     } finally { slack.close(); }
 });
 
@@ -361,7 +361,7 @@ test.each(['current', 'historical'] as const)('%s Slack readers confirm once wit
         expect(f.answer).toEqual(savedAnswer);
         expect(state.outbox.filter(item => item.id === actionId)).toMatchObject([{ role: 'it', status: 'open' }]);
         if (kind === 'current') expect(f.conversations.enqueue(input)).toBe(first);
-        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('exact-message Ellis recovery');
+        expect(() => f.conversations.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('Check whether Ellis received the original question before asking again.');
         expect(itHandoffRecovered(f.store.state, f.request)).toBe(false);
     } finally { slack.close(); }
 });

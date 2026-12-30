@@ -16,9 +16,9 @@ export function OutboxMaintenanceStatus({ snapshot, actionId }: { snapshot: Offi
     const missingOwnership = run.error.includes('incomplete-live-session-inventory');
     const missingOutput = run.error.includes('missing-persisted-command-output');
     return <div className="grid gap-2" data-outbox-maintenance-status>
-        <p className="text-13 font-semibold">{missingOwnership || missingOutput ? 'Waiting on Office and the runtime owner' : 'Morgan needs to reconcile the original run'}</p>
-        <p className={mutedCopy}>{missingOwnership ? 'Office cannot account for all active sessions. Approval or another reply cannot establish safe ownership.' : 'The original assignment was interrupted. Its saved results and any attempted changes must be verified before another run.'} {missingOutput ? 'The original command output is also missing; the owner needs to recover that evidence.' : ''}</p>
-        {run.readbackRetry?.exhausted ? <p className={mutedCopy}>Automatic read-backs stopped after {run.readbackRetry.attempts} attempts. No additional retry is suggested. The owner needs new evidence before this can move forward.</p> : null}
-        <p className={mutedCopy}>You can ask Morgan for clarification below. A reply does not approve a retry or mark maintenance complete; this item stays open until its original evidence is reconciled.</p>
+        <p className="text-13 font-semibold">{missingOwnership || missingOutput ? 'The Office needs more evidence' : 'The maintenance run is unfinished'}</p>
+        <p className={mutedCopy}>{missingOwnership ? 'The Office cannot tell who is still working on this run. Check the active sessions before anyone continues.' : 'Check the saved results and any attempted changes before starting another run.'} {missingOutput ? 'The original command output is missing. The team needs it to verify the result.' : ''}</p>
+        {run.readbackRetry?.exhausted ? <p className={mutedCopy}>Automatic checks stopped after {run.readbackRetry.attempts} attempts. No further check is scheduled.</p> : null}
+        <p className={mutedCopy}>You can ask Morgan about this run. A message cannot restart it or mark it complete.</p>
     </div>;
 }

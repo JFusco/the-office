@@ -2080,6 +2080,9 @@ IT's pass and the `reconcile-read-retries` command alike).
   working delivery only after a worker accepts a matching claim. After completion, the Office owns
   verification of the recorded result until the claim is released. A read-back of a bound board move
   verifies that operation alone. Finished delivery requires verified closeout on the merge commit.
+  A stop names an unconfirmed GitHub change only when an outstanding dispatch matches the
+  job, attempt, operation and target. The Office saves each reply’s read-only setting so a failed
+  lookup is clear. Older receipts without that setting leave the result unconfirmed.
   A matching adoption can share an open delivery item and contributes one decision. If delivery is
   being tracked automatically, the adoption remains separately answerable. The explanation of which
   PR holds the major-upgrade slot belongs in the Outbox.
@@ -2343,10 +2346,10 @@ original marker and Effect, and sends nothing new (`server/delivery/parking/hist
 
 A park that stopped part way stays unpublished and is finished on the job's next pass at the review
 (`server/delivery/parking/finish-metadata-park.ts`). That pass first reads each sent write back, before
-the generic board check can stop it (`server/delivery/parking/inspect-metadata-park.ts`). A sent write
-that cannot be observed is a visible manual stop: the outbox shows the edit, that the decision comment is
-not confirmed and a card may already be in Block, the write and its own provider error, and that moving a
-card cannot resume the job yet. Each observation pass reads a rotating group of up to four idle parks
+the generic board check can stop it (`server/delivery/parking/inspect-metadata-park.ts`). If the Office
+cannot confirm a change it sent, the Outbox identifies the card move, the decision comment or both
+and shows each provider error. It says separately when a previously verified comment could not be
+checked again. Moving the card cannot resume the job yet. Each observation pass reads a rotating group of up to four idle parks
 against their original intents. Once every sent write reads back, one finishing pass is queued (`server/delivery/parking/observe-metadata-parks.ts`);
 `review-pr` asks for the same pass. A changed pickup, assignment or board stops the park with an outbox
 item naming what to restore. A missing live copy of a saved receipt remains eligible for observation.

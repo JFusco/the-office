@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { officeUrl, type OfficeSnapshot, type Ticket } from '../shared';
 import type { SavedImplementationProof } from '../contracts/jira-implementation-continuation';
 import { Button, mutedCopy } from '../ui';
+import { recoveryLanguage } from '../work/recovery-language';
 
 export function OutboxSavedImplementation({ snapshot, ticket, refresh }: { snapshot: OfficeSnapshot; ticket: Ticket; refresh?: () => Promise<void> }) {
     const lock = useRef(false);
@@ -16,7 +17,7 @@ export function OutboxSavedImplementation({ snapshot, ticket, refresh }: { snaps
         try {
             const response = await fetch(officeUrl(`/api/jira/saved-implementation?ticket=${encodeURIComponent(ticket.key)}`, snapshot.project?.id));
             const result = await response.json();
-            if (!response.ok || !result.available) throw new Error(result.reason || result.error || 'Office must reconcile the saved draft before it can continue.');
+            if (!response.ok || !result.available) throw new Error(result.reason || result.error || 'The Office must check the saved draft before it can continue.');
             setProof(result.proof);
         } catch (error) { setMessage(error instanceof Error ? error.message : 'Saved work could not be checked.'); }
         finally { lock.current = false; setBusy(false); }
@@ -50,8 +51,8 @@ export function OutboxSavedImplementation({ snapshot, ticket, refresh }: { snaps
             <Button variant="primary" disabled={disabled || busy} onClick={() => void apply()}>Apply decision</Button>
         </> : null}
         {busy ? <p role="status">Checking saved work…</p> : null}
-        {request ? <p role="status">Existing continuation: {request.status}. {request.error}</p> : null}
-        {message ? <p role="status">{message}</p> : null}
+        {request ? <p role="status">Existing continuation: {request.status}. {recoveryLanguage(request.error)}</p> : null}
+        {message ? <p role="status">{recoveryLanguage(message)}</p> : null}
         {refresh ? <Button onClick={() => void refresh()}>Refresh status</Button> : null}
     </div>;
 }

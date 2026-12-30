@@ -61,7 +61,7 @@ test('a receipt that never shows keeps its original intent and a visible stop; n
     }
     expect(f.effects().filter(e => e.operation === 'github-issue-comment').map(e => [e.id, e.status])).toEqual([[comment.id, 'uncertain']]);
     expect(f.writes.posts).toHaveLength(1); expect(f.blockMoves()).toHaveLength(2);
-    expect(projectOutbox(f.store.state).find(action => action.id === `ticket-job:${f.job.id}`)?.detail).toContain('Not yet read back: the decision comment on issue #5. Error: gh: HTTP 502 after the comment');
+    expect(projectOutbox(f.store.state).find(action => action.id === `ticket-job:${f.job.id}`)?.detail).toContain('Still unconfirmed: the decision comment on issue #5. Error: gh: HTTP 502 after the comment');
 });
 
 test('a park stopped on a known missing prerequisite, a claimed job, a pause or a drain is not queued', async () => {
@@ -220,7 +220,10 @@ test('a missing live copy of a verified receipt has its own read-back detail and
     await f.pass();
     expect(f.store.getEffect(comment.id)?.status).toBe('verified');
     expect(f.job.parked).toMatchObject({ published: false, commentReadError: expect.stringContaining('no longer on the issue') });
-    expect(projectOutbox(f.store.state).find(item => item.id === `ticket-job:${f.job.id}`)?.detail).toMatch(/Remove \[skip release\].*\n[\s\S]*Read-back of the decision comment on issue #5 failed/);
+    const item = projectOutbox(f.store.state).find(item => item.id === `ticket-job:${f.job.id}`);
+    expect(item?.title).toBe('GH-5 saved decision comment could not be checked again');
+    expect(item?.detail).toMatch(/Remove \[skip release\].*\n[\s\S]*The Office could not check the decision comment on issue #5/);
+    expect(item?.detail).toContain('The decision comment was previously verified.');
     appear();
     await observeMetadataParks(f.delivery);
     expect(f.job.status).toBe('queued');

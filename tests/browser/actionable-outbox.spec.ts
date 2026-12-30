@@ -1,6 +1,7 @@
 import { discoveryFeature } from './feature-fixture';
 import { test, expect, type APIRequestContext, type Page } from './fixture-test';
 import { setPreferences } from './support';
+import type { DeliveryProgress } from '../../src/contracts/ticket-progress';
 import type { TeamMessage } from '../../src/shared';
 
 test.beforeEach(async ({ page, request }) => { await setPreferences(request, { reducedMotion: true }); await page.addInitScript(() => localStorage.setItem('office.floor', 'delivery')); });
@@ -16,10 +17,10 @@ test(`saved plan follow-up survives ${blocker.startsWith('Error:') ? 'interrupte
     await page.getByRole('button', { name: /CEC-154.*Open follow-up/ }).click();
     const detail = page.locator('[data-saved-plan-followup]'); await expect(detail).toContainText('No product answer or approval is needed');
     await detail.getByText('Read Alex’s saved plan', { exact: true }).click(); await expect(detail).toContainText('Preserve saved Page Fields');
-    await expect(detail.getByRole('button', { name: 'Reconcile saved plan', exact: true })).toBeInViewport();
+    await expect(detail.getByRole('button', { name: 'Check saved plan', exact: true })).toBeInViewport();
     await page.screenshot({ path: info.outputPath('saved-plan-action.png') });
-    await detail.getByRole('button', { name: 'Reconcile saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
-    await expect(detail.getByRole('button', { name: 'Reconciliation requested — check status' })).toBeDisabled();
+    await detail.getByRole('button', { name: 'Check saved plan', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('Request not confirmed');
+    await expect(detail.getByRole('button', { name: 'Plan check requested — check status' })).toBeDisabled();
     await detail.getByRole('button', { name: 'Refresh status' }).click(); expect(posts).toBe(1);
 });
 }
@@ -332,9 +333,12 @@ test('a QA reply stays with the original stop across interruption, a second stop
     await reply.focus();
     await expect(reply).toBeFocused();
     item.status = 'watching';
-    Object.assign(delivery, { phase: 'Waiting · automatic retry of verification', state: 'waiting', owner: 'Office', next: 'Retry at the scheduled time.' });
+    Object.assign(delivery, { phase: 'Waiting · stopped issue card', state: 'waiting', owner: 'Office', next: 'Reconcile the stopped issue card.' });
     await publish();
     await expect(detail).toContainText(delivery.phase);
+    const outboxAnnouncement = page.locator('[data-inspector-scroll] span[role="status"][aria-atomic="true"]');
+    await expect(outboxAnnouncement).toContainText('Check the stopped issue card.');
+    await expect(outboxAnnouncement).not.toContainText('Reconcile');
     await expect(reply).toHaveCount(0);
     await expect(detail).toContainText('Reply received · earlier delivery stop');
     await expect(detail.getByRole('heading', { name: item.title })).toBeFocused();
@@ -355,7 +359,26 @@ test('a QA reply stays with the original stop across interruption, a second stop
     const queue = page.getByRole('complementary', { name: 'PM queue', exact: true });
     await queue.getByRole('button', { name: 'Brain 1', exact: true }).click();
     await queue.getByRole('button', { name: /^Waiting for the next step/ }).click();
-    await expect(queue.getByRole('region', { name: 'Waiting for the next step' })).toContainText(delivery.phase);
+    const waiting = queue.getByRole('region', { name: 'Waiting for the next step' });
+    await expect(waiting).toContainText(delivery.phase);
+    await expect(waiting).toContainText('Check the stopped issue card.');
+    const pmAnnouncement = queue.locator('span[role="status"][aria-atomic="true"]');
+    await pmAnnouncement.evaluate(region => {
+        region.setAttribute('data-announcements', '0');
+        new MutationObserver(() => {
+            if (region.textContent?.includes('Check the stopped issue card.'))
+                region.setAttribute('data-announcements', String(Number(region.getAttribute('data-announcements')) + 1));
+        }).observe(region, { childList: true, characterData: true, subtree: true });
+    });
+    delivery.phase = 'Waiting · stopped issue card check';
+    await publish();
+    await expect(pmAnnouncement).toContainText('Check the stopped issue card.');
+    await expect(pmAnnouncement).not.toContainText('Reconcile');
+    await expect(pmAnnouncement).toHaveAttribute('data-announcements', '1');
+    job.detail = 'Updated saved verification notes.';
+    await publish();
+    await expect(waiting).toContainText(job.detail);
+    await expect(pmAnnouncement).toHaveAttribute('data-announcements', '1');
     await dock.click();
     await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
     await expect(card).toContainText(delivery.phase);
@@ -391,14 +414,51 @@ async function watchAnnouncements(page: Page, phrase: string) {
     return () => page.evaluate(() => (window as Window & { observedDeliveryStatuses?: { page: string; text: string }[] }).observedDeliveryStatuses);
 }
 
-for (const deliveryToasts of [true, false]) {
-    test(`verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`, async ({ page, request }) => {
+const commentCause = 'GitHub hasn’t confirmed the comment on GH-5';
+const commentNext = 'Check the original change in GitHub before continuing. The Office won’t send it again.';
+const deliveryAnnouncements: {
+    name: string;
+    deliveryToasts: boolean;
+    ticket: string;
+    stage: string;
+    jobStatus: string;
+    outboxStatus: string;
+    progress: Omit<DeliveryProgress, 'visit'>;
+    phrase: string;
+    expected: string;
+}[] = [
+    ...[true, false].map(deliveryToasts => ({
+        name: `verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`,
+        deliveryToasts, ticket: 'GH-255', stage: 'closeout', jobStatus: 'completed', outboxStatus: 'resolved',
+        progress: { state: 'passed' as const, phase: 'Finished · closeout verified', owner: '', next: '' },
+        phrase: 'closeout verified', expected: deliveryToasts ? 'issue and board closeout verified' : 'Finished · closeout verified',
+    })),
+    {
+        name: 'a scheduled publication retry is announced once with delivery toasts enabled',
+        deliveryToasts: true, ticket: 'GH-255', stage: 'draft', jobStatus: 'blocked', outboxStatus: 'watching',
+        progress: { state: 'waiting' as const, phase: 'Waiting · automatic retry of publication', owner: 'Office',
+            next: 'Office scheduled a publication retry at noon.', retryAt: '2026-12-03T17:00:00.000Z' },
+        phrase: 'publication retry', expected: 'Waiting · automatic retry of publication. Next: Office scheduled a publication retry at noon.',
+    },
+    {
+        name: 'an unconfirmed GitHub comment is announced once with delivery toasts disabled',
+        deliveryToasts: false, ticket: 'GH-5', stage: 'closeout', jobStatus: 'blocked', outboxStatus: 'open',
+        progress: { state: 'blocked' as const, phase: 'Stopped · closing out merged work', owner: '', cause: commentCause, next: commentNext },
+        phrase: 'Check the original change in GitHub',
+        expected: ['GH-5', 'Stopped · closing out merged work', commentCause, commentNext, 'Reply received'].join(' · '),
+    },
+];
+
+for (const scenario of deliveryAnnouncements) {
+    test(scenario.name, async ({ page, request }) => {
+        const { deliveryToasts, ticket, stage } = scenario;
         await setPreferences(request, { deliveryToasts });
-        const project = 'brain', ticket = 'GH-255', id = 'closeout', at = '2026-12-03T03:00:00.000Z';
+        const project = 'brain', id = 'delivery', at = '2026-12-03T03:00:00.000Z';
         const snapshot = await (await request.get('/api/office?project=brain')).json();
-        const job = { id, key: ticket, stage: 'closeout', status: 'working', requestedAt: at, steps: [],
-            head: 'a'.repeat(40), detail: 'Verifying issue and board closeout.', pr: 176, prUrl: '' };
-        const delivery = { visit: 'closeout', phase: 'Working · closeout', state: 'working', owner: 'Morgan', next: '' };
+        const job = { id, key: ticket, stage, status: 'working', requestedAt: at, steps: [], head: 'a'.repeat(40),
+            detail: stage === 'draft' ? 'Publishing the PR.' : 'Verifying issue and board closeout.', pr: 176, prUrl: '',
+            retry: undefined as { nextAt: string } | undefined };
+        const delivery = { visit: stage, phase: `Working · ${stage}`, state: 'working', owner: 'Morgan', next: '' };
         const item = { id: 'ticket-job:' + id, role: 'pm', ticket, status: 'watching', title: 'Verify closeout',
             detail: job.detail, createdAt: at, updatedAt: at, url: '', delivery };
         const messages: TeamMessage[] = [{ id: 'original-closeout-question', requestId: 'original-closeout-question',
@@ -419,21 +479,56 @@ for (const deliveryToasts of [true, false]) {
         await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
         const detail = page.locator('[data-outbox-detail]');
         await expect(detail).toContainText(delivery.phase);
-        const announcements = await watchAnnouncements(page, 'closeout verified');
+        const announcements = await watchAnnouncements(page, scenario.phrase);
 
-        job.status = 'completed';
-        item.status = 'resolved';
-        Object.assign(delivery, { state: 'passed', phase: 'Finished · closeout verified', owner: '' });
+        job.status = scenario.jobStatus;
+        if (scenario.progress.retryAt) job.retry = { nextAt: scenario.progress.retryAt };
+        item.status = scenario.outboxStatus;
+        Object.assign(delivery, scenario.progress);
         await publish();
         await expect(detail).toContainText(delivery.phase);
         await expect.poll(announcements).toEqual([{
             page: deliveryToasts ? 'office' : 'drawer',
-            text: expect.stringContaining(deliveryToasts ? 'issue and board closeout verified' : delivery.phase),
+            text: scenario.progress.cause ? scenario.expected : expect.stringContaining(scenario.expected),
         }]);
         await publish();
-        item.title = 'Verified closeout';
+        item.title = 'Updated delivery title';
         await publish();
         await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
         expect(await announcements()).toHaveLength(1);
     });
 }
+
+test('saved work refusals explain what to check and keep continuation unavailable', async ({ page, request }) => {
+    const { tickets: [example] } = await (await request.get('/api/office?project=cec')).json();
+    const implementation = { ...example, key: 'CEC-154', pilot: true, stage: 'implement', activity: 'blocked',
+        commit: '', branch: '', worktree: '', prId: 0, blocker: 'Implementation stopped.',
+        results: { implement: { outcome: 'blocked', receipts: [{ action: 'implement', uncertain: true, verified: false }] } } };
+    const plan = { ...example, key: 'CEC-155', pilot: true, stage: 'plan', activity: 'blocked',
+        blocker: 'Saved implementation plan is required', results: { plan: { outcome: 'passed', summary: 'The plan.' } },
+        savedPlanRecoveryFailure: { detail: 'Office artifact reconciliation required; do not rerun the plan.' } };
+    const data = { tickets: [implementation, plan], deliveryQueue: [],
+        workLog: [{ id: 'saved-worker', ticket: implementation.key, stage: 'implement', status: 'failed', provider: 'claude',
+            failure: { category: 'uncertain-effect' } }],
+        outbox: [implementation, plan].map(ticket => ({ id: 'ticket:' + ticket.key + ':' + ticket.stage, role: 'developer',
+            ticket: ticket.key, title: ticket.key + ' needs follow-up', detail: ticket.blocker, status: 'open', url: '', createdAt: '', updatedAt: '' })) };
+    expect((await request.post('/__fixture/snapshot?project=cec', { data })).ok()).toBe(true);
+    await page.route('**/api/jira/saved-implementation?*', route => route.fulfill({
+        json: { available: false, reason: 'Untracked source must be reconciled before copying the draft' },
+    }));
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Open your outbox,/ }).click();
+    await page.getByRole('button', { name: /^Needs your reply/ }).click();
+    const item = (key: string) => page.locator('[data-outbox-item]').filter({ hasText: key });
+    await item(implementation.key).click();
+    const saved = page.locator('[data-saved-implementation-followup]');
+    await saved.getByRole('button', { name: 'Review saved work' }).click();
+    await expect(saved.getByRole('status')).toHaveText('Check the untracked source before copying the draft');
+    await expect(saved.getByRole('button', { name: 'Apply decision' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to Needs your reply' }).click();
+    await item(plan.key).click();
+    const savedPlan = page.locator('[data-saved-plan-followup]');
+    await expect(savedPlan.getByRole('status')).toHaveText('Check the saved plan files before continuing. Do not rerun the plan.');
+    await expect(savedPlan.getByRole('button', { name: 'Check saved plan' })).toBeDisabled();
+    expect(await (await request.get('/__fixture/writes')).json()).toEqual([]);
+});

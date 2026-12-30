@@ -22,7 +22,7 @@ export function saveGoals(this: Conversations, changes: z.infer<typeof GoalChang
                 if (change.id) {
                     const goal = office.store.state.goals?.find(g => g.id === change.id);
                     if (!goal || goal.updatedAt !== change.expectedUpdatedAt)
-                        throw new Error('Goal changed or no longer exists; read it back before editing');
+                        throw new Error('The goal changed or no longer exists. Check the latest version before editing.');
                 }
         for (const [office, items] of groups)
             office.saveGoals(items, role, requestId, true);
@@ -38,7 +38,7 @@ export function saveGoals(this: Conversations, changes: z.infer<typeof GoalChang
             throw new Error('Goal project label does not match its owning store');
         const goal = change.id ? goals.find(g => g.id === change.id) : undefined;
         if (change.id && (!goal || goal.updatedAt !== change.expectedUpdatedAt))
-            throw new Error('Goal changed or no longer exists; read it back before editing');
+            throw new Error('The goal changed or no longer exists. Check the latest version before editing.');
     }
     for (const change of changes) {
         const goal = change.id ? goals.find(g => g.id === change.id) : undefined;
@@ -98,7 +98,7 @@ export async function pumpCTO(this: Conversations, id?: string) {
             target.queueCTOHandoff(message, reply);
         }
         const saved = reply.goalChanges.length ? `\n\nSaved ${reply.goalChanges.length} item${reply.goalChanges.length === 1 ? '' : 's'} in Goals & Ideas: ${[...new Set(reply.goalChanges.map(g => g.project))].join(', ')}.` : '';
-        this.record({ ...message, id: crypto.randomUUID(), from: 'cto', body: reply.reply + saved, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'cto')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, error: '', question: reply.question });
+        this.record({ ...message, id: crypto.randomUUID(), from: 'cto', body: reply.reply + saved, status: 'answered', createdAt: new Date().toISOString(), sessionId: this.store.state.agents.find(a => a.id === 'cto')?.sessionId || '', recipients: reply.notifyRoles, receipts: reply.receipts, followupReadOnly: reply.readOnly, error: '', question: reply.question });
         message.status = 'answered';
         message.sessionId = this.store.state.agents.find(a => a.id === 'cto')?.sessionId || '';
         this.store.emit('message-answered', 'Avery replied.', 'cto', message.ticket);

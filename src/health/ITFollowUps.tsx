@@ -1,3 +1,4 @@
+import { recoveryLanguage } from '../work/recovery-language';
 import { officeTime } from '../contracts/office-time';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import type { ITFollowUp, ITState } from '../shared';
@@ -19,8 +20,8 @@ export function ITFollowUps({ it, followUps }: { it: ITState; followUps: ITFollo
             const copy = sessionVisibilityCopy(followUp, it.projectId);
             return <article className={card} key={followUp.id}>
                 <strong>{copy?.title || `Next owner: ${followUp.owner}`}</strong>
-                <p>{copy?.explanation || followUp.detail}</p>
-                {copy ? <><p className="mt-2">{copy.next}</p><details className="mt-2"><summary className={summary}>Technical details</summary><p>{followUp.detail}</p></details></> : null}
+                <p>{copy?.explanation || recoveryLanguage(withoutIdentifiers(followUp.detail))}</p>
+                {copy ? <><p className="mt-2">{copy.next}</p><details className="mt-2"><summary className={summary}>Technical details</summary><p>{withoutIdentifiers(followUp.detail)}</p></details></> : null}
             </article>;
         })}
         {view.investigations.length ? <section className={card} aria-label="Unresolved worker investigations">

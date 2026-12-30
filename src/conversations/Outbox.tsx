@@ -14,7 +14,7 @@ import { OutboxMaintenanceStatus } from './OutboxMaintenanceStatus';
 import { OutboxLessonDecision } from './OutboxLessonDecision';
 import { WorkSummary } from '../work/WorkSummary';
 import { actionSummary } from '../work/work-summary';
-import { nextLine, readablePreview } from '../work/readable-blocker';
+import { nextLine, readableCause, readablePreview, recordedAction } from '../work/readable-blocker';
 import { outboxAction, outboxStop } from './outbox-action';
 import { MergeApproval } from '../work/MergeApproval';
 import { withoutIdentifiers } from '../office/without-identifiers';
@@ -67,9 +67,11 @@ function useDeliveryAnnouncements(snapshot: OfficeSnapshot) {
       if (!phaseChanged && transitionKey(progress) === transitionKey(old.delivery) &&
           !operationChanged && !questionChanged) continue;
       changed = true;
+      const next = recordedAction(progress.next);
+      const cause = readableCause([progress.cause], Number.POSITIVE_INFINITY, next);
       const details = phaseChanged && toasts.get(action.id) === progress.state
         ? [operationChanged && progress.operation, questionChanged && question]
-        : [progress.phase, progress.operation, progress.owner, progress.next, question];
+        : [progress.phase, progress.operation, cause, progress.owner, next, question];
       if (details.some(Boolean)) announcements.set(action.id, [action.ticket, ...details].filter(Boolean).join(' · '));
     }
     if (changed) setChanges(announcements);
