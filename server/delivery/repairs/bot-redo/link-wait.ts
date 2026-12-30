@@ -34,15 +34,19 @@ export function verifiedLinkRedo(store: Store, record: DependabotAdoption, job: 
         matchesRedo(store, record, redo, effect);
 }
 
+export function linkWaitCandidate(store: Store, record: DependabotAdoption, redo: BotRedo, pr: any) {
+    const replacement = pr.head?.sha;
+    return pinCourierAccount(pr.user) && pr.number === record.pr && pr.html_url === record.url && pr.state === 'open' && !pr.draft && !pr.merged && !pr.merged_at &&
+        pr.head?.ref === redo.branch && pr.head.repo?.full_name === store.project.repository &&
+        pr.base?.ref === store.project.target && pr.base.repo?.full_name === store.project.repository &&
+        /^[a-f0-9]{40}$/.test(replacement) && replacement !== redo.sha;
+}
+
 /** Keep the failed merge preflight visible. Wake the adoption poll once, without extending the deadline. */
 export function waitForLink(store: Store, job: TicketJob, record: DependabotAdoption, redo: BotRedo, pr: any, conflict = false) {
     job.stage = 'merge'; job.status = 'blocked'; job.detail = MISSING_NATIVE_LINK;
     if (!verifiedLinkRedo(store, record, job, redo)) return;
-    const replacement = pr.head?.sha;
-    const eligible = pinCourierAccount(pr.user) && pr.number === record.pr && pr.html_url === record.url && pr.state === 'open' && !pr.draft && !pr.merged &&
-        pr.head?.ref === redo.branch && pr.head.repo?.full_name === store.project.repository &&
-        pr.base?.ref === store.project.target && pr.base.repo?.full_name === store.project.repository &&
-        /^[a-f0-9]{40}$/.test(replacement) && replacement !== redo.sha;
+    const replacement = pr.head?.sha, eligible = linkWaitCandidate(store, record, redo, pr);
     if (redo.linkWait) {
         const wait = redo.linkWait;
         const changed = wait.restored || !wait.conflict && (conflict || !eligible || wait.replacement !== replacement);

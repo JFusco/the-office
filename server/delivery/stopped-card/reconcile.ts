@@ -1,4 +1,4 @@
-import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { linkRepairPending, missingNativeLink } from '../repairs/bot-redo/link-wait';
 import { readAttemptedStop } from './read-attempted-stop';
 import { CheckoutHold, currentCheckoutOwner } from '../candidate/checkout-ownership';
 import { holdStoppedCard } from './checkout';
@@ -18,7 +18,7 @@ import { holdReason } from '../../office/project-holds';
 import { restoredLinkCard, stoppedAt, stoppedCardEligible } from './eligible';
 import { moveStoppedCard } from './move';
 import { releaseAttestedStoppedCard } from './attested-card-readback';
-import { commentOnStop } from './comment';
+import { commentOnStop, stopCommentDispatched } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
@@ -80,11 +80,15 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
     }
     if (card.phase === 'moved') {
-        const commented = await commentOnStop(store, execute, job, card, guard, owner);
-        guard();
-        // A protected handoff keeps the verified move and releases the local episode without posting.
-        card.phase = commented ? 'commented' : 'released';
-        store.save();
+        if (card.stage === 'merge' && missingNativeLink(card.reason) && stopCommentDispatched(store, job, card)) {
+            if (!await readAttemptedStop(store, execute, job, guard)) return;
+        } else {
+            const commented = await commentOnStop(store, execute, job, card, guard, owner);
+            guard();
+            // A protected handoff keeps the verified move and releases the local episode without posting.
+            card.phase = commented ? 'commented' : 'released';
+            store.save();
+        }
     }
     if (card.phase === 'commented' && (!['blocked', 'interrupted'].includes(job.status) || priorMove(store, job, card, true)?.dispatchedAt)) {
         const saved = job.baseBoardPreflight?.blockedContinuation;

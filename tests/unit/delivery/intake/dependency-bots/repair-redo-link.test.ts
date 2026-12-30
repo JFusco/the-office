@@ -229,8 +229,18 @@ test('a lagging commit list after the original job was cancelled defers adoption
     expect(patches(f)).toHaveLength(before);
     expect(f.redo.settled).toBeUndefined();
     expect(successor.head).toBe(H1);
-    (f.state.prCommits[200][0] as any).sha = H2;
     f.state.nativeLinks[200] = true;
+    const writes = structuredClone(f.state.mutations);
+    await f.observe();
+    scheduleStoppedCards(f.store);
+    expect(successor).toMatchObject({ status: 'watching', head: H1 });
+    expect(successor.stoppedCard).toBeUndefined();
+    expect(actions(f)).toEqual([]);
+    expect(f.redo.linkWait).toBeUndefined();
+    expect(f.redo.settled).toBeUndefined();
+    expect(f.state.mutations).toEqual(writes);
+
+    (f.state.prCommits[200][0] as any).sha = H2;
     await f.poll();
     await f.observe();
     expect(f.adoption.relinkError).toBeUndefined();
@@ -240,7 +250,7 @@ test('a lagging commit list after the original job was cancelled defers adoption
     expect(patches(f)).toHaveLength(before);
 });
 
-test('a cancelled original job releases the wait without transferring its delay or spent request', async () => {
+test.each([false, true])('a cancelled original job releases the wait without transferring its delay or spent request (observe first=%s)', async observeFirst => {
     const f = await pinReplacement();
     await f.observe();
     const effect = f.store.getEffect(f.redo.effectId!);
@@ -248,6 +258,16 @@ test('a cancelled original job releases the wait without transferring its delay 
     const successor = f.candidate({ existingPR: true, pr: 200, prUrl: f.pr.html_url, stage: 'merge',
         status: 'watching', head: H1, branch: f.job.branch, worktree: '' });
     expect(successor.id).not.toBe(f.job.id);
+    if (observeFirst) {
+        const wait = structuredClone(f.redo.linkWait), writes = structuredClone(f.state.mutations);
+        await f.observe();
+        expect(successor).toMatchObject({ status: 'blocked', head: H1, detail: MISSING_NATIVE_LINK });
+        expect(linkRepairPending(f.store.state, successor, f.store.clock.now())).toBe(false);
+        expect(f.redo.linkWait).toEqual(wait);
+        expect(f.redo.settled).toBeUndefined();
+        expect(f.state.mutations).toEqual(writes);
+        f.state.nativeLinks[200] = true;
+    }
     await f.poll();
     expect(f.adoption.status).toBe('adopted');
     expect(f.redo.linkWait).toBeUndefined();

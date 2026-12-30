@@ -3,7 +3,8 @@ import { savedAuthor } from '../../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../../github/identity/write-boundary';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
-import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
+import { PinCourierCommitHeadMismatch } from '../../intake/dependency-bots/pin-courier';
+import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, linkRepairEpisode, linkWaitCandidate, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
 import { automationMergePolicy } from '../../readiness/automation-merge';
 import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
@@ -113,14 +114,26 @@ async function replacement(delivery: GitHubDelivery, job: TicketJob, pr: any, re
         waitOnBot(job, `Replacement head ${short(pr.head.sha)} on PR #${job.pr} waits for adoption to restore its native link to #${record.issue}.`);
         return true;
     }
-    const bot = await automationMergePolicy(delivery, { ...job, head: pr.head.sha }, pr);
+    const { status, stage } = job;
+    let bot: string | null;
+    try { bot = await automationMergePolicy(delivery, { ...job, head: pr.head.sha }, pr); }
+    catch (error) {
+        if (error instanceof PinCourierCommitHeadMismatch && !linkRepairEpisode(store.state, job)) return true;
+        throw error;
+    }
     const sameCandidate = (p: any) => p.number === pr.number && p.html_url === pr.html_url && p.state === 'open' && !p.draft &&
         !p.merged_at && !p.merged && p.head?.sha === pr.head.sha && p.head.ref === pr.head.ref &&
         p.head.repo?.full_name === pr.head.repo?.full_name && p.base?.ref === store.project.target && p.base.repo?.full_name === store.project.repository;
     const current = await delivery.verifyPR(job, true);
     const stillLinked = nativeLinked(current);
-    if (!sameCandidate(current) || !stillLinked && last.bot !== 'pin-courier') return true;
-    if (stillLinked && !sameCandidate(await delivery.api(`pulls/${job.pr}`))) return true;
+    if (stillLinked) {
+        if (!sameCandidate(current) || !sameCandidate(await delivery.api(`pulls/${job.pr}`))) return true;
+    } else {
+        if (last.bot !== 'pin-courier') return true;
+        // A new head invalidates qualification but can still establish loss of the native link.
+        if (!sameCandidate(current) && (job.stage !== stage || job.status !== status ||
+            !linkWaitCandidate(store, record, last, current) || !verifiedLinkRedo(store, record, job, last))) return true;
+    }
     if (executorActive(delivery, job.pr)) return true;
     if (adoptionFor(store, job) !== record || !delivery.jobs.includes(job) || bot !== last.bot ||
         open.some(r => r.settled || r.closed || r.branch !== pr.head.ref || r.bot !== bot || !record.redos?.includes(r)))
