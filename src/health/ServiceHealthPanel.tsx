@@ -27,7 +27,7 @@ export function ServiceHealthPanel({project='',liveIT,onChat,observation}:{proje
  const diagnostics=itDiagnostics(it,project,now);
  const notice=observation?.observation?.project===project?observation:undefined;
  const followUps=diagnostics.followUps.filter(f=>{
-  if(notice?.status==='resolved'&&f.id==='project-progress')return false;
+  if(f.id==='project-progress'&&notice&&(notice.status==='resolved'||notice.observation?.owner!==f.owner))return false;
   const id=f.id.replace(/^(?:probe|login):/,''),service=services.find(s=>s.id===id);
   return !service||service.status!=='connected';
  });
@@ -56,7 +56,7 @@ export function ServiceHealthPanel({project='',liveIT,onChat,observation}:{proje
    const stale=optional?'Session context unavailable or stale':'Ownership inventory needs refresh';
    return <article key={item.projectId} className="my-3 text-12"><strong>{item.projectId} · {item.stall?'Dispatch needs attention':item.stopping.length?'Stopping workers':item.ownershipFresh?fresh:stale}</strong><p>{item.runnable} ready · {item.running} running · {item.waiting} waiting · {blockedSummary(item)} · {item.publishingBacklog} {item.publishingBacklog===1?'time entry':'time entries'} awaiting publication</p><p className={mutedCopy}>Provider observation: {item.providerAgeMs===null?'unavailable':`${Math.floor(item.providerAgeMs/1000)}s old`}. {optional?'Session context checked':'Ownership checked'}: {item.ownershipObservedAt?officeTime(item.ownershipObservedAt, 'second'):'unavailable'}.</p></article>;})}<p className={mutedCopy}>Daily CTO review: {report.dailyCTO?`${officeDate(report.dailyCTO.date)} · ${report.dailyCTO.status}`:'No report collected yet'}. </p></Section></DrawerTopic>:null}
   {it?<DrawerTopic title="IT follow-ups" detail={itLabel}><section className="mb-4.5 rounded-14 border border-it-line border-t-section-rule bg-it p-card-padding" aria-label="Ellis IT specialist"><SectionTitle className="mb-4 justify-between gap-2.5">Ellis · IT specialist <Tag>{itLabel}</Tag></SectionTitle>
-   <p className="leading-body">{!diagnostics.fresh?'Current IT diagnostics need a fresh check. Earlier findings remain in report history; their current status is unverified.':human?`${human} confirmed access follow-up${human===1?' needs':'s need'} your help.`:outstanding.length?'Ellis and Morgan own the remaining checks. No login action is requested from you.':followUps.length?'Nothing needs a follow-up. Routine checks are listed below.':'No current IT follow-up.'}</p>
+   <p className="leading-body">{!diagnostics.fresh?'Current IT diagnostics need a fresh check. Earlier findings remain in report history; their current status is unverified.':human?`${human} confirmed access follow-up${human===1?' needs':'s need'} your help.`:outstanding.length?(notice?.observation?.needsYou?'Ellis and Morgan own the other checks.':'Ellis and Morgan own the remaining checks. No login action is requested from you.'):followUps.length?'Nothing needs a follow-up. Routine checks are listed below.':'No current IT follow-up.'}</p>
    <Button className="mt-5" disabled={loading} onClick={()=>void checkIT()}>Check IT again</Button>
    {Number.isFinite(Date.parse(it.checkedAt))?<p className={cx(mutedCopy,'mt-3')}>Last IT review {officeTime(it.checkedAt)}</p>:null}
    <ITFollowUps it={it} followUps={followUps.filter(f=>(!notice||f.id!=='project-progress')&&!f.id.startsWith('probe:')&&!f.id.startsWith('login:'))}/>

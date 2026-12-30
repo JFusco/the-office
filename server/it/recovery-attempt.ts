@@ -1,3 +1,4 @@
+import { providerFailure } from '../conversations/provider-refresh';
 import { officeTime } from '../../src/contracts/office-time';
 import type { TeamMessage } from '../../src/shared';
 import { replacedReadback } from '../conversations/conversation-recovery';
@@ -66,12 +67,21 @@ export async function recoverAttempt(context: ITContext, id: string, detail: str
             return;
         }
         r.attempts++;
+        const projectFailure = id === 'project-progress' ? providerFailure(state, store.project.provider) : undefined;
         let result: Awaited<ReturnType<typeof run>> = false;
         try { result = await run(); }
         catch { /* Original provider/session evidence stays in its source record. */ }
         const queued = result && typeof result === 'object' ? result : null;
         // Keep the identity of an intent already queued before the wait arrived.
-        if (queued) r.requestId = queued.id;
+        if (queued) {
+            r.requestId = queued.id;
+            if (id === 'project-progress' && 'action' in queued && queued.action === 'refresh') {
+                const binding = queued.providerRefresh;
+                if (binding) r.providerRefresh = { project: binding.project, provider: binding.provider, repository: binding.repository };
+                else delete r.providerRefresh;
+                r.providerFailure = projectFailure;
+            }
+        }
         if (recoveryHeld(context, id)) return;
         if (queued) {
             r.status = 'retrying';

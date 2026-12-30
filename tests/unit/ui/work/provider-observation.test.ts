@@ -15,7 +15,10 @@ import { providerNotice } from '../../../../src/work/ProviderObservation';
 import { outboxSummary } from '../../../../src/conversations/outbox-summary';
 import { conversationRecheck } from '../../../../src/conversations/recheck';
 import { coordination } from '../../../../server/scheduling/coordination';
-import type { HarnessRequest } from '../../../../src/shared';
+import { Mailbox } from '../../../../src/work/Mailbox';
+import { boardReadFailure } from '../../../../server/github/board-read-failure';
+import { createFixtureState } from '../../../browser/fixtures/office-data';
+import type { HarnessRequest, ITFollowUp, StageResult } from '../../../../src/shared';
 
 test('health, work, Outbox and badge show the same stale inventory without a duplicate question', () => {
     const snapshot = initialSnapshot();
@@ -82,7 +85,10 @@ test('work views and the wall withhold a foreign inventory and restore it with i
     const github = () => renderToStaticMarkup(createElement(GitHubPanel, { snapshot, busy: false, act: () => {} }));
     const board = () => renderToStaticMarkup(createElement(ProjectWork, { snapshot, onOpen: () => {} }));
     const team = () => renderToStaticMarkup(createElement(TeamUpdates, { snapshot, onOpen: () => {} }));
+    snapshot.intake.lastChecked = observedAt;
+    const mailbox = () => renderToStaticMarkup(createElement(Mailbox, { snapshot, busy: false, act: () => {}, onSelect: () => {} }));
     const matching = () => {
+        expect(mailbox()).toContain('Last checked');
         expect(github()).toContain('Observed PR');
         expect(github()).toContain('Observed run');
         expect(github()).toContain('Last observed Nov 24, 2026 at 9:10:00 AM EST');
@@ -94,6 +100,7 @@ test('work views and the wall withhold a foreign inventory and restore it with i
     matching();
     for (const selection of [projectById('cms-field-vocabulary'), { ...project, repository: 'other/repository' }]) {
         snapshot.project = selection;
+        expect(mailbox()).not.toContain('Last checked');
         expect(github()).not.toMatch(/Observed PR|Observed run|Last observed/);
         expect(board()).toContain('0 open PRs');
         expect(board()).not.toContain('Observed lane');
@@ -104,6 +111,75 @@ test('work views and the wall withhold a foreign inventory and restore it with i
     matching();
     delete snapshot.github.directObservation;
     matching();
+});
+
+test.each(['active', 'completed'] as const)('an Azure %s PR only drives a decision for matching or historical inventory', status => {
+    const { cec: snapshot } = createFixtureState().snapshots;
+    const ticket = snapshot.tickets[0], pr = snapshot.azure.prs[0], build = snapshot.azure.builds[0];
+    const at = new Date('2026-11-24T14:11:00Z');
+    const project = snapshot.project!;
+    snapshot.tickets = [ticket];
+    snapshot.outbox = [];
+    snapshot.coordination = coordination();
+    Object.assign(ticket, { stage: 'ready-for-staging', activity: 'waiting', blocker: '', prId: pr.id,
+        results: { 'ready-for-staging': { outcome: 'passed' } as StageResult } });
+    Object.assign(pr, { status, mergeCommit: 'merge-commit' });
+    Object.assign(build, { commit: pr.mergeCommit, result: 'failed' });
+    snapshot.azure.error = '';
+    const decisions = () => {
+        snapshot.outbox = projectOutbox(snapshot, at);
+        return snapshot.outbox.filter(row => row.status === 'open' && /^(merge|deployment):/.test(row.id)).map(row => row.id);
+    };
+    snapshot.azure.inventoryOrigin = { project: project.id, repository: 'other/azure' };
+    expect(decisions()).toEqual([]);
+    const baseline = outboxSummary(snapshot).count;
+    const id = (status === 'active' ? 'merge:' : 'deployment:') + ticket.key;
+    snapshot.azure.inventoryOrigin.repository = project.repository;
+    expect(decisions()).toEqual([id]);
+    expect(outboxSummary(snapshot).count).toBe(baseline + 1);
+    delete snapshot.azure.inventoryOrigin;
+    expect(decisions()).toEqual([id]);
+    expect(outboxSummary(snapshot).count).toBe(baseline + 1);
+});
+
+test.each([
+    ['HTTP 403', false], ['HTTP 403: token missing a project scope', true], ['HTTP 403: rate limit exceeded', false],
+] as const)('board diagnostic "%s" only advises credential refresh when supported', (error, advice) => {
+    const snapshot = initialSnapshot(), project = snapshot.project = projectById('brain');
+    const observedAt = '2026-11-24T14:10:00Z', savedError = boardReadFailure(new Error(error));
+    snapshot.github = { status: 'idle', error: '', observedAt, issues: [], prs: [], runs: [],
+        board: { title: 'Board', url: '', description: '', readme: '', lanes: [], items: [], observedAt, error: savedError } };
+    snapshot.outbox = projectOutbox(snapshot, new Date('2026-11-24T14:11:00Z'));
+    const observation = providerNotice(snapshot)!;
+    for (const html of [
+        renderToStaticMarkup(createElement(ServiceHealthPanel, { project: project.id, observation })),
+        renderToStaticMarkup(createElement(GitHubPanel, { snapshot, busy: false, act: () => {} })),
+        renderToStaticMarkup(createElement(Outbox, { snapshot, initialId: 'github', sendMessage: async () => {} })),
+    ]) {
+        expect(html).toContain('HTTP 403');
+        expect(html.includes('gh auth refresh')).toBe(advice);
+        if (error.includes('rate limit')) expect(html).toContain('rate limit to clear');
+    }
+    expect(snapshot.github.board!.error).toBe(savedError);
+});
+
+test('a replacement credential failure does not inherit the prior IT summary', () => {
+    const snapshot = initialSnapshot(), project = snapshot.project = projectById('brain');
+    const now = new Date(), at = now.toISOString();
+    snapshot.github = { status: 'blocked', error: 'HTTP 401 Bad credentials', observedAt: '', issues: [], prs: [], runs: [],
+        directFailure: { project: project.id, repository: project.repository, id: 'replacement' } };
+    const followUp: ITFollowUp = { id: 'project-progress', owner: 'Morgan', detail: 'Original follow-up' };
+    snapshot.it = { projectId: project.id, checkedAt: at, nextCheckAt: '', status: 'needs-attention', services: [],
+        followUps: [followUp], recoveries: { 'project-progress': { attempts: 3, nextAt: '', status: 'needs-human', detail: 'Old timeout' } },
+        reports: [{ id: 'previous', at, status: 'needs-attention', summary: 'Previous diagnostics', actions: [], followUps: [followUp], notified: [], fingerprint: '' }] };
+    snapshot.outbox = projectOutbox(snapshot, now);
+    const observation = providerNotice(snapshot)!;
+    const render = (value: typeof observation) => renderToStaticMarkup(createElement(ServiceHealthPanel, { project: project.id, liveIT: snapshot.it, observation: value }));
+    expect(observation.observation).toMatchObject({ needsYou: true });
+    expect(render(observation)).toContain('Restore the GitHub connection');
+    expect(render(observation)).not.toMatch(/Ellis and Morgan own|No login action is requested from you/);
+    expect(render(observation)).toContain('Previous diagnostics');
+    expect(render({ ...observation, observation: { ...observation.observation!, owner: 'Morgan', needsYou: false } })).toContain('Team follow-up');
 });
 
 test('an Azure timeout on a new repository keeps the older inventory with its own repository', () => {

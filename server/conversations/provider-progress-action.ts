@@ -9,6 +9,9 @@ import { digest } from '../store/readback-evidence';
 import { githubProgressAction, timeout } from './github-progress-action';
 import { providerRefresh } from './provider-refresh';
 
+const boardAccessAdvice = / Run gh auth refresh -h github\.com -s project in your terminal, then recheck Projects access in the Office account\.$/;
+const missingScope = /\b(?:missing|requires?|insufficient)\b[^.\n]*\bscopes?\b|\bscopes?\b[^.\n]*\b(?:missing|required)\b/i;
+
 const valid = (value: string | undefined, now: Date) => value && Date.parse(value) <= now.getTime() ? value : '';
 const label = (stamp: string) => stamp ? 'Last successful check ' + officeTime(stamp, 'second') + '.' : 'No successful check is recorded.';
 const newerThan = (stamp: string, known: string, since: string) =>
@@ -97,7 +100,7 @@ export function providerProgressAction(state: OfficeSnapshot, now: Date, old?: H
     const quota = provider === 'github' && !!check.quotaUntil;
     const phase = working ? 'working' : queued ? 'queued' : quota ? 'quota' :
         check.outcome === 'failed' || check.outcome === 'partial' ||
-        error && (!request || check.outcome === 'fresh' || check.directFailure) ? 'failed' : 'unknown';
+        error && (!request || check.outcome === 'fresh' || check.directFailed) ? 'failed' : 'unknown';
     const login = (!state.it?.projectId || state.it.projectId === id) && state.it?.reports.at(-1)?.followUps.some(f =>
         f.owner === 'You' && (f.id === 'login:' + provider || f.id === 'login:' + provider + ':' + id));
     const credentials = credentialFailure.test(error) || provider === 'azure' && /Please run:?\s+['"]?az login|Before you can run Azure DevOps commands, you need to run the login command|AADSTS(?:700082|50173)\b/i.test(error);
@@ -109,7 +112,9 @@ export function providerProgressAction(state: OfficeSnapshot, now: Date, old?: H
         : errorScope === 'staging' ? (timeout.test(error) ? 'The Azure staging check timed out' : 'The Azure staging check failed')
         : provider === 'github' ? githubProgressAction(state.github!) : timeout.test(error) ? 'Azure timed out' : 'Azure data could not be refreshed';
     // An empty saved timestamp means no verified check for these data.
-    const stamp = sameData || timing ? known : error || phase === 'quota' ? current : scope === 'inventory' ? check.prior : '';
+    const inventoryUnverified = scope === 'inventory' && check.unverifiedInventory;
+    const stamp = sameData || timing ? known : inventoryUnverified ? check.verifiedPrior ?? '' :
+        error || phase === 'quota' ? current : scope === 'inventory' ? check.prior : '';
     const observation: ProviderObservation = { project: id, provider, repository, scope, state: phase, observedAt: stamp, since, needsYou,
         ...(request && { requestId: request.id }), ...(check.owner && { owner: check.owner }),
         ...(check.directFailure && { directFailureId: check.directFailure }), ...(buildId !== undefined && { buildId }),
@@ -118,10 +123,12 @@ export function providerProgressAction(state: OfficeSnapshot, now: Date, old?: H
         phase === 'quota' ? 'GitHub quota is on hold until ' + officeTime(check.quotaUntil, 'second') + '.' :
         needsYou ? 'Check the Office account and restore its credentials.' :
         phase === 'unknown' ? 'The latest check has no verified result.' :
-        check.outcome === 'failed' ? 'The latest check failed.' : 'A successful check is still needed.';
+        check.outcome === 'failed' || provider === 'azure' && check.directFailed ? 'The latest check failed.' : 'A successful check is still needed.';
     const nextAction = [next, check.owner && (check.owner === 'IT' ? 'Ellis' : check.owner) + ' owns the follow-up.',
         phase === 'failed' && check.scheduled && 'Next IT check ' + officeTime(check.scheduled, 'second') + '.'].filter(Boolean).join(' ');
-    const diagnosis = error ? sanitize(error) : active && (!saved ? sanitize(active.detail) : active.detail.split('\n').slice(1).join('\n'));
+    let diagnosis = error ? sanitize(error) : active && (!saved ? sanitize(active.detail) : active.detail.split('\n').slice(1).join('\n'));
+    if (scope === 'board' && diagnosis && !credentials && !missingScope.test(diagnosis))
+        diagnosis = diagnosis.replace(boardAccessAdvice, '');
     const detail = subject + (scope === 'board' || scope === 'staging' ? ' is' : ' are') + ' out of date. ' + label(stamp) +
         (diagnosis ? '\n' + diagnosis : '');
     // A blocked GitHub check can still be requested through the original action, without counting it as a decision.

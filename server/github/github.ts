@@ -5,7 +5,7 @@ import { projectOwnerQuery } from '../triage/github-cutoff';
 import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
 import type { Store } from '../store/store';
-import type { GitHubBoard, GitHubPR, GitHubState, Ticket } from '../../src/shared';
+import { githubInventoryMatchesProject, type GitHubBoard, type GitHubPR, type GitHubState, type Ticket } from '../../src/shared';
 import { withGitHubSource } from './call-scope';
 import { listedOpenIssues } from './open-issue-list';
 import { readOpenPRs } from './pr-observation-graphql';
@@ -95,6 +95,7 @@ export class GitHubMonitor {
     const origin={project,repository,...(attempt?.requestId && {requestId:attempt.requestId})};
     const standing=this.store.state.github&&{status:this.store.state.github.status,error:this.store.state.github.error};
     const prior=this.store.state.github??={status:'idle',observedAt:'',error:'',issues:[],prs:[],runs:[]};
+    const predecessor=githubInventoryMatchesProject({github:prior,project:this.store.project})?prior:undefined;
     prior.status='working';this.store.save();
     const check=quotaCheck(this.store.project,this.quota);
     try{
@@ -117,10 +118,10 @@ export class GitHubMonitor {
         return graphqlPR(pr);
       });
       const issues:any[]=listed??(check(),await this.api('issues?state=open&per_page=100',true));
-      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(prior.prs,new Set(openPRs.map(p=>p.number)),(path,paginate)=>this.api(path,paginate),check,checks)];
+      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(predecessor?.prs??[],new Set(openPRs.map(p=>p.number)),(path,paginate)=>this.api(path,paginate),check,checks)];
       const observedAt=new Date().toISOString();
       const allIssues=issues.filter((i:any)=>!i.pull_request);
-      for(const old of prior.issues)if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}
+      for(const old of predecessor?.issues??[])if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}
       // A refused board page has already started the shared hold, so the check below holds; the refusal is still a
       // failed read of this observation, recorded with the board's diagnostic, and later held polls keep it.
       let boardRefusal:string|undefined;

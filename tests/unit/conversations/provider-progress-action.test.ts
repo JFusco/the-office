@@ -81,6 +81,7 @@ test('a timeout, retry, quota and unknown history keep the saved data until a ne
     expect(s.github).toEqual(old);
     s.github.directFailure = { project: s.project!.id, repository: s.project!.repository, id: 'mailbox-failure' };
     expect(show(21).observation?.state).toBe('failed');
+    expect(show(21).observation?.owner).toBeUndefined();
     delete s.github.directFailure;
     const unverified = enqueue(21);
     unverified.status = 'completed';
@@ -369,19 +370,40 @@ test('a protected mailbox receipt cannot end a newer assignment whose request wa
     Object.assign(s.intake, { status: 'blocked', error: 'Mailbox timeout', lastChecked: at(10) });
     const original = enqueue(13);
     finish(original, 'failed');
-    const recovery = { status: 'needs-human' as const, attempts: 3, detail: error, requestId: original.id, nextAt: '',
-        providerSuccess: undefined };
+    const recovery: NonNullable<OfficeSnapshot['it']>['recoveries'][string] = {
+        status: 'needs-human', attempts: 3, detail: error, requestId: original.id, nextAt: '',
+    };
     s.it = { projectId: origin.project, reports: [], services: [], checkedAt: at(13), nextCheckAt: '', status: 'needs-attention',
         followUps: [{ id: 'project-progress', owner: 'Morgan', detail: error }], recoveries: { 'project-progress': recovery } };
     s.github = { status: 'blocked', observedAt: at(12), error, issues: [], prs: [], runs: [] };
     expect(show(13).observation?.owner).toBe('Morgan');
-    for (let i = 14; i < 14 + RETAINED_PER_ACTION; ++i) finish(enqueue(i), 'failed');
+    const project = s.project!, replacement = { ...project, repository: 'other/brain' };
+    for (let i = 14; i < 13 + RETAINED_PER_ACTION; ++i) {
+        const foreign = enqueue(i);
+        foreign.providerRefresh!.repository = replacement.repository;
+        finish(foreign, i === 20 ? 'fresh' : 'failed', i === 20 ? at(21) : null);
+    }
+    const lastOriginal = enqueue(13 + RETAINED_PER_ACTION);
+    finish(lastOriginal, 'failed');
     const requests = s.coordination!.requests!;
     s.github.failureOrigin = { ...origin, requestId: requests.at(-1)!.id };
     store.clock = { ...store.clock, now: () => new Date(at(40)) };
     pruneStoredReads(store, requests);
     expect(requests).toContain(mailbox);
     expect(requests).not.toContain(original);
+    expect(recovery.providerRefresh).toEqual({ ...origin, provider: 'github' });
+    s.project = replacement;
+    const lastForeign = enqueue(39);
+    lastForeign.providerRefresh!.repository = replacement.repository;
+    finish(lastForeign, 'failed');
+    s.github.failureOrigin = { ...origin, repository: replacement.repository, requestId: lastForeign.id };
+    const replacementWarning = projectOutbox(s, new Date(at(40))).find(row => row.id === 'github' && row.observation?.repository === replacement.repository);
+    expect(replacementWarning?.observation).toBeDefined();
+    expect(replacementWarning?.observation?.owner).toBeUndefined();
+    rememberProviderRecoverySuccess(s, replacement, new Date(at(40)));
+    expect(recovery.providerSuccess).toBeUndefined();
+    s.project = project;
+    s.github.failureOrigin = { ...origin, requestId: lastOriginal.id };
     expect(show(40).observation?.owner).toBe('Morgan');
     rememberProviderRecoverySuccess(s, s.project!, new Date(at(40)));
     expect(recovery.providerSuccess).toBeUndefined();
@@ -470,6 +492,77 @@ test.each(['fresh timeline', 'complete omission'])('a second timing failure pres
     s.azure.observedAt = at(18);
     finish(enqueue(17), 'fresh', at(18));
     expect(show(18)).toMatchObject({ status: 'resolved', observation: { state: 'fresh', observedAt: at(18) } });
+});
+
+test.each(['deferred', 'unknown'] as const)('a replacement direct failure cannot inherit the %s retry assignment', outcome => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const retry = enqueue(11), origin = { project: s.project!.id, repository: s.project!.repository }, error = 'Read timed out';
+    finish(retry, outcome);
+    s.github = { status: 'blocked', observedAt: at(10), error, issues: [], prs: [], runs: [], directFailure: { ...origin, id: 'original' } };
+    s.it = { projectId: origin.project, reports: [], services: [], checkedAt: at(11), nextCheckAt: at(15), status: 'retrying',
+        followUps: [{ id: 'project-progress', owner: 'IT', detail: error }],
+        recoveries: { 'project-progress': { status: 'retrying', attempts: 1, detail: error, requestId: retry.id, nextAt: at(15),
+            providerFailure: { kind: 'direct', id: 'original' } } } };
+    expect(show(12).observation?.owner).toBe('IT');
+    expect(show(12).nextAction).toContain('Next IT check');
+    s.github.directFailure!.id = 'replacement';
+    expect(show(13).observation?.owner).toBeUndefined();
+    expect(show(13).nextAction).not.toContain('Next IT check');
+});
+
+test('an assigned Azure partial read owns its staging failure until a direct check replaces it', () => {
+    const s = initialSnapshot();
+    const project = s.project = projectById('cec');
+    const { enqueue, finish, show } = testProject(s);
+    const retry = enqueue(11), error = 'Azure inventory timed out';
+    finish(retry, 'partial', at(12));
+    Object.assign(s.azure, { status: 'blocked', error: 'Running staging version not refreshed: timed out', failedRefreshId: retry.id });
+    s.it = { projectId: project.id, reports: [], services: [], checkedAt: at(11), nextCheckAt: at(17), status: 'retrying',
+        followUps: [{ id: 'project-progress', owner: 'IT', detail: error }],
+        recoveries: { 'project-progress': { status: 'retrying', attempts: 1, detail: error, requestId: retry.id, nextAt: at(17) } } };
+    expect(show(12).observation).toMatchObject({ owner: 'IT', scope: 'staging', state: 'failed' });
+    expect(show(12).nextAction).toContain('Next IT check');
+    expect(outboxSummary(s).count).toBe(0);
+    s.azure.failedRefreshId = null;
+    expect(show(13).observation?.owner).toBeUndefined();
+    expect(show(13).nextAction).not.toContain('Next IT check');
+});
+
+test('a newer direct Azure timeout is a failure after an unknown scheduled read', () => {
+    const s = initialSnapshot();
+    s.project = projectById('cec');
+    const { enqueue, finish, show } = testProject(s);
+    finish(enqueue(11), 'unknown');
+    Object.assign(s.azure, { status: 'blocked', error: 'Azure timed out', observedAt: at(10) });
+    expect(show(12).observation?.state).toBe('unknown');
+    s.azure.failedRefreshId = null;
+    s.azure.directFailure = { id: 'direct', at: at(13) };
+    expect(show(13).observation).toMatchObject({ state: 'failed', observedAt: at(10) });
+    expect(show(13).observation?.owner).toBeUndefined();
+    finish(enqueue(14), 'unknown');
+    expect(show(15).observation?.state).toBe('unknown');
+});
+
+test('the first warning does not promote an unverified GitHub publication to a successful baseline', () => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const unverified = enqueue(11);
+    finish(unverified, 'unknown');
+    unverified.observation!.claim = null;
+    const origin = { project: s.project!.id, repository: s.project!.repository };
+    s.github = { status: 'idle', observedAt: at(12), error: '', issues: [], prs: [], runs: [],
+        inventoryOrigin: { ...origin, requestId: unverified.id } };
+    expect(projectOutbox(s, new Date(at(12))).some(row => row.id === 'github')).toBe(false);
+    const failed = enqueue(13);
+    finish(failed, 'failed');
+    failed.observation!.prior = at(12);
+    Object.assign(s.github, { status: 'blocked', error: 'Read timed out', failureOrigin: { ...origin, requestId: failed.id } });
+    expect(show(13).observation?.observedAt).toBe('');
+    const fresh = enqueue(14);
+    finish(fresh, 'fresh', at(15));
+    Object.assign(s.github, { status: 'idle', error: '', observedAt: at(15), inventoryOrigin: { ...origin, requestId: fresh.id } });
+    expect(show(15).observation).toMatchObject({ state: 'fresh', observedAt: at(15) });
 });
 
 test('an updated pull request inventory cannot clear a retained board error or its stale timestamp', () => {

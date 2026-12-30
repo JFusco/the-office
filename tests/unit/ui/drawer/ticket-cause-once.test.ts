@@ -16,6 +16,22 @@ test('a reused Azure pull request number does not link to another repository', (
     expect(render()).not.toContain(pr.url);
 });
 
+test('the GitHub ticket lane comes only from matching or historical inventory', () => {
+    const { brain } = createFixtureState().snapshots;
+    const ticket = brain.tickets[0];
+    const project = brain.project!;
+    const github = brain.github!;
+    github.board = { title: 'Board', url: '', description: '', readme: '', observedAt: '', lanes: [], items: [], error: 'Board timed out' };
+    const render = () => renderToStaticMarkup(createElement(TicketDetail, { snapshot: brain, ticket, act: vi.fn(), onOpen: vi.fn() }));
+    github.inventoryOrigin = { project: project.id, repository: 'other/repository' };
+    expect(render()).not.toContain('Project lane:');
+    github.inventoryOrigin.repository = project.repository;
+    expect(render()).toContain('Project lane:');
+    expect(render()).toContain('last observation unavailable or stale');
+    delete github.inventoryOrigin;
+    expect(render()).toContain('Project lane:');
+});
+
 function drawer(detail: string, instruction?: string, source: 'queue' | 'scheduler' | 'local' = 'queue') {
     const { brain } = createFixtureState().snapshots;
     const ticket = brain.tickets[0];

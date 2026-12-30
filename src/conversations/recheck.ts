@@ -1,6 +1,6 @@
 import { isCmsVendorStop } from '../contracts/vendor-review-readback';
 import { pendingGitHubMailbox } from '../work/github-mailbox';
-import { actionMatchesProject, githubFailureMatchesProject, STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
+import { actionMatchesProject, githubFailureMatchesProject, pendingMailForProject, STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
 import { isSavedPlanFollowup } from './saved-plan-followup';
 import { savedImplementationFollowup } from './saved-implementation-followup';
 
@@ -30,7 +30,7 @@ export function githubCheckActivity(state: OfficeSnapshot) {
     if (state.intake.status === 'working' && !state.github?.error && !state.github?.observedAt ||
         githubFailureMatchesProject(state) && state.github?.status === 'working' ||
         refreshes?.some(row => row.status === 'working')) return 'working';
-    if (state.pendingMail || refreshes?.length) return 'queued';
+    if (pendingMailForProject(state) || refreshes?.length) return 'queued';
 }
 
 export function originalSlackDelivery(state: OfficeSnapshot, requestId: string) {
@@ -84,7 +84,7 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
         const githubReady = project.provider === 'github' && githubFailureMatchesProject(state) && !githubCheckActivity(state);
         if (actionId === 'github' && githubReady && coordination && state.github?.status === 'blocked' && state.github.error)
             return route('github', [project.repository, state.github.observedAt]);
-        if (actionId === 'intake' && state.intake.status === 'blocked' && state.intake.error && !state.pendingMail &&
+        if (actionId === 'intake' && state.intake.status === 'blocked' && state.intake.error && !pendingMailForProject(state) &&
             (project.provider !== 'github' || githubReady && pendingGitHubMailbox(state)))
             return route('intake', project.provider === 'github'
                 ? [project.repository, state.intake.lastChecked] : [state.intake.lastChecked]);

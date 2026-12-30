@@ -11,7 +11,7 @@ function verifiedRefresh(state: OfficeSnapshot, request: HarnessRequest, request
 
 /** Retain the receipt that settled the failure even when another inventory is still being checked. */
 export function mailboxRefreshProof(state: OfficeSnapshot, requests: HarnessRequest[], now: number) {
-    const since = Date.parse(state.intake.githubFailure?.since || state.intake.lastChecked);
+    const since = Date.parse(state.intake.githubFailure?.since ?? state.intake.lastChecked);
     if (!state.intake.error || state.project?.provider !== 'github') return;
     for (let index = requests.length - 1; index >= 0; index--) {
         const request = requests[index];
@@ -31,8 +31,8 @@ export function pendingGitHubMailbox(state: OfficeSnapshot, now = Date.parse(sta
     const stamp = github?.observedAt;
     if (!stamp) return true;
     const observed = Date.parse(stamp);
-    const since = Date.parse(failure?.since || intake.lastChecked);
-    if (!Number.isFinite(observed) || observed > now || observed < since) return true;
+    const since = Date.parse(failure?.since ?? intake.lastChecked);
+    if (!Number.isFinite(observed) || observed > now || observed <= since) return true;
     if (!githubInventoryMatchesProject(state)) return true;
     const direct = github.directObservation;
     if (direct) return direct.project !== project.id || direct.repository !== project.repository || direct.observedAt !== stamp;

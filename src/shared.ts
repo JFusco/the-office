@@ -1,4 +1,4 @@
-import type { Continuation, Prerequisite, QueueTiming, ReconciliationRequest, SchedulerState, ProgressionItem, WorkFailure } from './contracts/work';
+import type { Continuation, HarnessRequest, Prerequisite, QueueTiming, ReconciliationRequest, SchedulerState, ProgressionItem, WorkFailure } from './contracts/work';
 import type { ConfirmedSegment, ObservationGap, TimeLedgerState } from './contracts/timing';
 import type { GoalProgress, DailyCTOSummary } from './contracts/leadership';
 import type { ProjectReadiness } from './contracts/health';
@@ -1144,6 +1144,10 @@ export function githubFailureMatchesProject({ github, project }: Pick<OfficeSnap
     return githubOriginMatchesProject(github?.failureOrigin ?? github?.directFailure, project);
 }
 
+export function pendingMailForProject({ pendingMail, project }: Pick<OfficeSnapshot, 'pendingMail' | 'project'>) {
+    return githubOriginMatchesProject(pendingMail?.github, project) ? pendingMail : undefined;
+}
+
 export function githubInventoryMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
     return githubOriginMatchesProject(github?.inventoryOrigin ?? github?.directObservation ??
         github?.failureOrigin ?? github?.directFailure, project);
@@ -1405,6 +1409,8 @@ export interface OfficeSnapshot {
         id?: string;
         scheduled: boolean;
         requestedAt: string;
+        /** This intent may only run for the GitHub repository that queued it. */
+        github?: { project: string; repository: string };
     };
     mode: 'live' | 'demo';
     intake: {
@@ -1455,6 +1461,7 @@ export interface OfficeSnapshot {
         inventoryOrigin?: { project: string; repository: string };
         /** Null identifies a failure outside a scheduled refresh. */
         failedRefreshId?: string | null;
+        directFailure?: { id: string; at: string };
         builds: AzureBuild[];
         prs: AzurePR[];
         goalDocuments?: AzureGoalDocument[];
@@ -1544,6 +1551,10 @@ export interface ITState {
     reports: ITReport[];
     recoveries: Record<string, {
         requestId?: string;
+        /** The refresh target retained after its request is pruned. */
+        providerRefresh?: Pick<NonNullable<HarnessRequest['providerRefresh']>, 'project' | 'provider' | 'repository'>;
+        /** The original failure covered by this project-progress handoff. */
+        providerFailure?: { kind: 'request' | 'direct'; id: string };
         /** Bound proof that a fresh provider observation ended this project-progress handoff. */
         providerSuccess?: { project: string; provider: OfficeProject['provider']; repository: string; requestId: string; observedAt: string };
         attempts: number;

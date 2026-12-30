@@ -3,7 +3,7 @@ import { jiraBinding } from '../office/project-bindings';
 import { randomUUID } from 'node:crypto';
 import { ingest } from './workflow';
 import { enumerateIntakeList } from './intake-enumeration';
-import { githubFailureMatchesProject, type Ticket } from '../../src/shared';
+import { githubFailureMatchesProject, githubInventoryMatchesProject, pendingMailForProject, type Ticket } from '../../src/shared';
 import { pendingGitHubMailbox } from '../../src/work/github-mailbox';
 import { currentOutbox } from '../conversations/current-outbox';
 import type { Engine } from '../scheduling/engine';
@@ -12,12 +12,13 @@ export function requestMail(this: Engine, scheduled = false) {
     const { state, project } = this.store;
     if (state.paused)
         throw new Error('The office is paused');
-    const prior = state.pendingMail;
-    state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
+    const prior = pendingMailForProject({ pendingMail: state.pendingMail, project });
+    state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID(),
+        ...(project.provider === 'github' && { github: { project: project.id, repository: project.repository } }) };
     if (state.intake.status === 'blocked') {
         if (project.provider === 'github') {
             if (pendingGitHubMailbox(state, this.store.clock.now().getTime()))
-                state.intake.githubFailure ??= { project: project.id, repository: project.repository, since: state.intake.lastChecked };
+                state.intake.githubFailure ??= { project: project.id, repository: project.repository, since: githubInventoryMatchesProject({ github: state.github, project }) ? state.intake.lastChecked : '' };
         } else {
             state.intake.status = 'idle';
             state.intake.error = '';
@@ -33,8 +34,13 @@ export async function drainMail(this: Engine) {
     const pending = this.store.state.pendingMail;
     if (!pending || this.store.state.paused || this.busy || this.agents.active.size || this.store.state.intake.status === 'working' || this.store.state.nightlyDispatching)
         return false;
+    const project = this.store.project;
     this.store.state.pendingMail = undefined;
-    if (this.store.project.provider !== 'github') this.store.save();
+    if (!pendingMailForProject({ pendingMail: pending, project })) {
+        this.store.save();
+        return true;
+    }
+    if (project.provider !== 'github') this.store.save();
     await this.checkMail(pending.scheduled);
     return true;
 }
@@ -48,7 +54,7 @@ export async function checkMail(this: Engine, scheduled = false) {
         const { state, project } = this.store, intake = state.intake;
         const firstFailure = pendingGitHubMailbox(state, this.store.clock.now().getTime());
         if (firstFailure) {
-            intake.githubFailure ??= { project: project.id, repository: project.repository, since: intake.lastChecked };
+            intake.githubFailure ??= { project: project.id, repository: project.repository, since: githubInventoryMatchesProject({ github: state.github, project }) ? intake.lastChecked : '' };
             intake.status = 'working';
         }
         this.store.save();
@@ -57,14 +63,16 @@ export async function checkMail(this: Engine, scheduled = false) {
             const github = state.github;
             if (held) {
                 if (firstFailure) intake.githubFailure!.quotaUntil = held.until;
-                else if (github?.error && githubFailureMatchesProject(state)) github.mailboxQuotaUntil = held.until;
+                else if ((github?.error && githubFailureMatchesProject(state)) ||
+                    (github?.board?.error && githubInventoryMatchesProject(state))) github.mailboxQuotaUntil = held.until;
                 return;
             }
             if (!github || github.status === 'working' || !githubFailureMatchesProject(state) ||
                 firstFailure && pendingGitHubMailbox(state, this.store.clock.now().getTime())) return;
             // A GitHub mailbox mirrors the provider's observation and its successful timestamp.
-            Object.assign(intake, { status: github.error ? 'blocked' : 'idle', lastChecked: github.observedAt, error: github.error });
-            if (github.error) intake.githubFailure = { project: project.id, repository: project.repository, since: github.observedAt };
+            const lastChecked = githubInventoryMatchesProject(state) ? github.observedAt : '';
+            Object.assign(intake, { status: github.error ? 'blocked' : 'idle', lastChecked, error: github.error });
+            if (github.error) intake.githubFailure = { project: project.id, repository: project.repository, since: lastChecked };
             else delete intake.githubFailure;
         } finally {
             if (intake.status === 'working') intake.status = 'blocked';

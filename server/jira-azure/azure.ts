@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadAttempt } from '../scheduling/read-observation';
 import { azureBinding } from '../office/project-bindings';
 import type { AzureBinding } from '../office/project-bindings-config';
@@ -74,7 +75,8 @@ export class AzureMonitor {
       }catch(e){deploymentError=`Running staging version not refreshed: ${sanitize(String(e))}`;}
       rememberCi(project,this.store.state,builds,prs);
       const observedAt=new Date().toISOString();
-      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,readOrigin,inventoryOrigin:readOrigin,prs,builds,deployed,goalDocuments:previous.goalDocuments};
+      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,readOrigin,inventoryOrigin:readOrigin,prs,builds,deployed,goalDocuments:previous.goalDocuments,
+        ...(deploymentError&&{failedRefreshId:attempt?.requestId??null,directFailure:attempt?undefined:{id:randomUUID(),at:this.store.clock.now().toISOString()}})};
       const evidence=await collectAzureGoalDocuments({project:this.store.project,state:{...this.store.state,azure:observation},clock:this.store.clock},{projectId:project.id,repository:project.repository,repositoryId:azure.repositoryId,project:azure.project},args=>az(azure,args,true,15000),observedAt);
       this.store.state.azure={...observation,goalDocuments:evidence.documents,goalEvidenceGaps:evidence.gaps};
       archiveOldTaskDetail(this.store.dataRoot,this.store.state,this.store.clock.now());
@@ -87,7 +89,7 @@ export class AzureMonitor {
       if(attempt)attempt.read='failed';
       const error=sanitize(String(e)), previous=this.store.state.azure;
       const changed=previous.error!==error;
-      Object.assign(previous,{status:'blocked',error,failedRefreshId:attempt?.requestId ?? null,readOrigin});
+      Object.assign(previous,{status:'blocked',error,failedRefreshId:attempt?.requestId ?? null,directFailure:attempt?undefined:{id:randomUUID(),at:this.store.clock.now().toISOString()},readOrigin});
       this.store.save();
       if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');
     }

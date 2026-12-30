@@ -3,7 +3,7 @@ import { LoadingMark } from '../ui/LoadingState';
 import { PanelHeader } from '../ui/PanelHeader';
 import { Button, Notice, Section, SectionTitle, interactive, mutedCopy, noticeIcon } from '../ui';
 import { AlertCircle, Clock3, ChevronRight, Inbox } from '../ui/icons';
-import { STAGE_LABELS } from '../shared';
+import { githubInventoryMatchesProject, pendingMailForProject, STAGE_LABELS } from '../shared';
 import { pendingGitHubMailbox } from './github-mailbox';
 import { DrawerRow, DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
 import type { InspectorProps } from '../office/drawer/inspector-props';
@@ -15,6 +15,8 @@ import { ProjectWork } from './ProjectWork';
 const textRow = `-mx-2 flex w-[calc(100%+16px)] justify-between rounded-5 border-b border-row-rule px-2 py-2.5 text-left text-11 hover:bg-icon-hover ${interactive}`;
 
 export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<InspectorProps,'snapshot'|'act'|'busy'|'preferences'|'onSelect'>) {
+  const mailQueued = !!pendingMailForProject(snapshot);
+  const lastChecked = snapshot.project?.provider === 'github' && !githubInventoryMatchesProject(snapshot) ? '' : snapshot.intake.lastChecked;
   const { opened: openedPriority, remember, release } = useDrawerReturnRow<string>();
   const teamReturn = useDrawerReturnRow<InspectorProps['snapshot']['tickets'][number]>();
   const priority = snapshot.tickets.find(ticket => ticket.activity === 'blocked') || snapshot.tickets.find(ticket => ticket.activity === 'working') || snapshot.tickets.find(ticket => ticket.stage !== 'complete');
@@ -35,7 +37,7 @@ export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<Inspector
         className="mt-5"
         disabled={
           busy ||
-          !!snapshot.pendingMail ||
+          mailQueued ||
           snapshot.intake.status === 'working' ||
           snapshot.mode === 'demo' ||
           snapshot.paused
@@ -43,15 +45,15 @@ export function Mailbox({snapshot,act,busy,preferences,onSelect}: Pick<Inspector
         onClick={() => act('check-mail')}
       >
         {snapshot.intake.status === 'working' ? <LoadingMark /> : <Inbox size={16} />}{' '}
-        {snapshot.pendingMail ? 'Mail check queued' : 'Check mail now'}
+        {mailQueued ? 'Mail check queued' : 'Check mail now'}
       </Button>
       <div className="mt-4 flex items-start gap-2 text-9 text-schedule">
         <Clock3 size={14} />
         <span>
           {snapshot.intake.schedule}
           <small className="mt-1 block text-8 leading-relaxed text-schedule-detail">
-            {snapshot.intake.lastChecked
-              ? `Last checked ${officeTime(snapshot.intake.lastChecked)}`
+            {lastChecked
+              ? `Last checked ${officeTime(lastChecked)}`
               : 'Mailbox has not been checked yet'}
           </small>
         </span>

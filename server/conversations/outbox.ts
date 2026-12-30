@@ -27,7 +27,7 @@ import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retr
 import { decidedFor } from '../delivery/attempts/delivery-retry';
 import { hoursReadbackPending } from '../time/readback-pending';
 import { knowledgeOutbox } from '../knowledge/knowledge-outbox';
-import { actionMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
+import { actionMatchesProject, azureInventoryMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
 import { githubMailboxFailureMatchesProject, pendingGitHubMailbox } from '../../src/work/github-mailbox';
 import { ctoInputRecovered } from './cto-input-resolution';
 import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup';
@@ -196,7 +196,7 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);
-        if (t.stage === 'ready-for-staging' && t.results['ready-for-staging']?.outcome === 'passed') {
+        if (t.stage === 'ready-for-staging' && t.results['ready-for-staging']?.outcome === 'passed' && azureInventoryMatchesProject(state)) {
             const pr = state.azure.prs.find(p => p.id === t.prId);
             if (pr?.status === 'completed' && pr.mergeCommit) {
                 const failed = state.azure.builds.find(b => b.commit === pr.mergeCommit && b.result === 'failed');

@@ -141,6 +141,34 @@ test('a merge and a close leave the inventory once, through one terminal REST re
     expect([s.state.github!.prs, p.restCalls.filter(path => FOUR_FAMILIES.test(path))]).toEqual([[], []]);
 });
 
+test.each(['foreign', 'matching', 'historical'] as const)('only matching or historical predecessors get terminal reads (%s inventory)', async origin => {
+    const s = store();
+    const p = provider(s, () => [], () => ({ 22: { ...pr22.rest, detail: { ...pr22.rest.detail, state: 'closed' } } }));
+    const identity = { project: s.project.id, repository: s.project.repository };
+    const issue = { number: 991, key: 'GH-991', title: 'Predecessor', state: 'open', url: '', updatedAt: '' };
+    const inventoryOrigin = origin === 'historical' ? undefined : { ...identity, repository: origin === 'foreign' ? 'other/old' : identity.repository };
+    s.state.github = { status: 'idle', error: '', observedAt: MERGED, inventoryOrigin, issues: [issue], prs: [FROZEN_GOLDEN[0]], runs: [] };
+    let fail = origin === 'foreign';
+    const monitor = new GitHubMonitor(s, async (program, args, options) => {
+        if (fail && args[1]?.includes('actions/runs')) throw new Error('New repository unavailable');
+        if (args[1]?.endsWith('/issues/991')) {
+            p.restCalls.push('issues/991');
+            if (origin === 'foreign') throw new Error('Issue belongs to another repository');
+            return JSON.stringify({ ...issue, state: 'closed' });
+        }
+        return p.execute(program, args, options);
+    });
+    if (fail) {
+        await monitor.poll();
+        expect(s.state.github).toMatchObject({ status: 'blocked', inventoryOrigin, issues: [issue], prs: [FROZEN_GOLDEN[0]] });
+        fail = false;
+    }
+    await monitor.poll();
+    expect(s.state.github).toMatchObject({ status: 'idle', error: '', inventoryOrigin: identity });
+    const terminal = p.restCalls.filter(path => path === 'issues/991' || path === 'pulls/22');
+    expect(terminal).toEqual(origin === 'foreign' ? [] : ['pulls/22', 'issues/991']);
+});
+
 test('the terminal merged row is the one the notice marker reads, on the poll that observed the merge', async () => {
     let open = [pr22.graphql];
     const rest: Record<number, RestPR> = {};

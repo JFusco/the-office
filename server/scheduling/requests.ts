@@ -193,9 +193,12 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 }
                 break;
             }
-            case 'refresh':
-                deferred = await engine.observe(attempt);
+            case 'refresh': {
+                const binding = request.providerRefresh, project = store.project;
+                if (!binding || binding.project === project.id && binding.provider === project.provider && binding.repository === project.repository)
+                    deferred = await engine.observe(attempt);
                 break;
+            }
             case 'observe-dependencies':
                 await withGitHubSource('dependency-refresh', () => observePrerequisites(
                     // Under runtime-only triage a dormant job's prerequisite is not read (jobMayRun allows every job otherwise).

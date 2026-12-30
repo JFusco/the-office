@@ -66,6 +66,7 @@ test('a partial inventory refresh only retains a deployment from the same reposi
     expect(current.readOrigin).toEqual(azure.readOrigin);
     expect(current.inventoryOrigin).toEqual(azure.inventoryOrigin);
     expect(current.deployed).toEqual([]);
+    expect(current).toMatchObject({ failedRefreshId: null, directFailure: { id: expect.any(String) } });
 });
 
 test('the deployment is read from the project binding: app, container, environment and health path', async () => {
