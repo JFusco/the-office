@@ -1,4 +1,4 @@
-import { githubFailureMatchesProject, githubInventoryMatchesProject, type HarnessRequest, type OfficeProject, type OfficeSnapshot } from '../../src/shared';
+import { azureInventoryMatchesProject, azureReadMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, type HarnessRequest, type OfficeProject, type OfficeSnapshot } from '../../src/shared';
 import { RETAINED_PER_ACTION } from '../operations/request-retention';
 
 /** Only project refreshes read the work view. Neither an assignment poll nor a health probe can clear it. */
@@ -26,8 +26,12 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
             (!receipt.prior || stamp > Date.parse(receipt.prior));
     };
     const github = project.provider === 'github' ? state.github : undefined;
+    const matchingAzureRead = project.provider !== 'azure' ||
+        azureReadMatchesProject({ project, azure: state.azure, coordination: state.coordination });
+    const matchingInventory = project.provider === 'azure'
+        ? azureInventoryMatchesProject({ project, azure: state.azure }) : githubInventoryMatchesProject({ github, project });
     const fresh = freshReceipt(request, receipt) && source?.status === 'idle' && !source.error && source.observedAt === receipt?.observedAt &&
-        githubInventoryMatchesProject({ github, project }) &&
+        matchingAzureRead && matchingInventory &&
         (!github?.inventoryOrigin?.requestId || github.inventoryOrigin.requestId === request?.id);
     const matches = (read: { project: string; repository: string } | undefined) =>
         read?.project === project.id && read.repository === project.repository;
@@ -35,7 +39,7 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
     const directStamp = direct && matches(direct) ? Date.parse(direct.observedAt) : NaN;
     const directRead = directStamp <= time && direct?.observedAt === github?.observedAt &&
         github?.status === 'idle' && !github.error && (!request || directStamp > started);
-    const matchingFailure = githubFailureMatchesProject({ github, project });
+    const matchingFailure = matchingAzureRead && githubFailureMatchesProject({ github, project });
     const directFailure = github?.error && matchingFailure ? github.directFailure?.id : undefined;
     const it = !state.it?.projectId || state.it.projectId === project.id ? state.it : undefined;
     const recovery = it?.recoveries?.['project-progress'];
@@ -52,7 +56,7 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
         savedSuccess.requestId === recovery.requestId && Date.parse(savedSuccess.observedAt) <= time;
     const verified = first && unique(first) && matchingFailure && (
         directStamp <= time && directStamp > Date.parse(first.requestedAt) ? direct?.observedAt :
-        refreshes.slice(Math.max(0, recoveryIndex)).reverse().find(row => freshReceipt(row, receiptFor(row)))?.observation?.observedAt
+        refreshes.slice(refreshes.indexOf(first)).reverse().find(row => freshReceipt(row, receiptFor(row)))?.observation?.observedAt
     );
     const githubFailureRequestId = github?.failureOrigin?.requestId ??
         (github?.failureOrigin || directFailure ? null : undefined);
@@ -62,7 +66,7 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
         (failedRequestId === recoveryRequest.id || failedRequestId === undefined &&
             recoveryRequest === refreshes.filter(row => row.status !== 'queued').at(-1));
     // A direct poll is separate. Another scheduled check of the same failure keeps its assigned owner.
-    const replacedFailure = recoveryFailed && failedRequestId === null;
+    const replacedFailure = failedRequestId === null && (recoveryFailed || !recoveryRequest);
     const assigned = !!recovery && recovery.status !== 'resolved' && !!first && unique(first) && matchingFailure &&
         !recorded && !verified && !!source?.error && (assignedFailure || !replacedFailure && recovery.detail === source.error);
     const owner = assigned && (report?.owner === 'Morgan' && recovery.status === 'needs-human' ||
@@ -74,7 +78,7 @@ export function providerRefresh(state: OfficeSnapshot, project: OfficeProject, n
     const mailboxHold = matchingFailure && github?.error && github.mailboxQuotaUntil;
     const quotaUntil = held || (mailboxHold && Date.parse(mailboxHold) > time ? mailboxHold : '') ||
         (outcome === 'deferred' && Date.parse(deadline) > time ? deadline : '');
-    const prior = receipt?.prior && Date.parse(receipt.prior) <= time ? receipt.prior : '';
+    const prior = matchingInventory && receipt?.prior && Date.parse(receipt.prior) <= time ? receipt.prior : '';
     return { request, prior, outcome, owner, scheduled, quotaUntil, fresh: !!(fresh || directRead), direct: directRead, directFailure,
         superseded: recovery?.requestId && verified ? { recovery, requestId: recovery.requestId, observedAt: verified } : undefined };
 }

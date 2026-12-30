@@ -364,6 +364,47 @@ test('mailbox intake uses the mailbox queue once, with no inventory or delivery 
     expect(state.deliveryQueue ?? []).toEqual([]);
 });
 
+test('a GitHub mailbox offer and its history belong to the original repository', async () => {
+    const { state, store, chat } = fixture();
+    delete state.github;
+    state.outbox = [];
+    const original = store.project;
+    const replacement = { ...original, repository: 'example/replacement' };
+    const failure = { project: original.id, repository: original.repository, since: '' };
+    Object.assign(state.intake, { status: 'blocked', error: 'First mailbox read timed out', lastChecked: '', githubFailure: failure });
+    const topic = request('intake');
+    const read = () => ({ ...state, outbox: currentOutbox(store) });
+    const revision = () => conversationRecheck(read(), topic)?.revision;
+    const offered = revision()!;
+    expect(offered).toBeTruthy();
+    expect(revision()).toBe(offered);
+    state.outbox = currentOutbox(store);
+    const originalItem = state.outbox.find(item => item.id === 'intake')!;
+    expect(originalItem.githubMailbox).toEqual({ project: original.id, repository: original.repository });
+
+    store.project = state.project = replacement;
+    expect(projectOutbox(state).find(item => item.id === 'intake')).toBeUndefined();
+    state.outbox = currentOutbox(store);
+    expect(state.outbox.find(item => item.id === 'intake')).toEqual(originalItem);
+    expect(revision()).toBeUndefined();
+    state.intake.githubFailure = { ...failure, repository: replacement.repository };
+    expect(revision()).toBeTruthy();
+    expect(revision()).not.toBe(offered);
+    expect(() => chat.enqueue({ ...topic, recheckRevision: offered })).toThrow('No check');
+
+    store.project = state.project = original;
+    expect(projectOutbox(state).find(item => item.id === 'intake')).toEqual(originalItem);
+    state.intake.githubFailure = failure;
+    expect(revision()).toBe(offered);
+    const saved = chat.enqueue({ ...topic, recheckRevision: offered });
+    store.project = state.project = replacement;
+    state.intake.githubFailure = { ...failure, repository: replacement.repository };
+    await chat.pump();
+    expect(saved).toMatchObject({ status: 'answered', recheckNote: expect.stringContaining('No check was queued') });
+    expect(state.pendingMail).toBeUndefined();
+    expect(state.coordination?.requests ?? []).toEqual([]);
+});
+
 test.each([
     { saved: false, replacement: 'failure' },
     { saved: true, replacement: 'success' },
@@ -414,6 +455,7 @@ test.each([
     });
     await engine.checkMail();
     expect(active().map(item => item.id)).toEqual(replacement === 'failure' ? ['github'] : []);
+    expect(state.intake.githubFailure?.repository).toBe(replacement === 'failure' ? store.project.repository : undefined);
     expect(state.outbox.find(item => item.id === 'intake')?.status).toBe('resolved');
     expect(conversationRecheck(read(), topic)).toBeUndefined();
 });

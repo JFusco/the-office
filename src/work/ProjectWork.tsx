@@ -2,7 +2,7 @@ import {ProviderObservation,providerNotice} from './ProviderObservation';
 import {DependencyNotice} from './DependencyNotice';
 import {prerequisiteKeys} from './pm-queue';
 import { deliveryLabel } from './work-summary';
-import {githubInventoryMatchesProject,type OfficeSnapshot} from '../shared';
+import {azureInventoryMatchesProject,githubInventoryMatchesProject,type OfficeSnapshot} from '../shared';
 import {Section,SectionTitle,cx,envelopeCard,errorText,eyebrow,mutedCopy,summary} from '../ui';
 export function projectRows(s:OfficeSnapshot){
  const github=s.project?.provider==='github';
@@ -19,6 +19,6 @@ export function ProjectWork({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(k
  const notice=providerNotice(snapshot);
  const inventory=githubInventoryMatchesProject(snapshot)?snapshot.github:undefined,boardError=inventory?.board?.error;
  const rows=projectRows(snapshot),github=snapshot.project?.provider==='github',lanes=[...new Set([...(github?inventory?.board?.lanes||[]:[]),...rows.map(r=>r.lane)])];
- const openPRs=github?inventory?.prs.filter(p=>p.state==='open').length:snapshot.azure.prs.filter(p=>p.status==='active').length;
+ const openPRs=github?inventory?.prs.filter(p=>p.state==='open').length:azureInventoryMatchesProject(snapshot)?snapshot.azure.prs.filter(p=>p.status==='active').length:0;
  return <Section aria-label="Project source statuses"><SectionTitle className="mb-4">{github?'GitHub project lanes':'Jira statuses'}</SectionTitle><p className={mutedCopy}>{openPRs||0} open PRs · {github?'Board lane, issue state, and Office delivery are shown separately.':'Current Jira statuses for tracked parent tickets assigned to you. Office intake does not reset them to To Do.'}</p>{notice?<ProviderObservation item={notice}/>:github&&boardError?<p className={errorText}>{boardError}</p>:null}{lanes.map(lane=>{const items=rows.filter(r=>r.lane===lane);return <details key={lane} className="my-3.5 border-t border-line pt-3" open={['Ready','To Do','In progress','In Progress','In review','In Review'].includes(lane)}><summary className={cx(summary,'mb-3 text-13 font-heading')}>{lane} · {items.length}</summary>{items.map(r=><article key={r.key}><button type="button" className={envelopeCard} onClick={()=>onOpen(r.key)}><span className={cx(eyebrow,'text-8 text-envelope-label')}>{r.key}{github?` · ${r.state.toLowerCase()}`:''}</span><strong className="max-w-57.5 text-13 leading-relaxed font-emphasis">{r.title}</strong><small className="mt-2 block text-11 leading-relaxed">{r.pr?`PR #${r.pr} · `:''}{r.office}</small></button><DependencyNotice keys={r.blockedBy} snapshot={snapshot} onOpen={(_project,key)=>onOpen(key)}/></article>)}</details>;})}{!rows.length?<p className={mutedCopy}>No source records observed yet.</p>:null}</Section>;
 }

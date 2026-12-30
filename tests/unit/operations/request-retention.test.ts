@@ -18,7 +18,7 @@ test('keeps only the most recent completed read operations and every other reque
     expect(requests.filter(r => r.action === 'refresh')).toHaveLength(3);
     expect(pruneCompletedReads(requests, 25)).toBe(0);
 });
-test('a paused project still prunes completed reads on tick', async () => {
+test.each(['2026-10-31T00:00:00Z', ''])('a paused project still prunes completed reads on tick (mailbox last checked: "%s")', async lastChecked => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { resolve } = await import('node:path');
@@ -42,7 +42,7 @@ test('a paused project still prunes completed reads on tick', async () => {
         proof.observation = { outcome: 'fresh', request: proof.id, claim: 'read', observedAt: '2026-10-31T00:01:00Z' };
         c.state.requests.unshift(proof);
         store.state.intake.error = 'Earlier mailbox failure';
-        store.state.intake.lastChecked = '2026-10-31T00:00:00Z';
+        store.state.intake.lastChecked = lastChecked;
         store.state.github = { status: 'idle', error: '', observedAt: '2026-10-31T00:01:00Z', issues: [], prs: [], runs: [],
             inventoryOrigin: { project: store.project.id, repository: store.project.repository, requestId: proof.id } };
         await c.tick(new Date('2026-10-31T00:02:00Z'));

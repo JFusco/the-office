@@ -86,7 +86,8 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
             return route('github', [project.repository, state.github.observedAt]);
         if (actionId === 'intake' && state.intake.status === 'blocked' && state.intake.error && !state.pendingMail &&
             (project.provider !== 'github' || githubReady && pendingGitHubMailbox(state)))
-            return route('intake', [state.intake.lastChecked]);
+            return route('intake', project.provider === 'github'
+                ? [project.repository, state.intake.lastChecked] : [state.intake.lastChecked]);
         if (actionId.startsWith('maintenance:') && project.provider === 'github') {
             const runs = state.maintenance?.runs.filter(row => row.id === actionId.slice(12));
             if (runs?.length !== 1) return;

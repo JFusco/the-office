@@ -64,7 +64,8 @@ export async function checkMail(this: Engine, scheduled = false) {
                 firstFailure && pendingGitHubMailbox(state, this.store.clock.now().getTime())) return;
             // A GitHub mailbox mirrors the provider's observation and its successful timestamp.
             Object.assign(intake, { status: github.error ? 'blocked' : 'idle', lastChecked: github.observedAt, error: github.error });
-            delete intake.githubFailure;
+            if (github.error) intake.githubFailure = { project: project.id, repository: project.repository, since: github.observedAt };
+            else delete intake.githubFailure;
         } finally {
             if (intake.status === 'working') intake.status = 'blocked';
             if (firstFailure) state.outbox = currentOutbox(this.store);

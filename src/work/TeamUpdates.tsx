@@ -2,7 +2,7 @@ import { providerNotice } from './ProviderObservation';
 import {recoveryLanguage} from './recovery-language';
 import { officeTime } from '../contracts/office-time';
 import {useLiveTiming} from '../timing/useLiveTiming';
-import {githubInventoryMatchesProject,ROLE_NAMES} from '../shared';
+import {azureInventoryMatchesProject,githubInventoryMatchesProject,ROLE_NAMES} from '../shared';
 import {deliveryRepairProjection} from './delivery-repair-projection';
 import type {OfficeSnapshot,TicketJob} from '../shared';
 import {shortSummary,readinessWait,parkedProviderWait} from './work-summary';
@@ -91,7 +91,7 @@ export function deliveryChanges(before:OfficeSnapshot,after:OfficeSnapshot){
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){
  const notice=providerNotice(snapshot);
  const observed=snapshot.project?.provider==='github'?
-   (githubInventoryMatchesProject(snapshot)?snapshot.github?.observedAt:undefined):snapshot.azure.observedAt;
+   (githubInventoryMatchesProject(snapshot)?snapshot.github?.observedAt:undefined):azureInventoryMatchesProject(snapshot)?snapshot.azure.observedAt:undefined;
  const stale=!observed||Date.parse(snapshot.serverTime)-Date.parse(observed)>150000;
  const timed=useLiveTiming(snapshot);
  const all=ticketUpdates(timed),active=all.filter(r=>r.workerActive||['working','watching'].includes(r.status));

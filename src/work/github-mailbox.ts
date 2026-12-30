@@ -12,12 +12,12 @@ function verifiedRefresh(state: OfficeSnapshot, request: HarnessRequest, request
 /** Retain the receipt that settled the failure even when another inventory is still being checked. */
 export function mailboxRefreshProof(state: OfficeSnapshot, requests: HarnessRequest[], now: number) {
     const since = Date.parse(state.intake.githubFailure?.since || state.intake.lastChecked);
-    if (!state.intake.error || state.project?.provider !== 'github' || !Number.isFinite(since)) return;
+    if (!state.intake.error || state.project?.provider !== 'github') return;
     for (let index = requests.length - 1; index >= 0; index--) {
         const request = requests[index];
         if (request.action !== 'refresh' || request.lane !== 'operations' || request.key || request.head) continue;
         const observed = Date.parse(request.observation?.observedAt || '');
-        if (observed > since && observed <= now && verifiedRefresh(state, request, requests)) return request.id;
+        if ((!Number.isFinite(since) || observed > since) && observed <= now && verifiedRefresh(state, request, requests)) return request.id;
     }
 }
 
@@ -27,7 +27,7 @@ export function pendingGitHubMailbox(state: OfficeSnapshot, now = Date.parse(sta
     const failure = intake.githubFailure;
     if (project?.provider !== 'github' || !intake.error || !['blocked', 'working'].includes(intake.status) ||
         !githubFailureMatchesProject(state) || github?.error || github?.board?.error ||
-        failure && (failure.project !== project.id || failure.repository !== project.repository)) return false;
+        !githubMailboxFailureMatchesProject(state)) return false;
     const stamp = github?.observedAt;
     if (!stamp) return true;
     const observed = Date.parse(stamp);
@@ -50,4 +50,9 @@ export function pendingGitHubMailbox(state: OfficeSnapshot, now = Date.parse(sta
             observed >= Date.parse(row.requestedAt) && (!row.observation?.prior || observed > Date.parse(row.observation.prior)));
     }
     return refresh.observation?.observedAt !== stamp || !verifiedRefresh(state, refresh, requests);
+}
+
+export function githubMailboxFailureMatchesProject({ project, intake }: Pick<OfficeSnapshot, 'project' | 'intake'>) {
+    const failure = intake.githubFailure;
+    return !failure || project?.provider === 'github' && failure.project === project.id && failure.repository === project.repository;
 }

@@ -1131,6 +1131,7 @@ export interface ProviderObservation {
 }
 
 export function actionMatchesProject(action: HumanAction, project: OfficeSnapshot['project']) {
+    if (!githubOriginMatchesProject(action.githubMailbox, project)) return false;
     const read = action.observation;
     return !read || !!project && read.project === project.id && read.provider === project.provider && read.repository === project.repository;
 }
@@ -1148,8 +1149,25 @@ export function githubInventoryMatchesProject({ github, project }: Pick<OfficeSn
         github?.failureOrigin ?? github?.directFailure, project);
 }
 
+function azureOriginMatchesProject(origin: OfficeSnapshot['azure']['readOrigin'], project: OfficeSnapshot['project']) {
+    return !origin || project?.provider === 'azure' && origin.project === project.id && origin.repository === project.repository;
+}
+
+export function azureInventoryMatchesProject({ azure, project }: Pick<OfficeSnapshot, 'azure' | 'project'>) {
+    return azureOriginMatchesProject(azure.inventoryOrigin, project);
+}
+
+export function azureReadMatchesProject({ azure, coordination, project }: Pick<OfficeSnapshot, 'azure' | 'coordination' | 'project'>) {
+    const binding = azure.failedRefreshId
+        ? coordination?.requests?.find(row => row.id === azure.failedRefreshId)?.providerRefresh
+        : undefined;
+    return (!binding || binding.provider === 'azure' && azureOriginMatchesProject(binding, project)) &&
+        azureOriginMatchesProject(azure.readOrigin, project);
+}
+
 export interface HumanAction {
     observation?: ProviderObservation;
+    githubMailbox?: { project: string; repository: string };
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;
     /** An adoption decision folded into this otherwise independent delivery item. */
     adoptionDecision?: true;
@@ -1431,6 +1449,10 @@ export interface OfficeSnapshot {
         status: Activity;
         observedAt: string;
         error: string;
+        /** The project and repository read by the latest completed attempt, including failures. */
+        readOrigin?: { project: string; repository: string };
+        /** A failed attempt keeps the last inventory and its original repository together. */
+        inventoryOrigin?: { project: string; repository: string };
         /** Null identifies a failure outside a scheduled refresh. */
         failedRefreshId?: string | null;
         builds: AzureBuild[];

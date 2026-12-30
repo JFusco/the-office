@@ -33,7 +33,7 @@ import { recoverDiscovery } from '../delivery/recovery/implementation/discovery-
 import { recoverImplementation } from '../delivery/recovery/implementation/implementation-recovery';
 import { observePrerequisites } from '../delivery/pipeline/dependencies';
 import { jobMayRun } from '../triage/work-authority';
-import type { HarnessRequest } from '../../src/shared';
+import { azureInventoryMatchesProject, githubInventoryMatchesProject, type HarnessRequest } from '../../src/shared';
 import {CloseoutSupervisionProofRef,readCloseoutSupervisionProof} from '../delivery/recovery/closeout/closeout-supervision-proof';
 import {isDeepStrictEqual} from 'node:util';
 import type { Store } from '../store/store';
@@ -130,7 +130,9 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
     const attempt: ReadAttempt | undefined = request.action === 'refresh' ? { requestId: request.id } :
         request.action === 'poll' ? {} : undefined;
     const prior = attempt && (request.action === 'poll' ? store.state.coordination?.listener?.lastCheckedAt :
-        store.project.provider === 'github' ? store.state.github?.observedAt : store.state.azure?.observedAt);
+        store.project.provider === 'github' ?
+            (githubInventoryMatchesProject({ github: store.state.github, project: store.project }) ? store.state.github?.observedAt : undefined) :
+            (azureInventoryMatchesProject({ azure: store.state.azure, project: store.project }) ? store.state.azure.observedAt : undefined));
     if (attempt) delete request.observation;
     request.status = 'working';
     delete request.stop;

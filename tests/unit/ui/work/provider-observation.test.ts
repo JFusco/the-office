@@ -8,12 +8,14 @@ import { ProjectWork } from '../../../../src/work/ProjectWork';
 import { TeamUpdates } from '../../../../src/work/TeamUpdates';
 import { providerWall } from '../../../../src/scene/provider-wall';
 import { GitHubPanel } from '../../../../src/work/GitHubPanel';
+import { AzureOperations } from '../../../../src/work/AzureOperations';
 import { ServiceHealthPanel } from '../../../../src/health/ServiceHealthPanel';
 import { Outbox } from '../../../../src/conversations/Outbox';
 import { providerNotice } from '../../../../src/work/ProviderObservation';
 import { outboxSummary } from '../../../../src/conversations/outbox-summary';
 import { conversationRecheck } from '../../../../src/conversations/recheck';
 import { coordination } from '../../../../server/scheduling/coordination';
+import type { HarnessRequest } from '../../../../src/shared';
 
 test('health, work, Outbox and badge show the same stale inventory without a duplicate question', () => {
     const snapshot = initialSnapshot();
@@ -102,4 +104,99 @@ test('work views and the wall withhold a foreign inventory and restore it with i
     matching();
     delete snapshot.github.directObservation;
     matching();
+});
+
+test('an Azure timeout on a new repository keeps the older inventory with its own repository', () => {
+    const snapshot = initialSnapshot();
+    const a = projectById('cec'), b = { ...a, repository: 'example/other-azure' };
+    snapshot.project = b;
+    const observedAt = '2026-11-24T14:10:00Z';
+    snapshot.serverTime = '2026-11-24T14:11:00Z';
+    snapshot.coordination = coordination();
+    snapshot.coordination.listener.reviews = [{ key: 'CEC-1', summary: 'Office work', status: 'queued', detail: '', queuedAt: observedAt }] as
+        typeof snapshot.coordination.listener.reviews;
+    snapshot.azure = { ...snapshot.azure,
+        observedAt, inventoryOrigin: { project: a.id, repository: a.repository },
+        readOrigin: { project: b.id, repository: b.repository }, error: 'Azure timed out',
+        builds: [{ id: 7, name: 'Old build', branch: 'main', status: 'completed', timingError: 'Old timing error',
+            stages: [], result: 'succeeded', commit: '', url: '' }],
+        prs: [{ id: 9, title: 'Old pull request', status: 'active', source: 'example', target: 'main', policies: [],
+            draft: false, mergeCommit: '', commit: '', url: '' }],
+        deployed: [{ environment: 'Old deployment', observedAt, image: '', revision: '', url: '' }],
+    };
+    syncOutbox(snapshot);
+    const work = () => renderToStaticMarkup(createElement(AzureOperations, {
+        snapshot, busy: false, act: () => {}, selection: { kind: 'azure' }, onClose: () => {},
+        onSelect: () => {}, sendMessage: async () => {}, reduced: false, onOpenProject: () => {},
+    }));
+    const board = () => renderToStaticMarkup(createElement(ProjectWork, { snapshot, onOpen: () => {} }));
+    const team = () => renderToStaticMarkup(createElement(TeamUpdates, { snapshot, onOpen: () => {} }));
+    expect(providerWall(snapshot)).toMatchObject({ buildCount: 0, prCount: 0 });
+    expect(work()).not.toMatch(/Old build|Old pull request|Old deployment|Old timing error/);
+    expect(board()).toContain('0 open PRs');
+    expect(team()).toContain('No successful check is recorded.');
+    expect(providerNotice(snapshot)?.observation).toMatchObject({ observedAt: '', repository: b.repository });
+    expect(providerNotice(snapshot)?.observation?.pendingTimings).toBeUndefined();
+    snapshot.outbox = [];
+    expect(team()).toContain('Project progress not yet verified');
+    snapshot.project = a;
+    expect(providerWall(snapshot)).toMatchObject({ status: 'Connected', buildCount: 1, prCount: 1 });
+    expect(work()).toContain('Old build');
+    expect(work()).toContain('Old pull request');
+    expect(work()).toContain('Old deployment');
+    expect(board()).toContain('1 open PRs');
+    expect(team()).toContain('Project progress checked');
+});
+
+test('Azure only shows credentials and recent read outcomes for the originating repository', () => {
+    const snapshot = initialSnapshot();
+    const a = snapshot.project = projectById('cec');
+    const b = { ...a, repository: 'example/other-azure' };
+    const error = 'HTTP 401 Azure credentials expired';
+    const request = (project: typeof a, id: string, outcome: 'fresh' | 'failed'): HarnessRequest => ({
+        action: 'refresh', status: 'completed', lane: 'operations', key: '', head: '', detail: '', id,
+        requestedAt: '2026-11-24T14:10:00Z', providerRefresh: { project: project.id, provider: 'azure', repository: project.repository },
+        observation: { outcome, request: id, claim: id, prior: null, observedAt: outcome === 'fresh' ? '2026-11-24T14:12:00Z' : null },
+    });
+    snapshot.coordination = coordination();
+    snapshot.coordination.requests = [request(a, 'failed-a', 'failed')];
+    Object.assign(snapshot.azure, { status: 'blocked', error, failedRefreshId: 'failed-a' });
+    snapshot.outbox = projectOutbox(snapshot, new Date('2026-11-24T14:11:00Z'));
+    const saved = structuredClone(providerNotice(snapshot)!);
+    const health = () => renderToStaticMarkup(createElement(ServiceHealthPanel, { project: a.id, observation: providerNotice(snapshot) }));
+    const work = () => renderToStaticMarkup(createElement(AzureOperations, {
+        snapshot, busy: false, act: () => {}, selection: { kind: 'azure' }, onClose: () => {},
+        onSelect: () => {}, sendMessage: async () => {}, reduced: false, onOpenProject: () => {},
+    }));
+    const outbox = () => renderToStaticMarkup(createElement(Outbox, { snapshot, sendMessage: async () => {} }));
+    expect(saved.title).toBe('Restore the Azure connection');
+    expect(outboxSummary(snapshot).count).toBe(1);
+    for (const html of [work(), health(), outbox()]) expect(html).toContain(saved.title);
+
+    snapshot.project = b;
+    syncOutbox(snapshot);
+    expect(snapshot.outbox).toContainEqual(saved);
+    expect(providerNotice(snapshot)).toBeUndefined();
+    expect(outboxSummary(snapshot).count).toBe(0);
+    expect(providerWall(snapshot).status).not.toBe('Needs attention');
+    for (const html of [work(), health(), outbox()]) {
+        expect(html).not.toContain(saved.title);
+        expect(html).not.toContain(error);
+    }
+
+    snapshot.project = a;
+    expect(providerNotice(snapshot)).toEqual(saved);
+    snapshot.project = b;
+    delete snapshot.azure.failedRefreshId;
+    snapshot.azure.readOrigin = { project: b.id, repository: b.repository };
+    expect(providerWall(snapshot).status).toBe('Needs attention');
+    expect(work()).toContain(error);
+    syncOutbox(snapshot);
+    expect(providerNotice(snapshot)?.observation?.repository).toBe(b.repository);
+
+    const fresh = request(b, 'fresh-b', 'fresh');
+    snapshot.coordination.requests.push(fresh);
+    Object.assign(snapshot.azure, { status: 'idle', error: '', observedAt: fresh.observation!.observedAt });
+    snapshot.project = a;
+    expect(projectOutbox(snapshot, new Date('2026-11-24T14:13:00Z')).find(row => row.id === 'azure')).toEqual(saved);
 });

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { initialSnapshot } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
-import { pruneCompletedReads, RETAINED_PER_ACTION } from '../../../server/operations/request-retention';
+import { pruneCompletedReads, pruneStoredReads, RETAINED_PER_ACTION } from '../../../server/operations/request-retention';
 import { projectOutbox } from '../../../server/conversations/outbox';
 import { rememberProviderRecoverySuccess } from '../../../server/conversations/provider-refresh';
 import { azureBinding } from '../../../server/office/project-bindings';
@@ -103,12 +103,15 @@ test('a timeout, retry, quota and unknown history keep the saved data until a ne
     expect(provider.calls).toEqual([]);
 });
 
-test.each([false, true])('a successful inventory refresh keeps the mailbox alert closed across later checks (held: %s)', held => {
+test.each([
+    { held: false, lastChecked: at(10) }, { held: true, lastChecked: at(10) },
+    { held: false, lastChecked: '' }, { held: true, lastChecked: '' },
+])('a successful inventory refresh keeps the mailbox alert closed across later checks ($held, "$lastChecked")', ({ held, lastChecked }) => {
     const { store } = fakeGitHub(), s = store.state;
     const { enqueue, finish } = testProject(s);
     delete s.github;
-    Object.assign(s.intake, { status: 'blocked', error: 'Timeout', lastChecked: at(10) });
-    if (held) s.intake.githubFailure = { project: s.project!.id, repository: s.project!.repository, since: at(10), quotaUntil: at(12) };
+    Object.assign(s.intake, { status: 'blocked', error: 'Timeout', lastChecked });
+    if (held) s.intake.githubFailure = { project: s.project!.id, repository: s.project!.repository, since: lastChecked, quotaUntil: at(12) };
     const active = (minute: number) => {
         s.outbox = projectOutbox(s, new Date(at(minute)));
         return s.outbox.filter(row => row.id === 'intake' && row.status !== 'resolved');
@@ -134,13 +137,15 @@ test.each([false, true])('a successful inventory refresh keeps the mailbox alert
     store.clock = { ...store.clock, now: () => new Date(at(17)) };
     requestMail.call({ store } as Engine);
     expect(s.pendingMail).toBeDefined();
-    expect(s.intake.githubFailure?.since).toBe(held ? at(10) : undefined);
+    expect(s.intake.githubFailure?.since).toBe(held ? lastChecked : undefined);
     expect(active(17)).toEqual([]);
     expect(outboxSummary(s).count).toBe(0);
     next.status = 'working';
     s.github.observedAt = at(18);
     s.github.inventoryOrigin = { ...next.providerRefresh!, requestId: next.id };
     expect(active(18)).toEqual([]);
+    expect(s.outbox.find(row => row.id === 'intake')?.status).toBe('resolved');
+    expect(outboxSummary(s).count).toBe(0);
     finish(next, 'unknown');
     next.observation!.claim = null;
     expect(active(19)).toEqual([]);
@@ -148,6 +153,36 @@ test.each([false, true])('a successful inventory refresh keeps the mailbox alert
     finish(next, 'fresh', at(18));
     expect(active(20)).toEqual([]);
     expect(outboxSummary(s).count).toBe(0);
+});
+
+test.each(['failed', 'deferred'] as const)('an unverified first inventory stays unverified after a %s refresh', outcome => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const error = 'Request timed out';
+    const origin = { project: s.project!.id, repository: s.project!.repository };
+    s.github = { status: 'blocked', observedAt: '', error, issues: [], prs: [], runs: [] };
+    expect(show(11).observation?.observedAt).toBe('');
+
+    const unknown = enqueue(12);
+    Object.assign(s.github, { status: 'idle', observedAt: at(13), error: '', inventoryOrigin: { ...origin, requestId: unknown.id } });
+    finish(unknown, 'unknown');
+    expect(show(13).observation).toMatchObject({ state: 'unknown', observedAt: '' });
+
+    const next = enqueue(14);
+    finish(next, outcome);
+    next.observation!.prior = at(13);
+    if (outcome === 'failed')
+        Object.assign(s.github, { status: 'blocked', error, failureOrigin: { ...origin, requestId: next.id } });
+    else
+        next.providerRefresh!.quotaUntil = at(17);
+    const warning = show(15);
+    expect(warning.observation).toMatchObject({ state: outcome === 'deferred' ? 'quota' : 'failed', observedAt: '' });
+    expect(warning.detail).toContain('No successful check is recorded.');
+
+    const fresh = enqueue(18);
+    Object.assign(s.github, { status: 'idle', observedAt: at(19), error: '', inventoryOrigin: { ...origin, requestId: fresh.id } });
+    finish(fresh, 'fresh', at(19));
+    expect(show(19)).toMatchObject({ status: 'resolved', observation: { state: 'fresh', observedAt: at(19) } });
 });
 
 test('separate reads of a GitHub timeout preserve the offered check until a new attempt replaces it', () => {
@@ -313,6 +348,51 @@ test.each([false, true])('an IT handoff survives refresh retention until a later
     expect(warning.observation?.owner).toBe(successful ? undefined : 'Morgan');
     expect(warning.status).toBe(successful ? 'open' : 'watching');
     expect(outboxSummary(s).count).toBe(successful ? 1 : 0);
+    if (!successful) {
+        const origin = { project: s.project!.id, repository: s.project!.repository };
+        s.github.failureOrigin = origin;
+        const direct = show(41);
+        expect(direct.observation?.owner).toBeUndefined();
+        expect(direct.nextAction).not.toContain('Morgan owns the follow-up');
+        s.github.failureOrigin = { ...origin, requestId: requests.at(-1)!.id };
+        expect(show(42).observation?.owner).toBe('Morgan');
+    }
+});
+
+test('a protected mailbox receipt cannot end a newer assignment whose request was pruned', () => {
+    const { store } = fakeGitHub(), s = store.state;
+    const { enqueue, finish, show } = testProject(s);
+    const origin = { project: s.project!.id, repository: s.project!.repository };
+    const error = 'HTTP 401 Bad credentials';
+    const mailbox = enqueue(11);
+    finish(mailbox, 'fresh', at(12));
+    Object.assign(s.intake, { status: 'blocked', error: 'Mailbox timeout', lastChecked: at(10) });
+    const original = enqueue(13);
+    finish(original, 'failed');
+    const recovery = { status: 'needs-human' as const, attempts: 3, detail: error, requestId: original.id, nextAt: '',
+        providerSuccess: undefined };
+    s.it = { projectId: origin.project, reports: [], services: [], checkedAt: at(13), nextCheckAt: '', status: 'needs-attention',
+        followUps: [{ id: 'project-progress', owner: 'Morgan', detail: error }], recoveries: { 'project-progress': recovery } };
+    s.github = { status: 'blocked', observedAt: at(12), error, issues: [], prs: [], runs: [] };
+    expect(show(13).observation?.owner).toBe('Morgan');
+    for (let i = 14; i < 14 + RETAINED_PER_ACTION; ++i) finish(enqueue(i), 'failed');
+    const requests = s.coordination!.requests!;
+    s.github.failureOrigin = { ...origin, requestId: requests.at(-1)!.id };
+    store.clock = { ...store.clock, now: () => new Date(at(40)) };
+    pruneStoredReads(store, requests);
+    expect(requests).toContain(mailbox);
+    expect(requests).not.toContain(original);
+    expect(show(40).observation?.owner).toBe('Morgan');
+    rememberProviderRecoverySuccess(s, s.project!, new Date(at(40)));
+    expect(recovery.providerSuccess).toBeUndefined();
+
+    const fresh = enqueue(41);
+    finish(fresh, 'fresh', at(42));
+    Object.assign(s.github, { status: 'idle', observedAt: at(42), error: '', inventoryOrigin: { ...origin, requestId: fresh.id } });
+    rememberProviderRecoverySuccess(s, s.project!, new Date(at(42)));
+    expect(recovery.providerSuccess).toMatchObject({ requestId: original.id, observedAt: at(42) });
+    expect(show(42)).toMatchObject({ status: 'resolved', observation: { state: 'fresh' } });
+    expect(s.outbox.find(row => row.id === 'github')?.observation?.owner).toBeUndefined();
 });
 
 test('the assigned refresh can end its own IT handoff even after its receipt is pruned', () => {

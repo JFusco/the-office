@@ -4,7 +4,7 @@ import type { AzureBinding } from '../office/project-bindings-config';
 import { command } from '../workers/process';
 import { sanitize } from '../office/security';
 import { azurePRDescription, collectAzureGoalDocuments } from '../leadership/goal-evidence';
-import type { AzureBuild, AzurePR, OfficeProject } from '../../src/shared';
+import { azureInventoryMatchesProject, type AzureBuild, type AzurePR, type OfficeProject } from '../../src/shared';
 import type { Store } from '../store/store';
 import { buildTiming, timelineTiming, rememberCi } from '../time/ci-timing';
 import { archiveOldTaskDetail } from '../time/ci-history-retention';
@@ -26,8 +26,9 @@ export class AzureMonitor {
   constructor(private store:Store){}
   async poll(attempt?:ReadAttempt) {
     if(this.busy)return;this.busy=true;this.store.state.azure.status='working';this.store.save();
+    const project=this.store.project,readOrigin={project:project.id,repository:project.repository};
     try{
-      const project=this.store.project,azure=azureBinding(project),deployment=azure.deployment;
+      const azure=azureBinding(project),deployment=azure.deployment;
       const [rawPrs,rawBuilds]=await Promise.all([
         readAzurePRs(project.repository,args=>az(azure,args,true)),
         az<any[]>(azure,['pipelines','build','list','--top','12'],true)
@@ -55,7 +56,7 @@ export class AzureMonitor {
       };
       const builds=await readInPairs([...rawBuilds,...fetched],observeBuild);
       const previous=this.store.state.azure;
-      let deployed=previous.deployed;
+      let deployed=azureInventoryMatchesProject({azure:previous,project})?previous.deployed:[];
       let deploymentError='';
       try{
         const appArgs=['--subscription',deployment.subscription,'--resource-group',deployment.resourceGroup,'--name',deployment.containerApp];
@@ -73,7 +74,7 @@ export class AzureMonitor {
       }catch(e){deploymentError=`Running staging version not refreshed: ${sanitize(String(e))}`;}
       rememberCi(project,this.store.state,builds,prs);
       const observedAt=new Date().toISOString();
-      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,prs,builds,deployed,goalDocuments:previous.goalDocuments};
+      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,readOrigin,inventoryOrigin:readOrigin,prs,builds,deployed,goalDocuments:previous.goalDocuments};
       const evidence=await collectAzureGoalDocuments({project:this.store.project,state:{...this.store.state,azure:observation},clock:this.store.clock},{projectId:project.id,repository:project.repository,repositoryId:azure.repositoryId,project:azure.project},args=>az(azure,args,true,15000),observedAt);
       this.store.state.azure={...observation,goalDocuments:evidence.documents,goalEvidenceGaps:evidence.gaps};
       archiveOldTaskDetail(this.store.dataRoot,this.store.state,this.store.clock.now());
@@ -86,7 +87,7 @@ export class AzureMonitor {
       if(attempt)attempt.read='failed';
       const error=sanitize(String(e)), previous=this.store.state.azure;
       const changed=previous.error!==error;
-      Object.assign(previous,{status:'blocked',error,failedRefreshId:attempt?.requestId ?? null});
+      Object.assign(previous,{status:'blocked',error,failedRefreshId:attempt?.requestId ?? null,readOrigin});
       this.store.save();
       if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');
     }
