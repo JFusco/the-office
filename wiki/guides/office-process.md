@@ -2953,8 +2953,13 @@ Morgan or Joe:
 - An operator who accepts incomplete history for one exhausted Brain run can request
   [verification of its original publication](history-retirement.md#published-brain-run-with-missing-office-history)
   with `completedNative: true`. Office requires an unambiguous checkpoint and a matching
-  report author, publication and file list. It applies the disposition together with
-  the verified completion below or leaves both unchanged. This path never retries work.
+  report author, publication and file list. When later attempts cite that native ID,
+  each needs its own completed Office claim, a pre-dispatch observation of the
+  original active run and an [independent refusal receipt](history-retirement.md#a-later-worker-reported-the-same-active-run).
+  The Office binds all those records to the request and checks them again after
+  reading the publication. Only the original checkpoint receives credit. The
+  disposition and verified completion commit together. All failed histories remain
+  available, and this path never retries work or sends a completion notice.
 - Other explicitly retired `incomplete-history` Brain attempts can separately record verified native
   completion after its original worker ended (`server/maintenance/brain/retired-completion.ts`).
   The exact date, run and original worker author must match; the native publication ID must match
