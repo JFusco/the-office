@@ -45,6 +45,10 @@ export function pendingDeliveryChange(store: Pick<Store, 'db' | 'project' | 'sta
     let rows: Row[] | undefined;
     return job => {
         if (!['blocked', 'interrupted'].includes(job.status) || !job.stop) return;
+        // Enqueuing a repair refreshes the Outbox before the final deadline check.
+        // Skip the ledger when this stage cannot name a change. Board moves can occur at any stage.
+        if (!['closeout', 'draft', 'merge', 'prepare-pr'].includes(job.stage) &&
+            !job.boardUpdates?.some(move => move.stage === job.stage && move.status === 'uncertain' && !move.readBack)) return;
         const saved = store.state.coordination?.jobs?.filter(j => j.id === job.id);
         if (saved?.length !== 1 || saved[0].key !== job.key || saved[0].stage !== job.stage ||
             saved[0].head !== job.head || saved[0].stop?.at !== job.stop.at) return;

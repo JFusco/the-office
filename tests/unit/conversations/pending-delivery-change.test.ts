@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { pendingDeliveryChange } from '../../../server/conversations/pending-delivery-change';
 import { MISSING_NATIVE_LINK, resumeLinkedDelivery } from '../../../server/delivery/intake/dependency-bots/resume-linked-delivery';
@@ -97,8 +97,19 @@ test('the link warning leaves the exact preflight failure available for automati
     expect(job.status).toBe('queued');
 });
 
-test('the move to Ready binds the card, field, option and original dispatch', () => {
-    const { job, store, action, comment } = fixture('draft');
+test('a stopped review without a board move needs no dispatch lookup', () => {
+    const { store, job } = fixture('review');
+    const read = vi.spyOn(store.db, 'prepare');
+    try {
+        expect(pendingDeliveryChange(store)(job)).toBeUndefined();
+        expect(read).not.toHaveBeenCalled();
+    } finally {
+        read.mockRestore();
+    }
+});
+
+test.each(['draft', 'review'] as const)('the move to Ready during %s binds the card, field, option and original dispatch', stage => {
+    const { job, store, action, comment } = fixture(stage);
     const fields = { head: job.head, project: 'board', item: 'card', field: 'lane', option: 'ready' };
     const id = 'harness:' + job.id + ':lane:card';
     const move = { ...comment, id, target: 'board:card', operation: 'github-project-status', payload: fields };
