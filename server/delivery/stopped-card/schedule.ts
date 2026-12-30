@@ -2,6 +2,7 @@ import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { activeEffectId } from '../harness/effect';
 import { mayScheduleCard } from './checkout';
 import type { CheckoutSource } from '../candidate/checkout-ownership';
+import { competingCheckoutMessage } from '../candidate/competing-checkout';
 import { repeatedMajorStop } from '../readiness/major-upgrades/recheck';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
@@ -55,7 +56,10 @@ export async function scheduleStoppedCards(store: Store, source?: CheckoutSource
             const withdrawn = job.retry?.withdrawn;
             if (previous?.stop === stop && (previous.humanMoved || !withdrawn || withdrawn.stop !== job.stop?.at ||
                 priorMove(store, job, previous, true)?.status !== 'verified')) continue;
-            job.stoppedCard = { id: randomUUID(), stage: job.stage, reason: shown(job.detail, 2, 480),
+            const reason = job.detail === `Error: ${competingCheckoutMessage(job.key)}`
+                ? `Another checkout was reserved for ${job.key} when delivery stopped.`
+                : shown(job.detail, 2, 480);
+            job.stoppedCard = { id: randomUUID(), stage: job.stage, reason,
                 repository: store.project.repository, stop, phase: 'pending' };
         }
         const card = job.stoppedCard;

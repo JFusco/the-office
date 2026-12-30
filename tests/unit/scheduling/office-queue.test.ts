@@ -30,11 +30,15 @@ import { Engine } from '../../../server/scheduling/engine';
 import { Conversations } from '../../../server/conversations/conversations';
 import { officeCapacity, projectById } from '../../../server/office/projects';
 import { Scheduler } from '../../../server/scheduling/scheduler';
+import { admissionCursor } from '../../../server/store/admission-journal';
+import { checkoutFixture } from '../delivery/support/checkout-fixture';
+import { cleanupFakes } from '../delivery/support/fake-github';
 import { Agents } from '../../../server/workers/agents';
 import { timeReport } from '../../../src/timing/timing';
 import type { StageResult, Ticket } from '../../../src/shared';
 const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
+afterEach(cleanupFakes);
 function store(id: string) { const root = mkdtempSync(resolve(tmpdir(), 'office-queue-')); roots.push(root); const s = new Store(':memory:', projectById(id), root); stores.push(s); return s; }
 function offices(limit = 1) {
     // Exercise the real scheduler with isolated stores, never the live databases.
@@ -464,6 +468,54 @@ test('bounded helper stopping claim remains a delivery blocker until its group i
  await office.pump();expect(calls).toBe(0);expect(entry.store.activeClaims()[0].status).toBe('stopping');
  alive=false;await office.pump();expect(calls).toBe(1);expect(entry.store.activeClaims()).toEqual([]);expect(message.status).toBe('answered');
  office.dispose();
+});
+test.each(['worker', 'claim'])('a delivery %s that starts stopping in another project during the checkout read prevents admission', async stopping => {
+    const office = offices(3), other = office.get('cec').store;
+    const f = checkoutFixture(), { store, engine } = f;
+    const job = f.candidate({ stage: 'implement', status: 'queued' });
+    office.entries.set(store.project.id, { store, engine, conversations: new Conversations(store, engine, store.dataRoot), coordinator: f.office });
+    const execution = vi.spyOn(f.office, 'pump').mockResolvedValue();
+    const claimWork = vi.spyOn(store, 'claimWork');
+    let entered!: () => void, release!: () => void;
+    const enteredRead = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    f.inventory.before = () => { entered(); return held; };
+    const before = admissionCursor(store.db);
+    let alive = true;
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+        if (alive) return true;
+        throw Object.assign(new Error('Gone'), { code: 'ESRCH' });
+    });
+    const pending = office.pump();
+    try {
+        await enteredRead;
+        expect(office.capacity.slots.has(store.project.id)).toBe(true);
+        const claim = other.claimWork({ projectId: other.project.id, kind: 'delivery', id: 'stopped' }, 'fixture', 'implement')!;
+        if (stopping === 'claim') retainStoppingClaim(other, claim, [4242]);
+        else (other.state.workLog ??= []).push({ id: 'stopped-work', status: 'stopping', processId: 4242, role: 'developer',
+            requestId: 'stopped', claimId: claim.id, elapsedMs: 0 } as any);
+        release();
+        await pending;
+        expect(claimWork).not.toHaveBeenCalled();
+        expect(execution).not.toHaveBeenCalled();
+        expect(admissionCursor(store.db)).toEqual(before);
+        expect(job.timing ?? []).toEqual([]);
+        expect(store.db.prepare('SELECT * FROM queue_timings').all()).toEqual([]);
+        expect(office.capacity.slots.size).toBe(0);
+
+        await office.pump();
+        expect(execution).not.toHaveBeenCalled();
+        alive = false;
+        await office.pump();
+        expect(other.activeClaims()).toEqual([]);
+        expect(claimWork).toHaveBeenCalledOnce();
+        expect(execution).toHaveBeenCalledOnce();
+        expect(job.timing).toHaveLength(1);
+    } finally {
+        release();
+        await pending;
+        office.dispose();
+    }
 });
 test('a malformed saved question round leaves other questions, snapshots and dispatch available', async () => {
     const office = offices();

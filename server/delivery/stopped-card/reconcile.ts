@@ -1,4 +1,4 @@
-import { linkRepairPending, missingNativeLink } from '../repairs/bot-redo/link-wait';
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { readAttemptedStop } from './read-attempted-stop';
 import { CheckoutHold, currentCheckoutOwner } from '../candidate/checkout-ownership';
 import { holdStoppedCard } from './checkout';
@@ -18,7 +18,7 @@ import { holdReason } from '../../office/project-holds';
 import { restoredLinkCard, stoppedAt, stoppedCardEligible } from './eligible';
 import { moveStoppedCard } from './move';
 import { releaseAttestedStoppedCard } from './attested-card-readback';
-import { commentOnStop, stopCommentDispatched } from './comment';
+import { commentOnStop, dispatchedStopCommentTarget } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
@@ -80,8 +80,10 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         store.save();
     }
     if (card.phase === 'moved') {
-        if (card.stage === 'merge' && missingNativeLink(card.reason) && stopCommentDispatched(store, job, card)) {
-            if (!await readAttemptedStop(store, execute, job, guard)) return;
+        const target = dispatchedStopCommentTarget(store, job, card);
+        if (target) {
+            if (!await readAttemptedStop(store, execute, job, guard))
+                throw new Error(`github-issue-comment for ${target} is unverified after read-back; it will not be resent`);
         } else {
             const commented = await commentOnStop(store, execute, job, card, guard, owner);
             guard();

@@ -1,4 +1,5 @@
 import { checkCompetingCheckout } from '../candidate/competing-checkout';
+import { assertNoCompetingCheckoutSession } from '../candidate/checkout-ownership';
 import { retainWikiWait } from '../recovery/wiki-base/ownership';
 import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
@@ -425,6 +426,7 @@ export class GitHubDelivery {
                 }
                 if (verifyWikiDispatch) await verifyWikiDispatch();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
+                if (job.stage === 'implement' && ordinaryWriter(this.store, job)) assertNoCompetingCheckoutSession(this, job);
                 workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { knowledgeHints, ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;

@@ -5,6 +5,9 @@ import { temporaryReadFailure } from '../../scheduling/temporary-read';
 export class CompetingCheckout extends Error {}
 export type CheckoutCandidate = Pick<TicketJob, 'key'> & Partial<Pick<TicketJob, 'branch' | 'pr' | 'existingPR' | 'featureBinding'>>;
 
+export const competingCheckoutMessage = (key: string) =>
+    `Another checkout is reserved for ${key}. Preserve both versions and agree on one delivery owner before continuing.`;
+
 export const ordinaryCheckout = (job: CheckoutCandidate) =>
     !job.pr && !job.existingPR && !job.featureBinding && /^GH-[1-9]\d*$/.test(job.key);
 
@@ -30,7 +33,7 @@ export async function checkCompetingCheckout(execute: typeof command, repo: stri
     for (const ref of listing.split(/\r?\n/)) {
         if (!ref || ref === 'refs/heads/' + job.branch) continue;
         if (ref === prefix || ref.startsWith(prefix + '-') || ref.startsWith(prefix + '/'))
-            throw new CompetingCheckout(`Another checkout is reserved for ${job.key}. Preserve both versions and agree on one delivery owner before continuing.`);
+            throw new CompetingCheckout(competingCheckoutMessage(job.key));
         throw new Error('Could not verify the issue checkout inventory');
     }
 }

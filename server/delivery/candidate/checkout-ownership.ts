@@ -2,7 +2,7 @@ import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { SessionBridge } from '../../workers/session-bridge';
 import type { Execute } from '../board/project-graphql';
-import { checkCompetingCheckout, CompetingCheckout, ordinaryCheckout, type CheckoutCandidate } from './competing-checkout';
+import { checkCompetingCheckout, CompetingCheckout, competingCheckoutMessage, ordinaryCheckout, type CheckoutCandidate } from './competing-checkout';
 
 export type CurrentOwner = () => {
     project: string; key: string; fresh: boolean; complete: boolean; ownership?: { status: string };
@@ -16,6 +16,16 @@ export class CheckoutHold extends Error {
 /** Standalone Git readers have no session bridge. The service supplies its shared, timestamped view. */
 export function currentCheckoutOwner(source: CheckoutSource, key: string, requestId = ''): CurrentOwner | undefined {
     if (source.sessionBridge) return () => source.sessionBridge?.forProject(source.store, key, requestId);
+}
+
+/** Writer dispatch already passed claim admission. Recheck positive ownership evidence from the live view. */
+export function assertNoCompetingCheckoutSession(source: CheckoutSource, job: CheckoutCandidate & Pick<TicketJob, 'id'>) {
+    try {
+        assertCheckoutSession(source.store, job, currentCheckoutOwner(source, job.key, job.id));
+    } catch (error) {
+        if (!(error instanceof CheckoutHold)) throw error;
+        if (error.competing) throw new CompetingCheckout(competingCheckoutMessage(job.key));
+    }
 }
 
 export function assertCheckoutSession(store: Store, job: CheckoutCandidate, current?: CurrentOwner) {

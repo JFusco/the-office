@@ -797,19 +797,26 @@ an idle branch without a checkout do not establish competing ownership.
 Pickup and new writer claims also wait for a fresh, complete session inventory
 that shows no other owner. If ownership is unclear or the inventory is
 unavailable, the Office checks again before it starts work.
+Immediately before ordinary writer dispatch, the Office checks the current session
+inventory for a confirmed competing owner, excluding the job's own session.
 Backlog pickup checks ownership before assigning an issue and again before moving
 it to Ready. Assignment read-back continues under its original intent. After a
-writer's checkout read, the scheduler rechecks the deployment fence and current
-prerequisites before admitting a claim. A refused read advances project rotation
+writer's checkout read, the scheduler rechecks the deployment fence, stopping
+delivery workers and claims across projects, and current prerequisites before
+admitting a claim. A refused read advances project rotation
 without recording a writer start. When both kinds of work are waiting, a refused
 checkout gives the next turn to the other kind so neither a shared slot nor an
 exclusive task can keep the other waiting indefinitely.
+While an exclusive task waits, a shared slot holding a checkout read drains
+before the scheduler reserves another slot.
 
 The Office checks the same worktrees and its current session inventory before
 scheduling a stopped card and again before a new move or comment. A reservation,
 an ambiguous owner or an unavailable inventory holds those actions locally.
 When ownership clears, the ordinary delivery checks still apply. The Office
-reads back any attempted move or comment under its original intent. Confirmed
+describes the reservation in the past tense when it admits a card for that stop
+after release. It reads back any attempted move or comment under its original
+intent. Confirmed
 competition after a Block move retires the unsent comment for that stop, including
 after a restart. Settling the withheld comment requires the exact saved Block
 intent and its verified receipt. When the competing owner clears and delivery

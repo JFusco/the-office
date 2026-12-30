@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { planningFixture } from '../support/planning-fixture';
 import { deliveryRetryDecision } from '../../../../server/delivery/attempts/delivery-retry';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
@@ -8,6 +8,9 @@ import { cleanupFakes, fakeGitHub } from '../support/fake-github';
 import { createCandidate } from '../../../../server/delivery/candidate/create-candidate';
 import { publishCandidate } from '../../../../server/delivery/publication/publish-pr';
 import { CommandFailure, type command } from '../../../../server/workers/process';
+import { runStoppedCardRequest } from '../../../../server/delivery/stopped-card/reconcile';
+import { withAssignment } from '../../../../server/workers/assignment-context';
+import { SessionBridge, type LiveSession } from '../../../../server/workers/session-bridge';
 
 afterEach(cleanupFakes);
 
@@ -59,17 +62,80 @@ test.each(['before push', 'after push'])('a competing checkout %s prevents a dup
 
 test('a checkout appearing after candidate verification prevents writer dispatch', async () => {
     const f = planningFixture(), original = f.delivery.execute;
-    let reads = 0;
+    const { store } = f.delivery;
+    let reads = 0, reserved = true;
     f.delivery.execute = async (program, args, options) => {
         if (program === 'git' && args[0] === 'for-each-ref' && args[1].includes('worktreepath')) {
             const own = 'refs/heads/' + f.job.branch;
-            return ++reads === 1 ? own : own + '\nrefs/heads/codex/5-new-work';
+            return ++reads === 1 || !reserved ? own : own + '\nrefs/heads/codex/5-new-work';
         }
         return original(program, args, options);
     };
     await f.step();
     expect(f.job.detail).toContain('Another checkout is reserved for GH-5');
     expect(f.run).not.toHaveBeenCalled();
+    const originalStop = { detail: f.job.detail, stop: structuredClone(f.job.stop) };
+    const writes = f.state.mutations.length;
+    await scheduleStoppedCards(store, f.delivery);
+    expect(f.job.stoppedCard).toBeUndefined();
+    expect(f.state.mutations).toHaveLength(writes);
+    expect(f.state.comments).toEqual([]);
+
+    reserved = false;
+    f.state.cards[0].status = 'review';
+    await scheduleStoppedCards(store, f.delivery);
+    const request = store.state.coordination!.requests!.find(r => r.action === 'reconcile-stopped-card')!;
+    request.status = 'working';
+    const claim = store.claimWork({ kind: 'reconciliation', projectId: store.project.id, id: request.id }, 'fixture', request.action, 'delivery')!;
+    await withAssignment(claim, 'delivery', () => runStoppedCardRequest(f.delivery, request));
+    store.finishClaim(claim.id, 'completed');
+    request.status = 'completed';
+    store.save();
+    expect(f.job).toMatchObject(originalStop);
+    expect(f.job.stoppedCard?.phase).toBe('commented');
+    expect(f.state.cards[0].status).toBe('block');
+    expect(f.state.mutations.slice(writes).map(m => m.method)).toEqual(['GRAPHQL', 'POST']);
+    expect(f.state.comments).toHaveLength(1);
+    expect(f.state.comments[0].body).toContain('Another checkout was reserved for GH-5 when delivery stopped.');
+    expect(f.state.comments[0].body).not.toContain('Another checkout is reserved');
+    await scheduleStoppedCards(store, f.delivery);
+    expect(request.status).toBe('completed');
+    expect(f.state.mutations).toHaveLength(writes + 2);
+});
+
+test.each([false, true])('the final Git read is followed by a job-scoped session check, competing session=%s', async competing => {
+    const f = planningFixture(), { store } = f.delivery, original = f.delivery.execute;
+    const bridge = new SessionBridge(() => [store]);
+    const own: LiveSession = { id: 'own', provider: 'office', status: 'active', cwd: store.project.repo,
+        project: store.project.id, requestId: f.job.id, ticket: f.job.key, title: 'Current writer', branch: '', source: 'fixture' };
+    bridge.current = { observedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        complete: true, sources: [], sessions: [own] };
+    const forProject = vi.spyOn(bridge, 'forProject');
+    let reads = 0, writes = 0;
+    f.delivery.execute = async (program, args, options) => {
+        if (program === 'git' && args[0] === 'for-each-ref' && args[1].includes('worktreepath')) {
+            if (++reads === 2) {
+                if (competing) bridge.current.sessions.push({ ...own, id: 'other', requestId: 'other-job' });
+                f.delivery.sessionBridge = bridge;
+                writes = f.state.mutations.length;
+            }
+            return 'refs/heads/' + f.job.branch;
+        }
+        return original(program, args, options);
+    };
+    expect(bridge.forProject(store, f.job.key, f.job.id).ownership.status).toBe('clear');
+    forProject.mockClear();
+    await f.step();
+    expect(reads).toBe(2);
+    expect(forProject).toHaveBeenCalledWith(store, f.job.key, f.job.id);
+    if (competing) {
+        expect(f.run).not.toHaveBeenCalled();
+        expect(f.job.status).toBe('blocked');
+        expect(f.job.detail).toContain('Another checkout is reserved for GH-5');
+        expect(f.state.mutations).toHaveLength(writes);
+    } else {
+        expect(f.run).toHaveBeenCalledOnce();
+    }
 });
 
 test('a checkout read timeout before a developer run leaves the stop eligible for its read retry', async () => {

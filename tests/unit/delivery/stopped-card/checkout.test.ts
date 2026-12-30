@@ -299,19 +299,56 @@ test.each([true, false])('a card return is queued only if the job survives its c
     }
 });
 
-test.each(['block', 'comment'])('a lost %s response is read under its original intent across restart without another write', async operation => {
+test('a dispatched comment missing on GitHub waits before another check and never posts twice', async () => {
     const f = stopped();
+    await f.schedule();
+    f.state.loseResponse = (_, args) => args.includes('POST');
+    await expect(run(f.delivery)).rejects.toThrow();
+    f.state.loseResponse = () => false;
+    const id = 'harness:' + f.job.id + ':stopped-card:' + f.job.stoppedCard!.id + ':comment';
+    const writes = structuredClone(f.state.mutations);
+    expect(f.state.comments).toHaveLength(1);
+    f.state.comments.length = 0;
+    await f.schedule();
+    await run(f.delivery, undefined, f.office);
+    const request = () => f.store.state.coordination!.requests!.find(r => r.action === 'reconcile-stopped-card')!;
+    expect(request()).toMatchObject({ status: 'blocked', stop: { kind: 'uncertain-effect' } });
+    expect(request().detail).toContain(f.issueUrl);
+    expect(f.store.getEffect(id)?.status).toBe('uncertain');
+    expect(f.job.stoppedCard?.phase).toBe('moved');
+    await f.schedule();
+    expect(request().status).toBe('blocked');
+    expect(f.state.mutations).toEqual(writes);
+    expect(f.state.comments).toHaveLength(0);
+});
+
+test.each(['block', 'historical comment', 'comment with a mismatched receipt', 'comment with a mismatched binding'])(
+    'a lost response for a %s uses its original intent across restart without another write', async scenario => {
+    const f = stopped();
+    const operation = scenario === 'block' ? 'block' : 'comment';
     await f.schedule();
     f.state.loseResponse = (_, args) => operation === 'block' ? args[1] === 'graphql' : args.includes('POST');
     await expect(run(f.delivery)).rejects.toThrow();
     const id = 'harness:' + f.job.id + ':stopped-card:' + f.job.stoppedCard!.id + ':' + operation;
-    const uncertain = f.store.getEffect(id);
-    expect(uncertain?.status).toBe('uncertain');
+    expect(f.store.getEffect(id)?.status).toBe('uncertain');
     if (operation === 'comment') {
         const stoppedCard = { ...f.job.stoppedCard!, phase: 'commented', commentWithheld: true } as const;
         expect(() => settledOriginalBoard(f.store, { ...f.job, stoppedCard }, f.issueUrl))
             .toThrow('Missing settled board move and comment');
+        const comment = f.state.comments[0];
+        f.store.updateEffect<{ body: string }>(id, 'uncertain', note => {
+            note.receipt = { id: comment.id, url: comment.html_url };
+            if (scenario === 'historical comment') {
+                comment.body = 'Original stop text from an older release.';
+                note.payload = { body: comment.body };
+            }
+            if (scenario === 'comment with a mismatched receipt')
+                note.receipt = { id: comment.id + 1, url: f.issueUrl + '#issuecomment-' + (comment.id + 1) };
+            if (scenario === 'comment with a mismatched binding')
+                note.expectedState = { key: 'stopped-card:another-episode:comment' };
+        });
     }
+    const uncertain = f.store.getEffect(id);
     f.state.loseResponse = () => false;
     const writes = structuredClone(f.state.mutations);
     f.reserve();
@@ -321,15 +358,24 @@ test.each(['block', 'comment'])('a lost %s response is read under its original i
     delivery.sessionBridge = f.bridge;
     expect(store.state.coordination!.requests![0].status).toBe('queued');
     expect(store.getEffect(id)).toEqual(uncertain);
-    await run(delivery);
-    expect(store.getEffect(id)?.status).toBe('verified');
+    const job = delivery.jobs.find(row => row.id === f.job.id)!;
+    if (scenario.startsWith('comment with a mismatched')) {
+        await expect(run(delivery)).rejects.toThrow(scenario.endsWith('receipt')
+            ? 'Stopped delivery comment needs reconciliation' : 'Stopped comment belongs to a different original');
+        expect(store.getEffect(id)).toEqual(uncertain);
+        expect(job.stoppedCard?.phase).toBe('moved');
+    } else {
+        await run(delivery);
+        expect(store.getEffect(id)).toMatchObject({ status: 'verified', dispatchedAt: uncertain!.dispatchedAt, payload: uncertain!.payload });
+    }
     for (let n = 0; n < 3; ++n) await scheduleStoppedCards(store, delivery);
     expect(f.state.mutations).toEqual(writes);
     if (operation === 'block') {
-        const job = delivery.jobs.find(row => row.id === f.job.id)!;
         expect(job.stoppedCard).toMatchObject({ phase: 'commented', commentWithheld: true });
         await expectGuardedReturn(delivery, f);
-    } else {
+    } else if (scenario === 'historical comment') {
+        expect(job.stoppedCard?.phase).toBe('commented');
+        expect(store.getEffect(id)?.receipt).toEqual(uncertain!.receipt);
         f.inventory.refs.delete('codex/5-private-investigation');
         await scheduleStoppedCards(store, delivery);
         expect(store.state.coordination!.requests![0].status).toBe('completed');
