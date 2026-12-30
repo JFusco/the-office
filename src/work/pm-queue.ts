@@ -140,7 +140,8 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
         if (delivery.writerRecovery && delivery.writerRecovery.phase === progress.phase)
             row.writerRecovery = delivery.writerRecovery;
         row.next = progress.next;
-        const detail = delivery.job.status === 'working' && progress.state !== 'working' ? '' : row.detail;
+        const detail = delivery.job.status === 'completed' ? progress.cause :
+            delivery.job.status === 'working' && progress.state !== 'working' ? '' : row.detail;
         row.detail = progress.cause
             ? joinSentences([readableCause([progress.cause, detail], Number.POSITIVE_INFINITY, progress.next), progress.operation])
             : [detail, progress.operation].filter(Boolean).join(' ');

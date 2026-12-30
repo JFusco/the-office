@@ -167,21 +167,25 @@ test('a changed head turns an open approval into readable history', async ({ pag
     await expect(card).not.toContainText(/Approve PR #42 merge|This item requests merge approval/);
 });
 
-test('a superseded delivery keeps the saved conversation and restores focus', async ({ page, request }) => {
+for (const action of ['superseded delivery', 'folded adoption'] as const) {
+test(`a ${action} keeps the saved conversation and restores focus`, async ({ page, request }) => {
     const project = 'brain', ticket = 'GH-255', at = '2026-12-03T03:00:00.000Z';
-    const item = { ...reply, id: 'ticket-job:old-delivery', role: 'pm', ticket, status: 'open',
+    const adoption = action === 'folded adoption';
+    const item = { ...reply, id: adoption ? 'dependabot:41' : 'ticket-job:old-delivery', role: 'pm', ticket, status: 'open',
         createdAt: at, updatedAt: at };
     const message = { id: 'saved-delivery-question', requestId: 'saved-delivery-question', actionId: item.id, ticket,
         from: 'human', to: 'pm', body: 'Which browser test failed?', status: 'answered',
         createdAt: at, recipients: [], receipts: [] };
-    const publish = async (row: object) => expect((await request.post('/__fixture/snapshot?project=brain', {
-        data: { outbox: [row], messages: [message] },
+    const decision = { state: 'blocked', decision: true, phase: 'Needs your decision', visit: 'original', owner: 'You', next: '' };
+    const publish = async (outbox: object[]) => expect((await request.post('/__fixture/snapshot?project=brain', {
+        data: { outbox, messages: [message] },
     })).ok()).toBe(true);
-    await publish({ ...item, delivery: { state: 'blocked', decision: true, phase: 'Needs your decision', visit: 'original', owner: 'You', next: '' } });
+    await publish([adoption ? item : { ...item, delivery: decision }]);
     await page.goto('/');
     await page.getByLabel('Office project').selectOption(project);
     await page.getByRole('button', { name: 'Open your outbox, 1 needs you', exact: true }).click();
-    await page.getByRole('button', { name: 'Needs your decision 1', exact: true }).click();
+    const group = adoption ? 'Needs your reply' : 'Needs your decision';
+    await page.getByRole('button', { name: group + ' 1', exact: true }).click();
     const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
     await card.click();
     const detail = page.locator('[data-outbox-detail]');
@@ -191,15 +195,22 @@ test('a superseded delivery keeps the saved conversation and restores focus', as
     await expect(send).toBeEnabled();
     await composer.focus();
 
-    await publish({ ...item, status: 'resolved' });
+    const resolved = { ...item, status: 'resolved' };
+    await publish(adoption ? [resolved, { ...item, id: 'ticket-job:current-delivery',
+        title: 'Review the delivery and adoption', delivery: decision, adoptionDecision: true }] : [resolved]);
     await expect(detail.getByText(message.body, { exact: true })).toBeVisible();
     await expect(composer).toHaveCount(0);
     await expect(send).toHaveCount(0);
+    if (adoption) {
+        await expect(detail).toContainText('Reply received');
+        await expect(detail).not.toContainText(/Handled|Help resolve the blocker/);
+    }
     await expect(detail.getByRole('heading', { name: item.title, exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Back to Needs your decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to ' + group, exact: true }).click();
     await expect(card).toBeFocused();
     await expect(card).toContainText('Resolved');
 });
+}
 
 test('a QA reply stays with the original stop across interruption, a second stop and replacement of the candidate', async ({ page, request }) => {
     const project = 'brain', ticket = 'GH-255', id = 'qa', at = '2026-12-03T03:00:00.000Z';

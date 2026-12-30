@@ -27,13 +27,14 @@ function views(store: Store, scheduled: Parameters<typeof deliveryTeamQueue>[1] 
     const row = pmQueueItems(snapshot)[0], { job, progress } = teamQueue[0];
     const action = outbox.find(a => a.id === 'ticket-job:' + job.id)!;
     expect(action.delivery).toEqual(progress);
-    expect(ticketProgress(snapshot, store.project.id, job.key, row)).toMatchObject(progress!);
+    const ticket = ticketProgress(snapshot, store.project.id, job.key, row);
+    expect(ticket).toMatchObject(progress!);
     if (row) expect(row.phase).toBe(progress!.phase);
-    return { progress, action, row, count: outboxSummary(snapshot).count, message: deliveryQuestion(snapshot, action) };
+    return { progress, action, row, ticket, count: outboxSummary(snapshot).count, message: deliveryQuestion(snapshot, action) };
 }
 
 test('equally dated deliveries agree across the PM queue, ticket progress and Outbox', () => {
-    const f = fakeGitHub(), { store } = f;
+    const f = fakeGitHub(), { store, engine, root } = f;
     const current = f.candidate({ id: 'job-z', requestedAt: STOPPED, status: 'blocked', stage: 'validate',
         detail: 'QA needs a decision.', stop: { kind: 'authority', at: STOPPED } });
     const other: TicketJob = { ...current, id: 'job-a', stage: 'implement', detail: 'Implementation stopped.',
@@ -41,10 +42,11 @@ test('equally dated deliveries agree across the PM queue, ticket progress and Ou
     store.state.coordination!.jobs!.push(other);
     const teamQueue = deliveryTeamQueue(store, []);
     const outbox = writerOutbox(store, store.state, teamQueue);
-    const snapshot = { ...store.state, teamQueue, outbox };
+    const snapshot = { ...store.state, project: store.project, teamQueue, outbox };
     const row = pmQueueItems(snapshot).find(item => item.key === current.key)!;
     const action = outbox.find(item => item.id === 'ticket-job:' + current.id)!;
     expect(row).toMatchObject({ id: 'delivery:' + current.id, phase: action.delivery?.phase });
+    expect(ticketUpdates(snapshot).find(item => item.key === current.key)?.phase).toBe(row.phase);
     expect(action).toMatchObject({ status: 'open', delivery: { visit: teamQueue[0].progress!.visit } });
     expect(outbox.find(item => item.id === 'ticket-job:' + other.id)?.status).toBe('resolved');
     expect(ticketProgress(snapshot, store.project.id, current.key)).toEqual(action.delivery);
@@ -75,6 +77,15 @@ test('equally dated deliveries agree across the PM queue, ticket progress and Ou
         const teamQueue = deliveryTeamQueue(store, []);
         return { ...store.state, teamQueue, outbox: writerOutbox(store, store.state, teamQueue) };
     };
+    engine.agents.readWriterOutbox = () => approvals().outbox;
+    const chat = new Conversations(store, engine, root);
+    const input = { id: crypto.randomUUID(), role: 'pm', ticket: current.key, actionId: 'merge-approval:' + other.id,
+        body: 'Which head was reviewed?', recheck: false };
+    other.requestedAt = '';
+    expect(outboxSummary(approvals()).count).toBe(2);
+    const saved = chat.enqueue(input);
+    other.requestedAt = STOPPED;
+
     const ready = approvals();
     expect(ready.outbox.filter(item => item.status === 'open').map(item => item.id)).toEqual(['merge-approval:' + current.id]);
     expect(ready.outbox.find(item => item.id === 'merge-approval:' + other.id)?.status).toBe('resolved');
@@ -82,9 +93,16 @@ test('equally dated deliveries agree across the PM queue, ticket progress and Ou
     expect(pmQueueItems(ready).find(item => item.key === current.key)?.id).toBe('delivery:' + current.id);
     expect(ticketProgress(ready, store.project.id, current.key)).toEqual(ready.teamQueue[0].progress);
 
-    other.requestedAt = '';
-    expect(outboxSummary(approvals()).count).toBe(2);
-    other.requestedAt = STOPPED;
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('already resolved');
+    expect(store.state.messages).toEqual([saved]);
+    const currentInput = { ...input, id: crypto.randomUUID(), actionId: 'merge-approval:' + current.id };
+    const question = chat.enqueue(currentInput);
+    expect(question).toMatchObject({ actionId: currentInput.actionId, status: 'queued' });
+    expect(chat.enqueue(input)).toBe(saved);
+    expect(store.state.messages).toEqual([saved, question]);
+    expect(store.state.coordination?.requests ?? []).toEqual([]);
+    expect(f.state.calls).toEqual([]);
+
     other.key = 'GH-6';
     expect(outboxSummary(approvals()).count).toBe(2);
 });
@@ -231,13 +249,24 @@ test('a verified board move cannot finish QA and only verified closeout can fini
     job.status = 'completed';
     job.stage = 'closeout';
     job.mergeCommit = BASE;
+    const savedDetail = job.detail = 'The issue and board closeout were verified.';
     const result = { outcome: 'passed', commit: HEAD, receipts: ['issue-comment', 'issue-close', 'board-status'].map(action => ({
         id: action, action, verified: true, uncertain: false,
     })) } as StageResult;
     job.steps.push({ stage: 'closeout', result });
-    expect(views(f.store).progress?.state).toBe('blocked');
+    const verification = { phase: 'Stopped · completion unverified', next: 'Verify the final closeout evidence.' };
+    const unverified = views(f.store);
+    expect(unverified).toMatchObject({
+        progress: { ...verification, state: 'blocked' },
+        row: { ...verification, group: 'stopped', detail: '' },
+        ticket: { ...verification, state: 'blocked' },
+        action: { detail: '', nextAction: verification.next, status: 'watching' },
+    });
+    expect(unverified.ticket.cause).toBeUndefined();
+    expect(job.detail).toBe(savedDetail);
     result.commit = BASE;
-    expect(views(f.store)).toMatchObject({ progress: { state: 'passed' }, action: { status: 'resolved' }, count: 0 });
+    expect(views(f.store)).toMatchObject({ progress: { state: 'passed', phase: 'Finished · closeout verified' },
+        action: { status: 'resolved' }, count: 0 });
     expect(f.state.calls).toEqual([]);
 });
 

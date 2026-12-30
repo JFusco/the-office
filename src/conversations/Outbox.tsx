@@ -31,6 +31,8 @@ import { ownerStepsFirst } from './owner-steps-first';
 import { checkpointWorkHistory } from './checkpoint-work-history';
 const groups = {decision:'Needs your decision',open:'Needs your reply',stopped:'Stopped',handling:'With the team',approval:'Awaiting approval',resolved:'Resolved items'};
 const resolvedApproval = (item: HumanAction) => item.status === 'resolved' && item.id.startsWith('merge-approval:');
+const pastQuestion = (snapshot: OfficeSnapshot, item: HumanAction) =>
+  item.status === 'resolved' && item.id.startsWith('dependabot:') ? 'Earlier conversation about this upgrade.' : checkpointWorkHistory(snapshot,item);
 const emptyAnnouncements = new Map<string, string>();
 
 function useDeliveryAnnouncements(snapshot: OfficeSnapshot) {
@@ -115,9 +117,9 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   const approvalHistory = !!selected && resolvedApproval(selected);
   const historyOnly = approvalHistory || !!selected && (
     !!selected.delivery && selected.status !== 'open' ||
-    selected.status === 'resolved' && selected.id.startsWith('ticket-job:'));
+    selected.status === 'resolved' && /^(ticket-job|dependabot):/.test(selected.id));
   const hasHistory = historyOnly && snapshot.messages.some(m => m.actionId === selected?.id);
-  const selectedCheckpointHistory=selected&&checkpointWorkHistory(snapshot,selected);
+  const selectedCheckpointHistory=selected&&pastQuestion(snapshot,selected);
   const selectedAction=selected&&outboxAction(snapshot,selected);
   const selectedNext=selectedAction?.recorded||'';
   const settledVendorReadback=selected?.status==='resolved'&&selected.maintenanceReadback==='original-vendor';
@@ -152,7 +154,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
         {rows.map(a=>{
           const approvalHistory=resolvedApproval(a);
           const handling=handlingItems.has(a.id);
-          const checkpointHistory=checkpointWorkHistory(snapshot,a);
+          const checkpointHistory=pastQuestion(snapshot,a);
           const {recorded,owner}=outboxAction(snapshot,a);
           const stop=outboxStop(a);
           const action=checkpointHistory || (stop?nextLine(a.delivery?owner:owner||ownerName(a.role),recorded):recorded || (savedImplementationFollowup(snapshot,a.id)?'Review the saved draft and choose whether Office should continue.'

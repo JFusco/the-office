@@ -74,8 +74,8 @@ export class Conversations {
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
                 throw new Error('Ask Morgan to check this from the original maintenance item.');
-            const reservation = /^(dependabot|major-reservation):/.test(data.actionId);
-            const action = (admission?.outbox ?? (delivery || reservation ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
+            const writerAction = delivery || /^(dependabot|major-reservation|merge-approval):/.test(data.actionId);
+            const action = (admission?.outbox ?? (writerAction ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
                 : vendor ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
             if (!action || action.ticket !== data.ticket)
                 throw new Error('Outbox item does not match this conversation');
