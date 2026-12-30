@@ -128,6 +128,36 @@ test.each(['major', 'ordinary'])('a %s adoption stop stays separate during a rep
     }
 });
 
+test('a bound QA recovery keeps its major adoption decision in the live tray and incident ledger', () => {
+    const { store, state } = fixture();
+    const record = majorAdoption(store, 'blocked', 12);
+    const job = state.coordination!.jobs![0];
+    Object.assign(job, { stage: 'validate', head: 'abc1234', pr: record.pr, prUrl: record.url,
+        branch: record.majorBranch, existingPR: true, stop: { kind: 'unclassified', at: MARKED_AT } });
+    state.coordination!.adoptions = [record];
+    state.workLog = [{ id: 'original-qa', requestId: job.id, ticket: job.key, role: 'qa',
+        stage: 'github-validate', status: 'failed' } as NonNullable<typeof state.workLog>[number]];
+    const recovery = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
+    expect(recovery.deliveryVisit).toBeDefined();
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
+    const ledger = () => {
+        const [observation] = observeProjects([{ store }], () => [], store.clock.now()).observations;
+        const withTray = { ...observation, readWriterOutbox: outbox };
+        return outboxItems(withTray).filter(item => item.subject.id === 'dependabot:41');
+    };
+    expect(outbox().find(item => item.id === 'ticket-job:stopped')).toMatchObject({
+        status: 'watching', delivery: { state: 'queued', request: recovery.id },
+    });
+    const open = () => outbox().filter(item => item.url === record.url && item.status === 'open');
+    expect(open()).toMatchObject([{ id: 'dependabot:41' }]);
+    expect(ledger()).toHaveLength(1);
+
+    recovery.status = 'blocked';
+    expect(open()).toMatchObject([{ id: 'ticket-job:stopped', adoptionDecision: true }]);
+    expect(actionableCount({ ...state, outbox: open() })).toBe(1);
+    expect(ledger()).toEqual([]);
+});
+
 test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answered before its tracker exists locally', status => {
     const { store, state, chat } = fixture();
     const record = majorAdoption(store, status === 'adopted' ? 'adopted' : 'blocked');

@@ -2,9 +2,12 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { writerOutbox } from '../../../server/conversations/writer-outbox';
+import { githubFollowupPrompt } from '../../../server/github/github-context';
+import { deliveryEvidence } from '../../../server/scheduling/delivery-evidence';
 import { deliveryProgress } from '../../../server/scheduling/delivery-progress';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { reconcileReadRetries } from '../../../server/scheduling/read-retries';
+import { enqueueRequest } from '../../../server/scheduling/requests';
 import type { Store } from '../../../server/store/store';
 import { outboxAction } from '../../../src/conversations/outbox-action';
 import { deliveryQuestion, outboxSummary } from '../../../src/conversations/outbox-summary';
@@ -64,6 +67,64 @@ test('equally dated deliveries agree across the PM queue, ticket progress and Ou
     expect(ticketProgress(snapshot, store.project.id, current.key, otherRow)).toEqual({
         ...teamQueue[1].progress, cause: other.detail,
     });
+
+    for (const [job, head, pr] of [[current, HEAD, 176], [other, BASE, 175]] as const)
+        Object.assign(job, { head, pr, status: 'watching', stage: 'lead-pr', mergeApprovalRequired: true,
+            reviewContext: { head }, steps: [{ stage: 'lead-pr', result: { outcome: 'passed', commit: head, findings: [] } }] });
+    const approvals = () => {
+        const teamQueue = deliveryTeamQueue(store, []);
+        return { ...store.state, teamQueue, outbox: writerOutbox(store, store.state, teamQueue) };
+    };
+    const ready = approvals();
+    expect(ready.outbox.filter(item => item.status === 'open').map(item => item.id)).toEqual(['merge-approval:' + current.id]);
+    expect(ready.outbox.find(item => item.id === 'merge-approval:' + other.id)?.status).toBe('resolved');
+    expect(outboxSummary(ready).count).toBe(1);
+    expect(pmQueueItems(ready).find(item => item.key === current.key)?.id).toBe('delivery:' + current.id);
+    expect(ticketProgress(ready, store.project.id, current.key)).toEqual(ready.teamQueue[0].progress);
+
+    other.requestedAt = '';
+    expect(outboxSummary(approvals()).count).toBe(2);
+    other.requestedAt = STOPPED;
+    other.key = 'GH-6';
+    expect(outboxSummary(approvals()).count).toBe(2);
+});
+
+test('admitting the stopped card preserves the current question and bound recovery', () => {
+    const { store, engine, candidate, root } = fakeGitHub();
+    const job = candidate({ status: 'blocked', stage: 'validate', detail: 'QA needs a decision.',
+        stop: { kind: 'authority', at: STOPPED } });
+    store.state.workLog = [{ id: 'original-qa', requestId: job.id, ticket: job.key, role: 'qa',
+        stage: 'github-validate', status: 'failed' } as WorkTime];
+    const readOutbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
+    engine.agents.readWriterOutbox = readOutbox;
+    const chat = new Conversations(store, engine, root);
+    const { action } = views(store);
+    const visit = action.delivery!.visit;
+    const question = chat.enqueue({ id: crypto.randomUUID(), role: 'pm', ticket: job.key, actionId: action.id,
+        body: 'What did QA find?', deliveryVisit: visit });
+    const recovery = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
+    recovery.status = 'blocked';
+    job.stoppedCard = { id: 'new-card', stage: job.stage, repository: store.project.repository,
+        reason: job.detail, stop: STOPPED, phase: 'pending' };
+    const prompt = () => githubFollowupPrompt(store, 'pm', question, '', readOutbox);
+    expect(views(store)).toMatchObject({ progress: { visit }, message: 'Question queued' });
+    expect(question.deliveryVisit).toBe(visit);
+    expect(prompt()).toContain(job.detail);
+    expect(prompt()).not.toContain('earlier delivery stop');
+    expect(deliveryEvidence(store)(job).request).toBe(recovery);
+
+    const oldVisit = JSON.parse(visit);
+    oldVisit[9] = job.stoppedCard.id;
+    question.deliveryVisit = recovery.deliveryVisit!.visit = JSON.stringify(oldVisit);
+    expect(views(store).message).toBe('Question queued');
+    expect(prompt()).not.toContain('earlier delivery stop');
+    expect(deliveryEvidence(store)(job).request).toBe(recovery);
+
+    job.stop!.at = '2026-11-24T18:02:00Z';
+    expect(views(store).progress!.visit).not.toBe(visit);
+    expect(views(store).message).toBe('');
+    expect(prompt()).toContain('earlier delivery stop');
+    expect(deliveryEvidence(store)(job).request).toBeUndefined();
 });
 
 test('a question and its single answer cannot own delivery, bind another stop or clear a decision', async () => {

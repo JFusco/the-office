@@ -270,7 +270,7 @@ export class Store {
             if (job) {
                 claim.deliveryVisit = deliveryVisit(work.projectId, job);
                 claim.deliverySteps = digest(job.steps ?? []);
-                if (job.stop) claim.deliveryStop = job.stop.at;
+                if (job.stop?.at !== undefined) claim.deliveryStop = job.stop.at;
                 const episode = job.stop?.botRedo?.episode;
                 if (episode !== undefined) claim.deliveryStopEpisode = episode;
             }

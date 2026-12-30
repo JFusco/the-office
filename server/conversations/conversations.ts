@@ -1,5 +1,5 @@
 import { digest } from '../store/readback-evidence';
-import { deliveryVisit } from '../../src/contracts/ticket-progress';
+import { deliveryVisit, matchesDeliveryVisit } from '../../src/contracts/ticket-progress';
 import { admitRecheck } from './recheck';
 import { TriageChangeReply } from '../triage/settings';
 import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackAction, vendorReadbackRoute } from '../maintenance/vendor-readback-action';
@@ -85,8 +85,7 @@ export class Conversations {
                 throw new Error('This outbox item is already resolved. Refresh the outbox before replying.');
             if (delivery && (action.delivery?.visit || data.deliveryVisit)) {
                 const job = this.store.state.coordination?.jobs?.find(job => action.id === 'ticket-job:' + job.id);
-                if (!job || !data.deliveryVisit || data.deliveryVisit !==
-                    (action.delivery?.visit ?? deliveryVisit(this.store.project.id, job)))
+                if (!job || !matchesDeliveryVisit(data.deliveryVisit, action.delivery?.visit ?? deliveryVisit(this.store.project.id, job)))
                     throw new Error('Delivery changed. Refresh the outbox before replying.');
             }
         }
