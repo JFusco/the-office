@@ -91,6 +91,7 @@ test('unbounded ownership and startup inventory waits count the delivery only on
     expect(ticketUpdates(read()).find(row => row.key === job.key)?.next).toContain('Await worker acceptance.');
     expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
 
+    const before = read();
     const blocked = { state: 'blocked', cause: 'needs-decision', owner: 'You',
         reason: 'Confirm the original preparation result.', nextCheckAt: null } as const;
     projection.mockReturnValue([{ ...recoveryItem, eligibility: blocked }]);
@@ -98,7 +99,6 @@ test('unbounded ownership and startup inventory waits count the delivery only on
         next: blocked.reason, phase: expect.stringMatching(/^Needs your decision/) };
     expect(queue()).toMatchObject(decision);
     const snapshot = read();
-    const before = { ...snapshot, coordination: { ...snapshot.coordination!, jobs: [{ ...job, status: 'working' as const }] } };
     expect(ticketUpdates(snapshot).find(row => row.key === job.key)?.next).toBe('Next: You · ' + blocked.reason);
     expect(deliveryChanges(before, snapshot)).toEqual([expect.stringContaining('Next: You · ' + blocked.reason)]);
     expect(actionFor(snapshot.outbox, job)).toMatchObject({ status: 'open', delivery: decision });

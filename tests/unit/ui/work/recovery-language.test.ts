@@ -12,6 +12,7 @@ test('known Slack and maintenance recovery messages explain the outstanding chan
     const failure = 'Worker exited with surviving subprocesses; effects require reconciliation';
     expect(recoveryLanguage(failure)).toBe('Worker exited with surviving subprocesses; any changes still need to be checked');
     expect(recoveryLanguage('Original effects remain uncertain')).toBe('The original changes are still unconfirmed');
+    expect(recoveryLanguage('Original effects accounted for.')).toBe('The original changes were verified.');
     expect(recoveryLanguage('Original effects reconciled only')).toBe('Only the original changes were checked');
     expect(recoveryLanguage('Nested effect unknown')).toBe('It is still unclear whether a step within the original run made a change');
 });
@@ -28,6 +29,11 @@ test('the old error and its original action stay intact while the instructions n
     expect(recoveryLanguage('Read back https://example.test/reconcile/read-back')).toBe('Check https://example.test/reconcile/read-back');
     expect(recoveryLanguage('Read back the saved card')).toBe('Check the saved card');
     expect(recoveryLanguage('The send cannot be read back.')).toBe('The send cannot be checked.');
+    expect(recoveryLanguage('The active account and route authorization still need read-back.'))
+        .toBe('The active account and route authorization still need verification.');
+    expect(recoveryLanguage('Unresolved external writes require readback')).toBe('Unresolved external writes require verification');
+    expect(recoveryLanguage('Jira time needs read-back; no automatic resubmission'))
+        .toBe('The Jira work log is unconfirmed. The Office won’t submit it again');
     expect(recoveryLanguage('read back: not at target; not resent')).toBe('The card did not move to the expected column. The Office won’t send the move again');
     const retry = { attempts: 1, history: [], exhausted: false, nextAt: 'invalid' };
     expect(maintenanceAction({ id: 'm', readbackRetry: retry }, [])).toBe('');

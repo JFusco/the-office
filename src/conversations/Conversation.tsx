@@ -56,6 +56,8 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
   const visit = snapshot.outbox.find(item => item.id === actionId && item.ticket === ticket)?.delivery?.visit;
   const key = JSON.stringify([snapshot.project?.id, role, actionId, ticket, visit]);
   const deliveryReply = (message: TeamMessage) => {
+    if (message.actionId.startsWith('dependabot:') &&
+      snapshot.outbox.some(item => item.id === message.actionId && item.status === 'resolved')) return 'Reply received';
     if (!message.actionId.startsWith('ticket-job:')) return;
     const progress = snapshot.outbox.find(item => item.id === message.actionId)?.delivery;
     if (!progress || !message.deliveryVisit) return 'Reply received · delivery status separate';

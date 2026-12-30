@@ -24,6 +24,7 @@ import { type ITInvestigation } from '../../../src/contracts/it-investigations';
 import { VENDOR_READBACK_DONE, VENDOR_READBACK_PENDING, VENDOR_REJECTION_DIAGNOSTIC, vendorRejectionWorker } from '../../../src/contracts/vendor-review-readback';
 import { conversationRecheck } from '../../../src/conversations/recheck';
 import { GitHubPanel } from '../../../src/work/GitHubPanel';
+import type { MaintenanceRun, OfficeSnapshot } from '../../../src/shared';
 import { fingerprint } from '../../../server/incidents/fingerprint';
 import { normalizeCause } from '../../../server/incidents/normalize-cause';
 import { stoppedWork } from '../../../server/incidents/sources/stopped-work';
@@ -46,6 +47,13 @@ function fixture() {
 
 function update(f: ReturnType<typeof fixture>, message = f.request()) {
     return f.owned(message, () => reconcilePreToolVendorReview(f.store, f.currentRun(), message, f.execute as typeof process.command, f.nativeRoot));
+}
+
+function maintenanceDrawer(state: OfficeSnapshot, latest: MaintenanceRun, outbox = state.outbox) {
+    return renderToStaticMarkup(createElement(GitHubPanel, {
+        snapshot: { ...state, coordination: undefined, outbox, maintenance: { ...state.maintenance!, runs: [latest] } },
+        act: () => {}, busy: false,
+    }));
 }
 
 test('the normal Morgan conversation settles both earlier comments once across restart and retains the original failure and checkpoint', async () => {
@@ -83,6 +91,9 @@ test('the normal Morgan conversation settles both earlier comments once across r
     expect(agents.followup).not.toHaveBeenCalled();
     expect(currentOutbox(f.store).find(action => action.id === message.actionId)).toMatchObject({ status: 'resolved', detail: VENDOR_READBACK_DONE });
     expect(f.store.state.messages.filter(row => row.requestId === message.id && row.id !== message.id)).toMatchObject([{ body: VENDOR_READBACK_DONE }]);
+    const drawer = maintenanceDrawer(f.store.state, f.currentRun(), []);
+    expect(drawer).toContain(VENDOR_READBACK_DONE);
+    expect(drawer).not.toContain('reconciled');
 });
 
 test.each(['no terminal error', 'contradictory result', 'absent process proof', 'prior effect changed', 'prior effect missing', 'incomplete transcript', 'active IT diagnosis', 'replaced claim', 'in-flight artifact changed'] as const)('%s stays open with a bounded reason', async change => {
@@ -366,17 +377,38 @@ test('the server keeps Morgan’s original recheck available when the worker evi
     await update(f, message);
     expect(f.currentRun()).toMatchObject({ status: 'blocked', vendorReadbackRefusal: 'vendor-proof' });
     const stopped = f.currentRun();
-    const state = f.store.state;
-    const drawer = (latest = stopped, outbox = [action]) => renderToStaticMarkup(createElement(GitHubPanel, {
-        snapshot: { ...state, coordination: undefined, outbox, maintenance: { ...state.maintenance!, runs: [latest] } },
-        act: () => {}, busy: false,
-    }));
+    const drawer = (latest = stopped) => maintenanceDrawer(f.store.state, latest, [action]);
     const original = drawer();
     expect(original).toContain('The original vendor review’s rejection or termination evidence could not be verified.');
     expect(original).not.toMatch(/missing source evidence|second consecutive|Invalid schema/);
     const ordinary = { ...stopped, id: 'ordinary-review', vendorReadbackRefusal: undefined };
     expect(drawer(ordinary)).toContain('The vendor review stopped before it finished.');
     expect(drawer({ ...ordinary, error: 'Error: The source coverage is incomplete.' })).toContain('Morgan checks the missing source evidence.');
+
+    const check: MaintenanceRun['steps'][number] = {
+        role: 'pm', stage: 'maintenance-readback', at: when(17),
+        result: { outcome: 'passed', summary: 'Original effects accounted for.', ledger: '', blocker: '', receipts: [], candidates: [] },
+    };
+    const checked: MaintenanceRun = { ...ordinary, status: 'reconciled', error: 'Saved diagnostic.', steps: [check] };
+    const saved = structuredClone(checked);
+    const checkedDrawer = drawer(checked);
+    expect(checkedDrawer).toContain('Original changes checked · maintenance unfinished');
+    expect(checkedDrawer).toContain('Original maintenance check');
+    expect(checkedDrawer).toContain('The original changes were verified.');
+    expect(checkedDrawer).toContain('Saved diagnostic.');
+    expect(checkedDrawer).not.toMatch(/reconciled|maintenance-readback|Original effects accounted for/);
+    expect(checked).toEqual(saved);
+
+    const retirement = { kind: 'incomplete-history', at: when(18), requestId: 'retire', recordSha256: '', reason: 'Incomplete' } as const;
+    expect(drawer({ ...checked, retirement })).toContain('Retired as incomplete history');
+    const completed = drawer({
+        ...checked, status: 'completed', retirement,
+        nativeCompletion: { completedAt: when(18), verifiedAt: when(19), historicalEvidence: 'incomplete' },
+        steps: [...checked.steps, { ...check, stage: 'checkpoint-completion-readback' }],
+    });
+    expect(completed).toContain('Completed · historical evidence incomplete');
+    expect(completed).toContain('Maintenance completion check');
+    expect(completed).not.toMatch(/Retired as incomplete history|checkpoint-completion-readback/);
     expect(f.execute).not.toHaveBeenCalled();
 });
 

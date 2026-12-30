@@ -260,8 +260,11 @@ export function deliveryEvidence(store: Store) {
             if (claim && reader && recoveryStage(job, request, reader, claim)) return reader;
         };
         const cleanup = pendingCloseoutCleanup(job, visit, matches, allRequests);
+        const cleanupResume = cleanup && (cleanup.status === 'blocked' || cleanup.status === 'interrupted')
+            ? matches.find(r => r.status === 'queued' && r.action === 'reconcile-closeout' && r.head === cleanup.head && r.lane === cleanup.lane)
+            : undefined;
         const request = matches.find(r => readerFor(r)?.status === 'running') ||
-            matches.find(readerClaim) || cleanup || matches.find(r => r.status === 'queued') || matches.at(-1);
+            matches.find(readerClaim) || cleanupResume || cleanup || matches.find(r => r.status === 'queued') || matches.at(-1);
         const recovery = request && readerClaim(request);
         const directRun = workerOn(direct);
         const directWorker = direct && directRun && directStage(job, directRun, direct) ? directRun : undefined;

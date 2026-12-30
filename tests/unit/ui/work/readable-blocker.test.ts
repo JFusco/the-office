@@ -78,6 +78,8 @@ describe('readableBlocker', () => {
         expect(readableCause([text], 70)).toBe('First cause sentence. Nothing was pushed; a person decides.');
         expect(readableCause([text], 90)).toBe('First cause sentence. Second detail sentence. Nothing was pushed; a person decides.');
         expect(readablePreview(detail, 160)).toBe(cause);
+        expect(readablePreview([long, 'Review reduction refused.', 'No eligible new board decision.'].join('\n'), 240))
+            .toBe(long + ' The Office kept the required checks. No eligible new board decision.');
     });
 
     test('identical causes collapse to one, and a preview reads only the first line with links named', () => {

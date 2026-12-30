@@ -56,7 +56,7 @@ export class Conversations {
         if (original && legacyItAnswer(this.store.state, original)) {
             const slackReadback = data.role === 'pm' && this.store.state.slackDeliveries?.some(delivery =>
                 delivery.requestId === original.id && delivery.status === 'uncertain' && !supersedingDelivery(this.store.state, delivery));
-            if (!slackReadback) throw new Error('Morgan’s answer is saved. Use the exact-message Ellis recovery command for this handoff.');
+            if (!slackReadback) throw new Error('Morgan’s answer is saved. Check whether Ellis received the original question before asking again.');
         }
         const admission = admitRecheck(this, data);
         const delivery = data.actionId.startsWith('ticket-job:');
@@ -74,8 +74,8 @@ export class Conversations {
             const vendor = vendorReadbackAction(this.store.state, data.actionId);
             if (vendor && data.actionId === `maintenance:${vendor.id}` && (data.role !== 'pm' || !data.recheck || data.slackReplacement))
                 throw new Error('Ask Morgan to check this from the original maintenance item.');
-            const reservation = /^(dependabot|major-reservation):/.test(data.actionId);
-            const action = (admission?.outbox ?? (delivery || reservation ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
+            const writerAction = delivery || /^(dependabot|major-reservation|merge-approval):/.test(data.actionId);
+            const action = (admission?.outbox ?? (writerAction ? this.engine.agents.readWriterOutbox?.() ?? currentOutbox(this.store)
                 : vendor ? currentOutbox(this.store) : projectOutbox(this.store.state))).find(a => a.id === data.actionId);
             if (!action || action.ticket !== data.ticket)
                 throw new Error('Outbox item does not match this conversation');

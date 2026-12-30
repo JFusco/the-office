@@ -86,7 +86,9 @@ test.each(['major', 'ordinary'])('a %s adoption stop stays separate during a rep
     expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toEqual([served]);
     expect(actionableCount({ ...state, outbox: outbox().filter(item => item.url === record.url) })).toBe(1);
     expect(served).toMatchObject({ ticket: 'GH-12', status: 'open' });
-    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
+    const input = { ...request(served.id, served.ticket), role: served.role, recheck: false };
+    const question = chat.enqueue(input);
+    expect(question.actionId).toBe(served.id);
     const ledger = () => {
         const [observation] = observeProjects([{ store }], (_entry, lane) => lane === 'delivery' ? scheduled : [], store.clock.now()).observations;
         const adoptions = (items: ReturnType<typeof outboxItems>) => items.filter(item => item.subject.id === served.id);
@@ -110,10 +112,17 @@ test.each(['major', 'ordinary'])('a %s adoption stop stays separate during a rep
     expect(outbox().filter(item => item.status === 'open' && item.url === record.url).map(item => item.id)).toEqual([served.id]);
     expect(ledger()).toHaveLength(1);
     scheduled = [];
+    // A prior reply can survive without the projected row in the stored tray.
+    state.outbox = state.outbox.filter(item => item.id !== served.id);
     expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toMatchObject([
         { id: 'ticket-job:stopped', adoptionDecision: true },
     ]);
     expect(ledger()).toHaveLength(0);
+    expect(outbox().filter(item => item.id === served.id)).toMatchObject([{ ticket: served.ticket, status: 'resolved' }]);
+    expect(actionableCount({ ...state, outbox: outbox().filter(item => item.url === record.url) })).toBe(1);
+    expect(state.messages.filter(message => message.actionId === served.id)).toEqual([question]);
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('already resolved');
+    expect(state.messages).toEqual([question]);
     if (kind === 'ordinary') {
         const independent = () => {
             expect(outbox().some(item => item.id === served.id && item.status === 'open')).toBe(true);
@@ -158,6 +167,26 @@ test('a bound QA recovery keeps its major adoption decision in the live tray and
     expect(open()).toMatchObject([{ id: 'ticket-job:stopped', adoptionDecision: true }]);
     expect(actionableCount({ ...state, outbox: open() })).toBe(1);
     expect(ledger()).toEqual([]);
+});
+
+test('a queued major upgrade keeps its earlier question when the scheduler requests one decision', () => {
+    const { store, state, chat } = fixture();
+    const record = majorAdoption(store, 'blocked', 12), job = state.coordination!.jobs![0];
+    Object.assign(job, { pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true, status: 'queued' });
+    state.coordination!.adoptions = [record];
+    let scheduled: Parameters<typeof deliveryTeamQueue>[1] = [];
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, scheduled));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const id = 'dependabot:41', input = { ...request(id, job.key), recheck: false };
+    expect(outbox().find(item => item.id === id)?.status).toBe('open');
+    const question = chat.enqueue(input);
+    scheduled = [{ work: { kind: 'delivery', projectId: store.project.id, id: job.id }, stage: job.stage,
+        eligibility: { state: 'blocked', owner: 'You', cause: 'needs-decision', reason: 'Choose a release.', nextCheckAt: null } }];
+    expect(outbox().filter(item => item.id === id)).toMatchObject([{ status: 'resolved', ticket: job.key }]);
+    expect(outbox().filter(item => item.url === record.url && item.status === 'open'))
+        .toMatchObject([{ id: 'ticket-job:stopped', adoptionDecision: true }]);
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('already resolved');
+    expect(state.messages).toEqual([question]);
 });
 
 test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answered before its tracker exists locally', status => {

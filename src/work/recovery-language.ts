@@ -14,7 +14,7 @@ function instruction(text: string) {
             'The Office sent a correction, then the local hours record changed. Compare the latest hours with the GitHub board before making another change.')
         .replace(/Original offline worker\/reservation requires provider and effect readback; no replay\./g,
             'Check the saved offline run and any attempted changes before continuing.')
-        .replace(/needs read-back/gi, 'needs verification')
+        .replace(/\b(needs?|requires?) read-?back\b/gi, '$1 verification')
         .replace(/Time sync needs verification; no automatic retry/g, 'The recorded hours are unconfirmed. No retry is scheduled')
         .replace(/Jira time needs verification; no automatic resubmission/g, 'The Jira work log is unconfirmed. The Office won’t submit it again')
         .replace(/A ticket update could not be verified\. Read back the saved session before another instruction; the update will not be replayed\./g,
@@ -33,6 +33,7 @@ function instruction(text: string) {
             'Check the untracked source before copying the draft')
         .replace(/\beffects require reconciliation\b/g, 'any changes still need to be checked')
         .replace(/\bOriginal effects remain uncertain\b/g, 'The original changes are still unconfirmed')
+        .replace(/\bOriginal effects accounted for\./g, 'The original changes were verified.')
         .replace(/\boriginal effects reconciled only\b/gi, 'Only the original changes were checked')
         .replace(/\bnested effect unknown\b/gi, 'It is still unclear whether a step within the original run made a change')
         .replace(/\b[Rr]econciliation\b/g, word => word[0] === 'R' ? 'Verification' : 'verification')
