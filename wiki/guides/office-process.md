@@ -1516,6 +1516,24 @@ the push. Prior stopped jobs retain their existing recovery requirements.
 
 A draft that stops on a stale target after three base updates is finished by hand.
 
+**CI completion and disagreement.** For a new writable PM diagnosis the Office
+saves the structured result after the worker returns. It creates the checkpoint
+once at the assigned session path. The work record seals the receipt for the
+assignment, session, input files, result and completed execution. A pre-existing
+file, a changed file or matching bytes from an older worker cannot stand in for
+this receipt. Older assignments that never used a checkpoint still require the
+full independent audit.
+
+On a recheck the Office compares the original independent reviews in the
+project store with each completed reader's evidence. It retains the separate
+verdicts, including disagreements. Closeout after a merged repair also imports
+and compares available historical audits when the original diagnosis has no
+saved no-write proof. If reviewers disagree, inspect both original
+reader sessions and the disputed call and result in the original worker session.
+Leave the delivery stopped until new evidence accounts for the difference.
+Another favorable review cannot settle a disagreement. Never reconstruct a
+receipt, rerun CI or repeat a write to clear this stop.
+
 **Log evidence for a new post-merge CI diagnosis.** When the Office can identify one
 failed push run and attempt on the merged commit, it reserves a diagnostic read on the
 owning job. GitHub CLI reads that attempt’s log archive. The Office process writes
@@ -2596,6 +2614,8 @@ resume accepts it instead of reconstructing the stage. It passes the same gates 
 and no work is run again. A worker that stalled, a reader, or a worker stopped while an action
 was still running is not covered. On resume, a checkpoint for another candidate or attempt is
 not accepted.
+For a writable post-merge CI diagnosis, the Office saves the checkpoint only after the worker
+returns a complete result, so recovery from that file is unavailable after a time or output limit.
 
 A stage runner holds its ticket or job for the whole run. When a store transaction fails, the
 store restores its saved contents in place, so that record stays the live one and nothing the

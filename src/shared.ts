@@ -993,6 +993,8 @@ export interface Agent {
     observedModel?: string;
 }
 export interface WorkTime {
+    /** Digest of the Office writer's own CI completion receipt. */
+    ciCheckpointSha256?: string;
     /** Original session-bound refusal retained even when this writer needs effect read-back. */
     quotaRefusal?: import('./contracts/worker-quota').QuotaObservation;
     quotaWriter?: boolean;

@@ -55,9 +55,12 @@ test('moves the original delivery to closeout only after npm and the original au
         ciPublisherRecovery: { request, head: oldHead, proof: { integrity, source, release } } });
     expect(f.readback).toHaveBeenCalledOnce();
     await expect(verifiedSuccessorForCloseout(f.delivery, f.job)).resolves.toContain('brain@1.2.3');
+    expect(f.readback).toHaveBeenLastCalledWith(f.delivery, f.job, undefined, undefined, 'closeout');
     expect(f.verifyNpm).toHaveBeenCalledTimes(2);
     f.verifyNpm.mockResolvedValueOnce('sha512-details-changed');
     await expect(verifiedSuccessorForCloseout(f.delivery, f.job)).rejects.toThrow('publication changed');
+    f.readback.mockResolvedValueOnce(false);
+    await expect(verifiedSuccessorForCloseout(f.delivery, f.job)).rejects.toThrow('diagnosis is no longer verified');
     expect(f.calls).toHaveLength(0);
 });
 
