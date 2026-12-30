@@ -1,5 +1,6 @@
 import { projectPolicy } from '../../office/project-policy';
-import { createHash } from 'node:crypto';
+import { qualityEntry } from './quality-script';
+import { assertQualitySourceBound, qualityBytes, qualityScriptEvidence, verifyQualityListeners } from './quality-script-evidence';
 import { unsettledEffects } from '../../operations/unsettled-effects';
 import { unsettledFor } from '../attempts/draft-retry';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,20 +34,20 @@ const qualityJob = z.object({
     ])).nonempty(),
 }).strict();
 
-function readOnlyQuality(file: any) {
-    if (file?.type !== 'file' || file.path !== qualityPath || file.encoding !== 'base64' || !shaPattern.test(file.sha))
-        throw Error('Quality workflow source unavailable');
-    const bytes = Buffer.from(file.content, 'base64');
-    if (file.size !== bytes.length || createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex') !== file.sha)
-        throw Error('Quality workflow blob changed');
-    const source = bytes.toString();
+async function readOnlyQuality(read: (path: string) => Promise<any>, binding: Parameters<typeof qualityScriptEvidence>[1]) {
+    const file = await read('contents/' + qualityPath + '?ref=' + binding.merge);
+    const source = qualityBytes(file, qualityPath);
     const workflow = parse(source, { maxAliasCount: 0 });
-    if (!isDeepStrictEqual(workflow?.permissions, { contents: 'read' }) || /\bsecrets\b/i.test(source) || /\bsecrets\b/i.test(JSON.stringify(workflow)) ||
-        ['env', 'defaults'].some(k => k in workflow) ||
-        !isDeepStrictEqual(Object.keys(workflow.jobs ?? {}), ['quality']) ||
-        !qualityJob.safeParse(workflow.jobs.quality).success)
-        throw Error('Quality retry requires a read-only workflow');
-    return file.sha as string;
+    if (isDeepStrictEqual(workflow?.permissions, { contents: 'read' }) && !/\bsecrets\b/i.test(source) && !/\bsecrets\b/i.test(JSON.stringify(workflow)) &&
+        !['env', 'defaults'].some(k => k in workflow) &&
+        isDeepStrictEqual(Object.keys(workflow.jobs ?? {}), ['quality']) &&
+        qualityJob.safeParse(workflow.jobs.quality).success)
+        return { readOnlyBlob: file.sha as string };
+    assertQualitySourceBound(file.content, qualityPath);
+    // Allow YAML comments. The script profile excludes tags, anchors, expressions, escapes and directives.
+    if (/[^a-zA-Z0-9_ .@#\/:\n\[\]{},-]/.test(source))
+        throw Error('Quality retry requires a read-only workflow. Verify unsupported syntax and credentials.');
+    return qualityScriptEvidence(read, binding, file.sha, qualityEntry(workflow));
 }
 
 /** Read-only recovery. No scanner dispatch, repair admission or successor release can use this proof. */
@@ -62,9 +63,9 @@ export async function verifiedCIRetry(delivery: GitHubDelivery, job: TicketJob) 
         if (runs.some(r => r.repository.full_name !== repo || r.head_repository.full_name !== repo) ||
             (['id', 'workflow_id', 'check_suite_id', 'path'] as const).some(k => new Set(runs.map(r => r[k])).size !== runs.length))
             throw Error('Ambiguous or unsuccessful merge Actions');
-        return runs.sort((a, b) => a.id - b.id);
+        return { runs: runs.sort((a, b) => a.id - b.id), count: page.total_count as number };
     };
-    const runs = await inventory(), current = runs.find(r => r.id === owner.run);
+    const initial = await inventory(), { runs } = initial, current = runs.find(r => r.id === owner.run);
     // A known original failure with no retry keeps the PM's read-back-only route.
     if (current?.run_attempt === owner.attempt && supportedFailures.includes(current.conclusion)) return;
     if (runs.some(r => r.conclusion !== 'success')) throw Error('Unsuccessful merge Actions');
@@ -83,11 +84,21 @@ export async function verifiedCIRetry(delivery: GitHubDelivery, job: TicketJob) 
     if (current.path === qualityPath && projectPolicy(store.project).npmPublisher === 'quality')
         throw Error('Quality-triggered publication needs independent reconciliation');
     const publication = current.path === graphifyPath ? await retryPublication(read, repo, target, current) :
-        { readOnlyBlob: readOnlyQuality(await read('contents/' + qualityPath + '?ref=' + merge)) };
+        await readOnlyQuality(read, { repository: repo, target, merge, workflow: current.workflow_id });
+    const scriptOnly = 'scriptBlob' in publication;
+    if (scriptOnly && initial.count !== 1) throw Error('Verify additional merge workflows before closeout');
     const p = await delivery.verifyPR(job, true);
     if (!p.merged_at || p.merged !== true || p.state !== 'closed' || p.number !== pr || p.merge_commit_sha !== merge ||
-        p.head.sha !== head || p.head.repo.full_name !== repo || p.base.ref !== target || p.base.repo.full_name !== repo ||
-        !isDeepStrictEqual(await inventory(), runs)) throw Error('Merged PR or retry coverage changed');
+        p.head.sha !== head || p.head.repo.full_name !== repo || p.base.ref !== target || p.base.repo.full_name !== repo)
+        throw Error('Merged PR or retry coverage changed');
+    const latest = await inventory();
+    if (!isDeepStrictEqual(latest.runs, runs)) throw Error('Merged PR or retry coverage changed');
+    if (scriptOnly) {
+        if (latest.count !== 1) throw Error('Verify additional merge workflows before closeout');
+        await verifyQualityListeners(read, { repository: repo, target, merge, workflow: current.workflow_id });
+        if (projectPolicy(store.project).npmPublisher === 'quality')
+            throw Error('Quality-triggered publication needs independent reconciliation');
+    }
     if (store.project.repository !== repo || store.project.target !== target || owner.repository !== repo || owner.project !== store.project.id ||
         owner.job !== job.id || merge !== job.mergeCommit || job.pr !== pr || job.head !== head || job.ciPublisherRecovery ||
         job.mergeScannerRetry || holdReason(store.project, 'GH-' + pr)) throw Error('CI retry scope changed or held');

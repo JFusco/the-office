@@ -1,4 +1,5 @@
 import { verifyMergeActions } from '../../../../server/delivery/closeout/closeout';
+import { qualityScript } from '../../../fixtures/quality-script';
 import { mergeRetry } from '../../../fixtures/merge-retry';
 import { observeBinaryWrite, type WriteObservation } from '../../../../server/workers/binary-write-observation';
 import { logDestination } from '../../../../server/delivery/repairs/workflow-log/destination';
@@ -427,4 +428,36 @@ test('publisher recovery requires the selected reader’s retained input binding
     await expect(reconcile()).resolves.toBe(true);
     expect(f.job.ciRecoveryNoWriteProof?.readerWorkerId).toBe(reader.id);
     expect(f.runs()).toBe(1);
+});
+
+test.each(['valid', 'script changed', 'input changed', 'invalid audit'])('script retry with %s at closeout', async mode => {
+    const f = refusedCapture('valid'), retry = qualityScript(f);
+    const offline = completion.offlineNativeEvidence;
+    vi.spyOn(completion, 'offlineNativeEvidence').mockImplementation((store, work, cwd, _roots, outputs, allowEmpty) =>
+        offline(store, work, cwd, f.roots, outputs, allowEmpty));
+    if (mode === 'invalid audit') f.audit.calls[0].inputSha256 = '1'.repeat(64);
+    const recover = () => claimedDelivery(f.store, f.job, () => f.delivery.recoverMergeCI(f.job));
+    if (mode === 'invalid audit') {
+        await expect(recover()).rejects.toThrow();
+        expect(f.job.ciRecoveryNoWriteProof).toBeUndefined();
+        expect(f.job.stage).toBe('ci-recovery');
+    } else {
+        await recover();
+        expect(f.job).toMatchObject({ stage: 'closeout', status: 'queued' });
+        const saved = structuredClone(f.job.ciRecoveryNoWriteProof!);
+        expect(JSON.parse(readFileSync(saved.evidencePath, 'utf8'))).toMatchObject({
+            audit: f.audit, retry: { failure: retry.failure, publication: { scriptBlob: retry.script.sha } },
+        });
+        if (mode === 'script changed') retry.update(retry.script, 'set -eu\ntest -f package.json');
+        if (mode === 'input changed') retry.files[2].sha = 'e'.repeat(40);
+        const close = () => claimedDelivery(f.store, f.job, () => verifyMergeActions(f.delivery, f.job));
+        if (mode === 'valid') await expect(close()).resolves.toContain('succeeded on retry');
+        else await expect(close()).rejects.toThrow('Saved CI retry');
+        f.job.stage = 'ci-recovery';
+        if (mode === 'valid') await recover();
+        else await expect(recover()).rejects.toThrow('Saved CI retry');
+        expect(f.job.ciRecoveryNoWriteProof).toEqual(saved);
+    }
+    expect(f.runs()).toBe(1);
+    expect(otherCalls(f.calls)).toEqual([]);
 });
