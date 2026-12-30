@@ -41,7 +41,8 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         const stopped = progress?.state === 'blocked';
         const preserve = stopped && existing?.status === 'open';
         const reservationDetail = existing?.status !== 'resolved' ? existing?.reservationDetail : undefined;
-        const detail = refusal ? refusalDetail(refusal) : writerWait ? writerRecovery.detail :
+        const detail = job.status === 'completed' && stopped ? progress.cause || '' :
+            refusal ? refusalDetail(refusal) : writerWait ? writerRecovery.detail :
             preserve ? existing.detail : progress?.state === 'waiting' || progress?.state === 'queued' ? '' : job.detail;
         const next = refusal ? job.parked!.instruction : writerWait ? writerRecovery.next :
             progress?.next || (preserve && existing.nextAction);
@@ -71,6 +72,17 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         if (record.majorBranch && (!reservation || reservation.conflict || reservation.job?.id !== job.id)) continue;
         const target = outbox.find(a => a.id === 'ticket-job:' + job.id && a.status !== 'resolved');
         if (!target) continue;
+        // The reservation projection can combine the decision before this pass, even when the
+        // earlier question was only visible in the served tray. Keep its original conversation.
+        const id = 'dependabot:' + record.pr;
+        if (record.majorBranch && target.adoptionDecision && !outbox.some(item => item.id === id)) {
+            const question = state.messages.find(message => message.actionId === id && message.from === 'human');
+            if (question) outbox.push({
+                id, ticket: question.ticket, role: 'pm', url: record.url, status: 'resolved',
+                title: `Earlier question about PR #${record.pr}`, detail: record.detail,
+                createdAt: question.createdAt, updatedAt: question.createdAt,
+            });
+        }
         for (const item of outbox) {
             if (item.status === 'resolved' || item.ticket && item.ticket !== job.key) continue;
             const adoption = item.id === 'dependabot:' + record.pr;
@@ -95,6 +107,10 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
             if (adoption) {
                 target.detail = [target.detail, stopDetail].filter(Boolean).join('\n');
                 if (item.status === 'open') target.adoptionDecision = true;
+                if (state.messages.some(message => message.actionId === item.id)) {
+                    item.status = 'resolved';
+                    continue;
+                }
             }
             covered.add(item.id);
         }

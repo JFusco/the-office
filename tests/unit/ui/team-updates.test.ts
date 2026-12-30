@@ -1,11 +1,15 @@
 import {liveTiming} from '../../../src/timing/live-timing';
-import {expect,test} from 'vitest';
+import {afterEach,expect,test} from 'vitest';
 import {ticketUpdates,deliveryChanges} from '../../../src/work/TeamUpdates';
 import {deliveryRepairProjection} from '../../../src/work/delivery-repair-projection';
 import {officeTime} from '../../../src/contracts/office-time';
 import {scheduledWork} from '../../../server/scheduling/scheduled-work';
 import {initialSnapshot} from '../../../server/store/store';
 import {coordination} from '../../../server/scheduling/coordination';
+import {deliveryTeamQueue} from '../../../server/scheduling/delivery-team-queue';
+import type {WorkTime} from '../../../src/shared';
+import {cleanupFakes,fakeGitHub} from '../delivery/support/fake-github';
+afterEach(cleanupFakes);
 const snapshot=(jobs:any[])=>({project:{id:'brain'},tickets:[{key:'GH-263',summary:'SQLite guidance'}],agents:[],workLog:[],coordination:{listener:{reviews:[]},jobs}} as any);
 const job={id:'j',key:'GH-263',status:'working',stage:'closeout',pr:269,detail:'Queued for review',updatedAt:'2026-10-28T18:35:00Z',steps:[]};
 const repairCycle={owner:'developer' as const,findingAttempts:{F1:1},attempts:1,pendingFindingIds:['F1'],sourceStage:'lead-pr',sourceHead:'a'.repeat(40),phase:'review' as const};
@@ -53,6 +57,27 @@ test('status notifications ignore tool chatter but announce handoffs, merge obse
  expect(deliveryChanges(before,snapshot([{...job,status:'completed'}]))[0]).toContain('Delivery complete');
  expect(deliveryChanges(snapshot([{...job,stage:'merge'}]),snapshot([{...job,status:'watching',stage:'merge',mergeCommit:'abc'}]))[0]).toContain('PR merged; watching Actions');
  const switched=snapshot([{...job,status:'completed'}]);switched.project.id='cec';expect(deliveryChanges(before,switched)).toEqual([]);
+});
+
+test('Team Updates announces delivery work when the claimed worker accepts',()=>{
+ const {store,candidate}=fakeGitHub();
+ const queued=candidate({status:'queued',stage:'validate'});
+ const read=()=>({
+  ...store.state, project:store.project, coordination:{...store.state.coordination!,jobs:[{...queued}]},
+  teamQueue:deliveryTeamQueue(store,[]),
+ });
+ const before=read();
+ const claim=store.claimWork({projectId:store.project.id,kind:'delivery',id:queued.id},'scheduler',queued.stage)!;
+ queued.status='working';
+ const claimed=read();
+ expect(claimed.teamQueue[0].progress?.state).toBe('queued');
+ expect(deliveryChanges(before,claimed)).toEqual([]);
+ store.state.workLog=[{id:'worker',ticket:queued.key,claimId:claim.id,requestId:queued.id,
+  stage:'github-validate',role:'qa',lane:'delivery',status:'running',startedAt:claim.claimedAt,endedAt:''} as WorkTime];
+ const accepted=read();
+ expect(accepted.teamQueue[0].progress).toMatchObject({state:'working',workerId:'worker'});
+ expect(deliveryChanges(claimed,accepted)).toEqual([expect.stringContaining(accepted.teamQueue[0].progress!.phase)]);
+ expect(deliveryChanges(accepted,read())).toEqual([]);
 });
 
 test('Team Updates waits for projected verification before claiming delivery closeout',()=>{

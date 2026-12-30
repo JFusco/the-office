@@ -1,4 +1,5 @@
 import { officeTime } from '../contracts/office-time';
+import { compareDeliveryJobs } from '../contracts/ticket-progress';
 import {useLiveTiming} from '../timing/useLiveTiming';
 import {ROLE_NAMES} from '../shared';
 import {deliveryRepairProjection} from './delivery-repair-projection';
@@ -15,10 +16,6 @@ import {Tag,cx,interactive} from '../ui';
 const phases:Record<TicketJob['stage'],string>={'ci-recovery':'Recovering failed merge checks','scope-repair':'Alex repairs the saved candidate', 'update-base':'Updating candidate base',implement:'Building the fix',review:'Independent review',validate:'Verifying the fix',draft:'Publishing the PR','lead-pr':'Checking PR readiness','prepare-pr':'Preparing PR dependencies',merge:'Merging verified PR',closeout:'Closing out merged work'};
 const following:Record<TicketJob['stage'],string>={'ci-recovery':'Morgan assigns the scoped repair delivery.','scope-repair':'Independent review and verification of the repaired head.', 'update-base':'Run required checks, then update the same PR. No repeated source review for conflict repair.',implement:'Team-selected checks, then publication.',review:'Verify the reviewed fix.',validate:'Prepare the draft PR.',draft:'Check live PR readiness.','lead-pr':'Merge when the required checks and project rules allow.','prepare-pr':'Check current PR requirements.',merge:'Watch Actions on the merge commit.',closeout:'Verify issue and board closeout, then pick up the next ticket.'};
 const deliveryRow=(snapshot:OfficeSnapshot,job:TicketJob)=>snapshot.teamQueue?.find(r=>r.project===snapshot.project?.id&&r.job.id===job.id&&r.job.stage===job.stage);
-const unverifiedCompletion=(snapshot:OfficeSnapshot,job:TicketJob)=>{
- const progress=job.status==='completed'?deliveryRow(snapshot,job)?.progress:undefined;
- return progress?.state==='passed'?undefined:progress;
-};
 const stopped=(job:TicketJob)=>['blocked','interrupted'].includes(job.status);
 export function ticketUpdates(snapshot:OfficeSnapshot){
  const rows=new Map<string,{key:string;title:string;status:string;phase:string;summary:string;next:string;at:string;workerActive?:boolean}>();
@@ -30,7 +27,7 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
   r.at=agent?.lastSeen||work?.lastHeartbeatAt||r.at;
  }
  const projected = new Set<string>();
- for(const j of (snapshot.coordination?.jobs||[]).filter(j=>j.status!=='cancelled')){
+ for(const j of (snapshot.coordination?.jobs||[]).filter(j=>j.status!=='cancelled').sort(compareDeliveryJobs)){
   const delivery = deliveryRow(snapshot,j);
   const progress = delivery?.progress;
   const title = snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery';
@@ -80,19 +77,28 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
 export function deliveryChanges(before:OfficeSnapshot,after:OfficeSnapshot){
  return deliveryJobChanges(before,after).map(change=>change.text);
 }
+const savedDeliveryState=(job:TicketJob)=>job.status==='completed'?'passed':stopped(job)?'blocked':
+ job.status==='watching'?'waiting':job.status;
 export function deliveryJobChanges(before:OfficeSnapshot,after:OfficeSnapshot){
  if(before.project?.id!==after.project?.id)return [];
  const prior=new Map((before.coordination?.jobs||[]).map(j=>[j.id,j]));
  return (after.coordination?.jobs||[]).flatMap(j=>{
   const old=prior.get(j.id);
   if(!old||j.status==='cancelled')return [];
-  const completion=unverifiedCompletion(after,j),previous=unverifiedCompletion(before,old);
-  if(old.status===j.status&&old.stage===j.stage&&!!completion===!!previous)return [];
-  const writer=deliveryRow(after,j)?.writerRecovery,action=deliveryAction(j,writer,parkPickup(after)),wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
-  const message=completion?joinSentences([completion.phase,nextLine(completion.owner,completion.next)]):
-   j.status==='completed'?'Delivery complete; issue and board closeout verified.':stopped(j)?joinSentences([`Stopped: ${readablePreview(j.detail,140,action)}`,nextLine(writer?.owner||actionOwner(action,ROLE_NAMES.pm),action)]):wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
-  return message?[{ id:j.id, text:`${j.key}${j.pr?` · PR #${j.pr}`:''}: ${message}`,
-   state:completion?'blocked':j.status==='completed'?'passed':stopped(j)?'blocked':j.status==='watching'?'waiting':j.status }]:[];
+  const delivery=deliveryRow(after,j),progress=delivery?.progress,previous=deliveryRow(before,old)?.progress;
+  const state=progress?.state??savedDeliveryState(j);
+  if(state===(previous?.state??savedDeliveryState(old))&&old.stage===j.stage&&
+   (!progress||!previous||progress.phase===previous.phase)&&(progress||previous||old.status===j.status))return [];
+  const label=`${j.key}${j.pr?` · PR #${j.pr}`:''}`;
+  const complete='Delivery complete; issue and board closeout verified.';
+  if(progress){
+   if(progress.state==='queued'&&old.stage===j.stage)return [];
+   const message=progress.state==='passed'?complete:joinSentences([progress.phase,nextLine(progress.owner,progress.next)]);
+   return [{id:j.id,text:`${label}: ${message}`,state}];
+  }
+  const writer=delivery?.writerRecovery,action=deliveryAction(j,writer,parkPickup(after)),wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
+  const message=j.status==='completed'?complete:stopped(j)?joinSentences([`Stopped: ${readablePreview(j.detail,140,action)}`,nextLine(writer?.owner||actionOwner(action,ROLE_NAMES.pm),action)]):wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
+  return message?[{id:j.id,text:`${label}: ${message}`,state}]:[];
  });
 }
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){

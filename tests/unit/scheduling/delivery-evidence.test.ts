@@ -40,6 +40,21 @@ test('pending closeout cleanup uses the linked request and its own eligibility',
     const evidence = () => deliveryEvidence(store)(job);
     expect(evidence()).toMatchObject({ request: child, claimed: false, accepted: false });
 
+    child.status = 'interrupted';
+    const resume = enqueueRequest(store, 'reconcile-closeout', job.key, parent.head);
+    expect(resume.id).not.toBe(parent.id);
+    const resumeWait = { ...item, work: { ...item.work, id: resume.id }, stage: resume.action,
+        eligibility: { ...item.eligibility, reason: 'Waiting for inventory before recovery' } };
+    expect(read(item, resumeWait)).toMatchObject({ request: resume.id, state: 'waiting', next: resumeWait.eligibility.reason });
+    expect(read(item, { ...resumeWait, eligibility: runnable.eligibility })).toMatchObject({
+        request: resume.id, state: 'queued', next: 'Await worker acceptance.',
+    });
+    expect(evidence()).toMatchObject({ request: resume, claimed: false, accepted: false });
+    child.status = 'queued';
+    expect(read(item, resumeWait)).toMatchObject({ request: child.id, state: 'waiting', next: item.eligibility.reason });
+    expect(evidence()).toMatchObject({ request: child, claimed: false, accepted: false });
+    store.state.coordination!.requests!.pop();
+
     recovery.cleanupRequestId = 'different-cleanup';
     expect(evidence().request).toBe(parent);
     recovery.cleanupRequestId = child.id;
