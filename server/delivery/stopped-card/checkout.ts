@@ -2,6 +2,7 @@ import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { activeEffectId } from '../harness/effect';
 import { assertCheckoutOwner, CheckoutHold, currentCheckoutOwner, recordCheckoutHold, type CheckoutSource } from '../candidate/checkout-ownership';
+import { hasVerifiedWithheldBlock } from '../recovery/owner-completion/settled-writes';
 import { priorMove } from './board-write';
 import { retirePreparedStopComment } from './comment';
 
@@ -16,7 +17,7 @@ export function holdStoppedCard(store: Store, job: TicketJob, error: CheckoutHol
         store.transaction(() => {
             retirePreparedStopComment(store, job, card, error.message);
             card.commentWithheld = true;
-            if (block.status === 'verified') card.phase = 'commented';
+            if (hasVerifiedWithheldBlock(store, job, card)) card.phase = 'commented';
         });
     }
     return [block, note, priorMove(store, job, card, true)].some(e => e?.dispatchedAt && ['uncertain', 'dispatching'].includes(e.status));

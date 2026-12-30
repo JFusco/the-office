@@ -9,13 +9,29 @@ import { setCardStatus, type Execute } from '../board/project-graphql';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { protectedPlanning } from '../pipeline/planning-reroute';
 import type { Store } from '../../store/store';
-import type { BoardUpdate, TicketJob } from '../../../src/shared';
+import type { BoardUpdate, EffectIntent, TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
 
 type Route = NonNullable<StoppedCard['route']>;
 const operationKey = (card: StoppedCard, returning: boolean) => `stopped-card:${card.id}:${returning ? 'return' : 'block'}`;
 export function priorMove(store: Store, job: TicketJob, card: StoppedCard, returning: boolean) {
     return store.getEffect(activeEffectId(store, `harness:${job.id}:${operationKey(card, returning)}`));
+}
+
+function boardIntent(card: StoppedCard, route: Route, returning: boolean) {
+    const { project, item, field } = route;
+    return { key: operationKey(card, returning), target: `${project}:${item}`,
+        payload: { project, item, field, option: returning ? route.source : route.block } };
+}
+
+function matchesBoardIntent(store: Store, job: TicketJob, effect: EffectIntent, { key, target, payload }: ReturnType<typeof boardIntent>) {
+    return effect.operation === 'github-project-status' && effect.target === target && isDeepStrictEqual(effect.payload, payload) &&
+        effect.work.kind === 'delivery' && effect.work.projectId === store.project.id && effect.work.id === job.id &&
+        effect.attemptId === job.id && effect.authorization === 'office-harness' && isDeepStrictEqual(effect.expectedState, { key });
+}
+
+export function matchesDispatchedBlockIntent(store: Store, job: TicketJob, card: StoppedCard, effect: EffectIntent) {
+    return !!effect.dispatchedAt && !!card.route && matchesBoardIntent(store, job, effect, boardIntent(card, card.route, false));
 }
 
 /** A recovered link can retire only the original, never-dispatched Block preparation. */
@@ -49,12 +65,10 @@ export function assertFieldSettled(store: Store, route: Pick<Route, 'project' | 
 /** A dispatched move reads only its original item and field, even if the board configuration changed. */
 export async function writeBoard(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, route: Route,
     returning: boolean, preflight: () => Promise<void>, claim?: () => string | undefined, assertEpisode?: () => void, owner?: CurrentOwner) {
-    const option = returning ? route.source : route.block, key = operationKey(card, returning);
-    const target = `${route.project}:${route.item}`, payload = { project: route.project, item: route.item, field: route.field, option };
+    const intent = boardIntent(card, route, returning);
+    const { key, target, payload } = intent, { option } = payload;
     const prior = priorMove(store, job, card, returning);
-    if (prior && (prior.operation !== 'github-project-status' || prior.target !== target || !isDeepStrictEqual(prior.payload, payload) ||
-        prior.work.kind !== 'delivery' || prior.work.projectId !== store.project.id || prior.work.id !== job.id || prior.attemptId !== job.id ||
-        prior.authorization !== 'office-harness' || !isDeepStrictEqual(prior.expectedState, { key })))
+    if (prior && !matchesBoardIntent(store, job, prior, intent))
         throw new Error('The stopped card differs from its original board intent');
     const assertCurrent = () => {
         if (!returning && linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');

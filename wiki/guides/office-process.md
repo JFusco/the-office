@@ -800,7 +800,10 @@ unavailable, the Office checks again before it starts work.
 Backlog pickup checks ownership before assigning an issue and again before moving
 it to Ready. Assignment read-back continues under its original intent. After a
 writer's checkout read, the scheduler rechecks the deployment fence and current
-prerequisites before admitting a claim.
+prerequisites before admitting a claim. A refused read advances project rotation
+without recording a writer start. When both kinds of work are waiting, a refused
+checkout gives the next turn to the other kind so neither a shared slot nor an
+exclusive task can keep the other waiting indefinitely.
 
 The Office checks the same worktrees and its current session inventory before
 scheduling a stopped card and again before a new move or comment. A reservation,
@@ -808,8 +811,9 @@ an ambiguous owner or an unavailable inventory holds those actions locally.
 When ownership clears, the ordinary delivery checks still apply. The Office
 reads back any attempted move or comment under its original intent. Confirmed
 competition after a Block move retires the unsent comment for that stop, including
-after a restart. When the competing owner clears and delivery resumes, the card
-can still return to its saved lane through the ordinary guards. An inconclusive
+after a restart. Settling the withheld comment requires the exact saved Block
+intent and its verified receipt. When the competing owner clears and delivery
+resumes, the card can still return to its saved lane through the ordinary guards. An inconclusive
 ownership read delays the comment until ownership can be verified. The Office
 preserves human moves and keeps checkout paths out of public comments.
 

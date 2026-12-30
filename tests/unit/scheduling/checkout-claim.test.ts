@@ -16,7 +16,7 @@ function queuedWriter(projectId?: string) {
     if (projectId) store.project.id = projectId;
     const job = f.candidate({ stage: 'implement', status: 'queued' });
     const entry = { store, engine, conversations: new Conversations(store, engine, store.dataRoot), coordinator: office };
-    const queue = () => ({ store, items: scheduledWork(entry, office.dependencyStores(), store.clock.now()).filter(row => row.work.id === job.id) });
+    const queue = () => ({ store, items: scheduledWork(entry, office.dependencyStores(), store.clock.now()).filter(row => row.work.kind === 'delivery') });
     const execution = vi.spyOn(office, 'pump').mockResolvedValue();
     return { ...f, job, queue, execution };
 }
@@ -78,6 +78,74 @@ test('a checkout refusal lets another project claim on the next pump before the 
     await scheduler.pump([first.queue(), second.queue()]);
     expect(first.execution).not.toHaveBeenCalled();
     expect(second.execution).toHaveBeenCalledOnce();
+});
+
+test.each([false, true])('slow refused checkouts yield to the other class, exclusive checkout=%s', async exclusive => {
+    const first = queuedWriter(), second = queuedWriter('brain');
+    first.delivery.enqueue('GH-6', 0, 'Ready', { kind: 'pickup', reference: 'fixture:GH-6:Ready' });
+    const other = first.delivery.jobs.at(-1)!;
+    Object.assign(other, { branch: 'codex/6-second-writer', worktree: first.job.worktree + '-second' });
+    let time = Date.now();
+    const clock = { now: () => new Date(time), monotonic: () => time };
+    first.store.clock = second.store.clock = clock;
+    first.inventory.unavailable = true;
+    first.inventory.before = () => { time += 11_000; };
+    const capacity = officeCapacity(3), scheduler = new Scheduler(capacity, clock);
+    const claim = vi.spyOn(first.store, 'claimWork');
+    const run = async () => {
+        const a = first.queue(), b = second.queue();
+        // Keep a fresh runnable item of the other class available on every tick.
+        if (exclusive) for (const item of a.items) delete item.slot;
+        else delete b.items[0].slot;
+        await scheduler.pump([a, b]);
+    };
+    if (!exclusive) {
+        for (let i = 0; i < 3; i++) await run();
+        expect(second.execution).toHaveBeenCalledTimes(3);
+        second.execution.mockClear();
+    }
+    for (let i = 1; i <= 3; i++) {
+        await run();
+        expect(first.inventory.reads).toBe(i);
+        await run();
+        expect(second.execution).toHaveBeenCalledTimes(i);
+    }
+    expect(claim).not.toHaveBeenCalled();
+    expect(first.execution).not.toHaveBeenCalled();
+    expect(capacity.slots.size).toBe(0);
+    expect(first.store.db.prepare('SELECT * FROM queue_timings').all()).toEqual([]);
+});
+
+test.each([1, 2])('slow checkout refusals rotate to another project with capacity %s', async limit => {
+    const first = queuedWriter(), second = queuedWriter('brain');
+    first.delivery.enqueue('GH-6', 0, 'Ready', { kind: 'pickup', reference: 'fixture:GH-6:Ready' });
+    const other = first.delivery.jobs.at(-1)!;
+    Object.assign(other, { branch: 'codex/6-second-writer', worktree: first.job.worktree + '-second' });
+    let time = Date.now();
+    const clock = { now: () => new Date(time), monotonic: () => time };
+    first.store.clock = second.store.clock = clock;
+    first.inventory.unavailable = true;
+    first.inventory.before = () => { time += 11_000; };
+    const scheduler = new Scheduler(officeCapacity(limit), clock);
+    const claim = vi.spyOn(first.store, 'claimWork');
+
+    const firstQueue = first.queue();
+    expect(firstQueue.items.map(item => item.eligibility)).toEqual([
+        expect.objectContaining({ state: 'runnable' }), expect.objectContaining({ state: 'runnable' }),
+    ]);
+    await scheduler.pump([firstQueue, second.queue()]);
+    expect(first.inventory.reads).toBe(1);
+    await scheduler.pump([first.queue(), second.queue()]);
+    expect(second.execution).toHaveBeenCalledOnce();
+    expect(second.job.timing).toHaveLength(1);
+    await scheduler.pump([first.queue(), second.queue()]);
+    expect(first.inventory.reads).toBe(2);
+    expect(first.queue().items.map(item => item.eligibility.state)).toEqual(['runnable', 'waiting']);
+    expect(claim).not.toHaveBeenCalled();
+    expect(first.execution).not.toHaveBeenCalled();
+    expect(first.job.timing ?? []).toEqual([]);
+    expect(other.timing ?? []).toEqual([]);
+    expect(first.store.db.prepare('SELECT * FROM queue_timings').all()).toEqual([]);
 });
 
 test('a prerequisite that becomes invalid during the checkout read prevents the reserved writer claim', async () => {

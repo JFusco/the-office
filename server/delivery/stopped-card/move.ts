@@ -6,6 +6,7 @@ import { resolveLane } from '../board/move-lane';
 import { readBackLegacyLane } from '../board/legacy-lane-readback';
 import { priorMove, writeBoard } from './board-write';
 import { protectedPlanning } from '../pipeline/planning-reroute';
+import { requireVerifiedWithheldBlock } from '../recovery/owner-completion/settled-writes';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { StoppedCard } from '../../../src/contracts/stopped-card';
@@ -20,6 +21,7 @@ export async function moveStoppedCard(store: Store, execute: Execute, job: Ticke
     const allowed = () => returning ? !protectedPlanning(job) && !card.humanMoved && !['blocked', 'interrupted'].includes(job.status) : shouldBlock();
     if (returning && ['blocked', 'interrupted'].includes(job.status)) throw new Error('The delivery stopped again before its lane return');
     if (!allowed()) return false;
+    if (returning && card.commentWithheld) requireVerifiedWithheldBlock(store, job, card);
     const config = store.project.githubProject;
     if (!config) throw new Error('The stopped card needs its original configured project board');
     const field = await statusField(store, execute), block = resolveLane(field, 'Block');

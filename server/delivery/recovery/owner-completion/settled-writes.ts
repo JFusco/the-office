@@ -3,7 +3,7 @@ import type { EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { stoppedAt } from '../../stopped-card/eligible';
-import { priorMove } from '../../stopped-card/board-write';
+import { matchesDispatchedBlockIntent, priorMove } from '../../stopped-card/board-write';
 import { subjectEffects } from '../../harness/subject-effects';
 
 function retirementEffects(store: Store, job: TicketJob) {
@@ -53,7 +53,7 @@ export function settledStoppedCard(store: Store, job: TicketJob, issue: string, 
     verifyStoppedCardReceipts(store, job, issue, card);
 }
 
-export function verifyStoppedCardBlockReceipt(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
+function blockWithVerifiedReceipt(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
     const move = priorMove(store, job, card, false);
     const route = card.route, payload = move?.payload;
     const field = move?.receipt as {item?:string;option?:string;revision?:string} | null;
@@ -61,15 +61,34 @@ export function verifyStoppedCardBlockReceipt(store: Store, job: TicketJob, card
         move.work.projectId !== store.project.id || move.work.kind !== 'delivery' || move.work.id !== job.id || move.attemptId !== job.id || move.target !== route.project + ':' + route.item ||
         !isDeepStrictEqual(payload, {project:route.project,item:route.item,field:route.field,option:route.block}) ||
         field?.item !== route.item || field.option !== route.block || !field.revision)
+        return;
+    return move;
+}
+
+export function verifyStoppedCardBlockReceipt(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
+    if (!blockWithVerifiedReceipt(store, job, card))
+        throw new Error('Missing settled board move and comment for the original stopped card.');
+}
+
+export function hasVerifiedWithheldBlock(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
+    const move = blockWithVerifiedReceipt(store, job, card);
+    return !!move && matchesDispatchedBlockIntent(store, job, card, move);
+}
+
+export function requireVerifiedWithheldBlock(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
+    if (!hasVerifiedWithheldBlock(store, job, card))
         throw new Error('Missing settled board move and comment for the original stopped card.');
 }
 
 /** Verify the saved Block receipt and the settled comment outcome. */
 export function verifyStoppedCardReceipts(store: Store, job: TicketJob, issue: string, card: NonNullable<TicketJob['stoppedCard']>) {
-    verifyStoppedCardBlockReceipt(store, job, card);
     const comment = store.getEffect(activeEffectId(store, 'harness:' + job.id + ':stopped-card:' + card.id + ':comment'));
     if (card.commentWithheld === true && !comment?.dispatchedAt &&
-        issue === `https://github.com/${card.repository}/issues/${job.key.slice(3)}`) return;
+        issue === `https://github.com/${card.repository}/issues/${job.key.slice(3)}`) {
+        requireVerifiedWithheldBlock(store, job, card);
+        return;
+    }
+    verifyStoppedCardBlockReceipt(store, job, card);
 
     const posted = comment?.receipt as {id?:number;url?:string} | null;
     if (comment?.status !== 'verified' || comment.operation !== 'github-issue-comment' || comment.work.projectId !== store.project.id || comment.work.kind !== 'delivery' || comment.work.id !== job.id ||

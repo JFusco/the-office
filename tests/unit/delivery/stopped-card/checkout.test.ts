@@ -131,20 +131,29 @@ test('a withheld comment settles only with the verified original Block receipt',
     expect(verify).toThrow(missing);
     card.commentWithheld = true;
     const block = f.store.getEffect(base + ':block')!;
+    f.store.putEffect({ ...block, expectedState: { key: 'stopped-card:different-episode:block' } });
+    expect(verify).toThrow(missing);
     f.store.putEffect({ ...block, status: 'uncertain' });
     expect(verify).toThrow(missing);
     f.store.db.prepare('DELETE FROM effects WHERE id = ?').run(block.id);
     expect(verify).toThrow(missing);
 });
 
-test('a checkout found after restart retires the original prepared comment with the card', async () => {
+test.each(['intact', 'mismatched'])('a checkout after restart retires the prepared comment with a %s Block intent', async binding => {
     const f = stopped();
     await f.schedule();
     f.inventory.before = () => { f.inventory.unavailable = f.state.cards[0].status === 'block'; };
     await run(f.delivery);
     const card = f.job.stoppedCard!, key = `stopped-card:${card.id}:comment`, id = `harness:${f.job.id}:${key}`;
     expect(card.phase).toBe('moved');
-    expect(f.store.getEffect(`harness:${f.job.id}:stopped-card:${card.id}:block`)?.status).toBe('verified');
+    const block = f.store.getEffect(`harness:${f.job.id}:stopped-card:${card.id}:block`)!;
+    expect(block.status).toBe('verified');
+    expect(block.dispatchedAt).toBeTruthy();
+    // Simulate a restart that lost the phase update after verifying the move.
+    card.phase = 'pending';
+    f.store.save();
+    if (binding === 'mismatched')
+        f.store.putEffect({ ...block, expectedState: { key: 'stopped-card:different-episode:block' } });
     f.store.putEffect({ id, work: { projectId: f.store.project.id, kind: 'delivery', id: f.job.id }, attemptId: f.job.id,
         operation: 'github-issue-comment', target: f.issueUrl, authorization: 'office-harness', expectedState: { key },
         payload: { body: 'Prepared stop comment' }, status: 'prepared', createdAt: f.store.clock.now().toISOString(),
@@ -162,13 +171,32 @@ test('a checkout found after restart retires the original prepared comment with 
 
     const saved = f.reopen();
     const savedJob = saved.delivery.jobs.find(row => row.id === f.job.id)!;
-    expect(savedJob.stoppedCard).toMatchObject({ id: card.id, phase: 'commented', commentWithheld: true });
+    expect(savedJob.stoppedCard).toMatchObject({ id: card.id, phase: binding === 'intact' ? 'commented' : 'pending', commentWithheld: true });
     const retired = saved.store.getEffect(id);
     expect(retired).toMatchObject({ id, status: 'rejected', dispatchedAt: '',
         error: expect.stringContaining('Another checkout is reserved for GH-5') });
     expect(settledWrites(saved.store, savedJob)).toContainEqual(retired);
     expect(f.state.mutations).toEqual(writes);
     expect(f.state.comments).toEqual([]);
+
+    saved.delivery.execute = f.execute;
+    saved.delivery.sessionBridge = f.bridge;
+    const verify = () => settledOriginalBoard(saved.store, savedJob, f.issueUrl);
+    if (binding === 'intact') {
+        expect(verify).not.toThrow();
+        await expectGuardedReturn(saved.delivery, f);
+    } else {
+        expect(verify).toThrow('Missing settled board move and comment');
+        savedJob.status = 'queued';
+        saved.store.save();
+        f.inventory.refs.delete('codex/5-private-investigation');
+        await scheduleStoppedCards(saved.store, saved.delivery);
+        expect(saved.store.state.coordination!.requests![0].status).toBe('queued');
+        await expect(run(saved.delivery)).rejects.toThrow('The stopped card differs from its original board intent');
+        expect(savedJob.stoppedCard?.phase).toBe('pending');
+        expect(f.state.mutations).toEqual(writes);
+        expect(f.state.comments).toEqual([]);
+    }
 });
 
 test.each(['session unavailable', 'session uncertain', 'expired session', 'Git failure'])(

@@ -7,6 +7,7 @@ import { commentMarkdown } from '../../comments/readable-comment';
 import { expectedAuthor } from '../../github/identity/office-authors';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { protectedPlanning } from '../pipeline/planning-reroute';
+import { requireVerifiedWithheldBlock } from '../recovery/owner-completion/settled-writes';
 import type { Execute } from '../board/project-graphql';
 import type { Store } from '../../store/store';
 import type { EffectIntent, TicketJob } from '../../../src/shared';
@@ -39,7 +40,10 @@ export function retirePreparedStopComment(store: Store, job: TicketJob, card: St
 
 export async function commentOnStop(store: Store, execute: Execute, job: TicketJob, card: StoppedCard, guard: () => void, owner?: CurrentOwner) {
     const { key, id, issuePath, target } = stopCommentIdentity(store, job, card);
-    if (protectedPlanning(job) && !store.getEffect(id)?.dispatchedAt) return false;
+    const dispatched = store.getEffect(id)?.dispatchedAt;
+    if (protectedPlanning(job) && !dispatched) return false;
+    const withheld = card.commentWithheld && !dispatched;
+    if (withheld) requireVerifiedWithheldBlock(store, job, card);
     const resolvedLink = () => {
         const note = store.getEffect(id);
         return (!note || note.status === 'prepared' && !note.dispatchedAt) && restoredLinkCard(store, job, card);
@@ -49,7 +53,7 @@ export async function commentOnStop(store: Store, execute: Execute, job: TicketJ
         retirePreparedStopComment(store, job, card);
         return true;
     }
-    if (card.commentWithheld && !store.getEffect(id)?.dispatchedAt) return true;
+    if (withheld) return true;
     const assertCurrent = () => {
         guard();
         if (linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
