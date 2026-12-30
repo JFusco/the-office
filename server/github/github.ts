@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadAttempt } from '../scheduling/read-observation';
 import { workflowComparison } from './workflow-comparison';
 import { projectOwnerQuery } from '../triage/github-cutoff';
 import { boardStatusIdentity, issueBoardValue } from './issue-board-value';
 import { command } from '../workers/process';
 import type { Store } from '../store/store';
-import type { GitHubBoard, GitHubPR, GitHubState, Ticket } from '../../src/shared';
+import { githubInventoryMatchesProject, type GitHubBoard, type GitHubPR, type GitHubState, type Ticket } from '../../src/shared';
 import { withGitHubSource } from './call-scope';
 import { listedOpenIssues } from './open-issue-list';
 import { readOpenPRs } from './pr-observation-graphql';
@@ -16,6 +17,7 @@ import { heldBy, quotaCheck, type QuotaCheck } from './quota-hold';
 import { boardReadFailure } from './board-read-failure';
 import { PRInventoryError } from './pr-inventory-error';
 import { rememberSupersededProofs } from '../knowledge/sharing/committed-proof';
+import { rememberProviderRecoverySuccess } from '../conversations/provider-refresh';
 
 export class GitHubMonitor {
   polling=false;
@@ -89,8 +91,11 @@ export class GitHubMonitor {
   }
   private async observe(attempt?:ReadAttempt){
     if(this.polling)return;this.polling=true;
+    const {id:project,repository}=this.store.project;
+    const origin={project,repository,...(attempt?.requestId && {requestId:attempt.requestId})};
     const standing=this.store.state.github&&{status:this.store.state.github.status,error:this.store.state.github.error};
     const prior=this.store.state.github??={status:'idle',observedAt:'',error:'',issues:[],prs:[],runs:[]};
+    const predecessor=githubInventoryMatchesProject({github:prior,project:this.store.project})?prior:undefined;
     prior.status='working';this.store.save();
     const check=quotaCheck(this.store.project,this.quota);
     try{
@@ -113,10 +118,10 @@ export class GitHubMonitor {
         return graphqlPR(pr);
       });
       const issues:any[]=listed??(check(),await this.api('issues?state=open&per_page=100',true));
-      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(prior.prs,new Set(openPRs.map(p=>p.number)),(path,paginate)=>this.api(path,paginate),check,checks)];
+      const prs:GitHubPR[]=[...openPRs,...await terminalPRs(predecessor?.prs??[],new Set(openPRs.map(p=>p.number)),(path,paginate)=>this.api(path,paginate),check,checks)];
       const observedAt=new Date().toISOString();
       const allIssues=issues.filter((i:any)=>!i.pull_request);
-      for(const old of prior.issues)if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}
+      for(const old of predecessor?.issues??[])if(old.state==='open'&&!allIssues.some((i:any)=>i.number===old.number)){check();allIssues.push(await this.api(`issues/${old.number}`));}
       // A refused board page has already started the shared hold, so the check below holds; the refusal is still a
       // failed read of this observation, recorded with the board's diagnostic, and later held polls keep it.
       let boardRefusal:string|undefined;
@@ -126,10 +131,12 @@ export class GitHubMonitor {
         if(heldBy(e)&&board?.error&&boardRefusal!==undefined)throw new Error(board.error.includes(boardRefusal)?board.error:`${boardRefusal} ${board.error}`);
         throw e;
       }
-      const state:GitHubState={status:'idle',observedAt,error:'',prs,checkProvenance:checks.byPR,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
+      const state:GitHubState={status:'idle',observedAt,inventoryOrigin:origin,error:'',prs,checkProvenance:checks.byPR,board,issues:allIssues.map((i:any)=>({number:i.number,key:`GH-${i.number}`,title:i.title,state:i.state,url:i.html_url,updatedAt:i.updated_at})),
         runs:runs.workflow_runs.map((r:any)=>({id:r.id,workflowId:r.workflow_id,comparison:workflowComparison(r),name:r.name||r.display_title,status:r.status,conclusion:r.conclusion||'',head:r.head_sha,branch:r.head_branch,event:r.event,attempt:r.run_attempt,url:r.html_url,createdAt:r.created_at,updatedAt:r.updated_at,startedAt:r.run_started_at||''}))};
+      if(!attempt&&!board?.error)state.directObservation={project,repository,observedAt};
       rememberSupersededProofs(this.store, [...prior.runs, ...state.runs]);
       this.store.state.github=state;
+      if(state.directObservation)rememberProviderRecoverySuccess(this.store.state,this.store.project,this.store.clock.now());
       for(const issue of state.issues){
         const existing=this.store.state.tickets.find(t=>t.key===issue.key);
         if(existing){Object.assign(existing,{summary:issue.title,status:issue.state,updated:issue.updatedAt,observedAt});continue;}
@@ -143,6 +150,10 @@ export class GitHubMonitor {
       if(heldBy(e)){if(standing)Object.assign(prior,standing);else delete this.store.state.github;throw e;}
       if(attempt)attempt.read='failed';
       prior.status='blocked';prior.error=String(e);
+      prior.failureOrigin=origin;
+      delete prior.mailboxQuotaUntil;
+      if(attempt)delete prior.directFailure;
+      else prior.directFailure={project,repository,id:randomUUID()};
       if(e instanceof PRInventoryError)prior.observationFailure='pr-inventory';else delete prior.observationFailure;
       this.store.state.github=prior;this.store.emit('github-blocked',prior.error,'pm');
     }

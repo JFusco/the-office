@@ -39,6 +39,9 @@ import { checkoutFixture } from '../delivery/support/checkout-fixture';
 import { cleanupFakes } from '../delivery/support/fake-github';
 import { Agents } from '../../../server/workers/agents';
 import { outboxSummary } from '../../../src/conversations/outbox-summary';
+import { providerWall } from '../../../src/scene/provider-wall';
+import { providerNotice } from '../../../src/work/ProviderObservation';
+import { projectOutbox } from '../../../server/conversations/outbox';
 import { conversationRecheck } from '../../../src/conversations/recheck';
 import { save as saveInitiative, teamFor } from '../../../server/initiative/records';
 import { timeReport } from '../../../src/timing/timing';
@@ -752,8 +755,11 @@ test('the monitor can return normally on timeout, hold or concurrent polling wit
     }, { hold: () => held ? { until: '2027-01-01T00:00:00Z' } : undefined });
     const coordinator = new Coordinator(s, engine, engine.execute);
     vi.spyOn(engine.github, 'board').mockResolvedValue(undefined);
+    const action = () => s.state.outbox.find(item => item.id === 'github');
     const read = async () => {
         const request = enqueueRequest(s, 'refresh');
+        expect(request.providerRefresh).toMatchObject({ project: s.project.id, provider: 'github', repository: s.project.repository });
+        if (s.state.github?.error) expect(action()).toMatchObject({ status: 'watching', observation: { state: 'queued' } });
         const claim = s.claimWork({ projectId: s.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', 'refresh', 'operations')!;
         await withAssignment(claim, 'operations', () => executeRequest(s, engine, coordinator, request));
         s.finishClaim(claim.id, 'completed');
@@ -763,14 +769,25 @@ test('the monitor can return normally on timeout, hold or concurrent polling wit
     };
     expect(await read()).toMatchObject({ outcome: 'failed', observedAt: null });
     expect(s.state.github).toMatchObject({ status: 'blocked', observedAt: prior, error: expect.stringContaining('timeout') });
+    expect(action()).toMatchObject({ title: 'GitHub timed out', observation: { state: 'failed', observedAt: prior } });
+    const project = s.state.project!;
+    const switched = { ...s.state, project: { ...project, repository: 'other/repository' } };
+    expect(projectOutbox(switched).some(item => item.id === 'github')).toBe(false);
+    expect(providerNotice(switched)).toBeUndefined();
+    expect(outboxSummary(switched).count).toBe(0);
+    expect(providerWall(switched).status).toBe('No data');
+    expect(providerNotice({ ...switched, project })?.title).toBe('GitHub timed out');
     held = true;
     expect(await read()).toMatchObject({ outcome: 'deferred', observedAt: null });
+    expect(action()).toMatchObject({ status: 'watching', observation: { state: 'quota', observedAt: prior } });
     held = false;
     engine.github.polling = true;
     expect(await read()).toMatchObject({ outcome: 'unknown', observedAt: null });
+    expect(action()).toMatchObject({ observation: { state: 'unknown', observedAt: prior } });
     expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(true);
     engine.github.polling = timeout = false;
     expect(await read()).toMatchObject({ outcome: 'fresh', observedAt: s.state.github.observedAt });
+    expect(action()).toMatchObject({ status: 'resolved', observation: { state: 'fresh', observedAt: s.state.github.observedAt } });
     expect(providerErrors(observe(s)).some(row => row.subject.id === 'github')).toBe(false);
 });
 
@@ -825,7 +842,7 @@ test.each([
     expect(coordinator.state.listener.error).toBe(observationThrows ? 'Error: PR observation interrupted' : '');
 });
 
-test('an Azure refresh with a failed build timeline reports partial and retains cached stages', async () => {
+test.each([true, false])('an Azure timeline failure retains its cached stages with independent timing evidence %s', async known => {
     const s = store('cec'), engine = new Engine(s), coordinator = new Coordinator(s, engine);
     engine.busy = true; // Keep follow-up delivery work outside this read fixture.
     const { container } = azureBinding(s.project).deployment;
@@ -857,14 +874,28 @@ test('an Azure refresh with a failed build timeline reports partial and retains 
             expect(request).toMatchObject({ status: 'completed', observation: { outcome, observedAt: at } });
             expect(s.state.azure).toMatchObject({ observedAt: at, deployed: [{ healthy: true }] });
         };
-        await refresh('2026-12-12T18:33:00.000Z', 'fresh');
+        const original = '2026-12-12T18:33:00.000Z';
+        await refresh(original, 'fresh');
         const cached = s.state.azure.builds[0].stages;
         expect(cached).toMatchObject([{ id: 'cached' }]);
+        expect(s.state.azure.builds[0].timingObservedAt).toBe(original);
+        if (!known) {
+            delete s.state.ciHistory![0].timingObservedAt;
+            delete s.state.azure.builds[0].timingObservedAt;
+        }
         stage = '';
-        await refresh('2026-12-12T18:36:00.000Z', 'partial');
-        expect(s.state.azure.builds[0]).toMatchObject({ stages: cached, timingError: expect.stringContaining('Timeline unavailable') });
+        const action = () => s.state.outbox.find(item => item.id === 'azure');
+        for (const at of ['2026-12-12T18:36:00.000Z', '2026-12-12T18:37:00.000Z']) {
+            await refresh(at, 'partial');
+            expect(s.state.azure.builds[0]).toMatchObject({ stages: cached, timingError: expect.stringContaining('Timeline unavailable') });
+            expect(s.state.azure.builds[0].timingObservedAt).toBe(known ? original : undefined);
+            expect(action()).toMatchObject({ status: 'watching',
+                observation: { scope: 'timing', state: 'failed', observedAt: known ? original : '' },
+                detail: expect.stringContaining(known ? '1:33:00 PM EST' : 'No successful check is recorded.') });
+        }
         stage = 'new';
         await refresh('2026-12-12T18:39:00.000Z', 'fresh');
+        expect(action()).toMatchObject({ status: 'resolved', observation: { state: 'fresh', observedAt: '2026-12-12T18:39:00.000Z' } });
         expect(s.state.azure.builds[0]).toMatchObject({ stages: [{ id: 'new' }], timingError: '' });
     } finally {
         vi.useRealTimers();

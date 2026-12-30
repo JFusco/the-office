@@ -488,8 +488,14 @@ test('a routine watch beside a real recovery: only the recovery is counted, and 
 });
 test('one failed project refresh is retried by Ellis; Morgan is told only after three in a row', async () => {
     const a = setup(), start = 1793221200000;
-    a.state.github = { error: 'Worker exited with surviving subprocesses; effects require reconciliation' } as any;
+    const project = a.state.project!;
+    const origin = { project: project.id, repository: project.repository };
+    a.state.github = { error: 'Worker exited with surviving subprocesses; effects require reconciliation',
+        directFailure: { ...origin, id: 'direct-failure' } } as any;
     await a.it.tick(new Date(start), true);
+    const refresh = a.state.coordination!.requests!.find(request => request.action === 'refresh')!;
+    expect(a.state.it!.recoveries['project-progress']).toMatchObject({ requestId: refresh.id,
+        providerRefresh: { ...origin, provider: 'github' }, providerFailure: { kind: 'direct', id: 'direct-failure' } });
     expect(a.state.it!.reports.at(-1)!.followUps.find(f => f.id === 'project-progress')).toMatchObject({ owner: 'IT' });
     expect(a.state.it!.status).toBe('retrying');
     // Each queued refresh finishes and the same error is still there.

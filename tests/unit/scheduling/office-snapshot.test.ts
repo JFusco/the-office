@@ -10,6 +10,7 @@ import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { Coordinator, coordination } from '../../../server/scheduling/coordination';
 import { SessionBridge } from '../../../server/workers/session-bridge';
 import { officeCapacity, projectById } from '../../../server/office/projects';
+import { projectReadiness } from '../../../server/office/readiness';
 import { conversationRecheck } from '../../../src/conversations/recheck';
 
 const stores: Store[] = [], roots: string[] = [];
@@ -40,6 +41,23 @@ test('a competing delivery claim removes the pilot offer from the current snapsh
     expect(value.snapshot('cec').pilotResumes).not.toHaveProperty('CEC-12');
     store.finishClaim(claim.id, 'completed');
     expect(value.snapshot('cec').pilotResumes).toHaveProperty('CEC-12');
+});
+
+test('health reports the age of each project’s own inventory, including other projects in the same response', () => {
+    const offices = office(['brain', 'cec']);
+    const first = offices.get('brain').store, second = offices.get('cec').store;
+    const observedAt = '2026-11-24T14:10:00Z', now = Date.parse(observedAt) + 60000;
+    const github = first.state.github = { status: 'idle', observedAt, error: '', issues: [], runs: [], prs: [] };
+    const azure = second.state.azure;
+    azure.observedAt = observedAt;
+    const read = () => [...offices.entries.values()].map(entry => projectReadiness(entry, [], now).providerAgeMs);
+    expect(read()).toEqual([60000, 60000]);
+    Object.assign(github, { inventoryOrigin: { project: first.project.id, repository: 'example/former' } });
+    azure.inventoryOrigin = { project: second.project.id, repository: second.project.repository };
+    expect(read()).toEqual([null, 60000]);
+    Object.assign(github, { inventoryOrigin: { project: first.project.id, repository: first.project.repository } });
+    azure.inventoryOrigin = { project: second.project.id, repository: 'example/former' };
+    expect(read()).toEqual([60000, null]);
 });
 
 test.each([false, true])('the first mailbox alert can be checked across snapshots (saved before submit: %s)', async persist => {

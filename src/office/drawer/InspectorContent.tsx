@@ -1,3 +1,4 @@
+import { providerRecord } from '../../work/ProviderObservation';
 import { ReviewTable } from '../../initiative/ReviewTable';
 import { useRef } from 'react';
 import { Mailbox } from '../../work/Mailbox';
@@ -64,6 +65,7 @@ export function InspectorContent(props: InspectorProps) {
         <ServiceHealthPanel
           project={snapshot.project?.id}
           liveIT={snapshot.it}
+          observation={providerRecord(snapshot)}
           onChat={() => onSelect({ kind: 'chat', role: 'it' })}
         />
       ) : null}

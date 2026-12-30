@@ -3338,8 +3338,9 @@ an answer that cannot have changed.
   covers, fails before any further check page. A read failure, including partial `errors` or a timeout,
   keeps the prior rows and observation time, sets the status to `blocked`, and records the current error.
   A quota deferral keeps the prior rows and observation time and restores the prior status and error.
-  The Outbox keeps the original inventory error and shows the next normal poll as the action. The
-  same item records recovery when a coherent poll publishes. IT retains project-progress ownership.
+  The Outbox keeps the original inventory error, the last successful check and the current check
+  state. It names a next check only when IT has one scheduled. The same item records recovery when
+  a coherent poll publishes. IT retains project-progress ownership.
   Only a complete inventory is published, and nothing is cached.
   `server/github/pr-observation-shape.ts` gives each PR the REST-built shape: REST casing,
   `[bot]` logins, three-valued `mergeable`, links from closing directives in the full body before it is
@@ -3993,6 +3994,14 @@ Quota deferrals, failed reads retaining prior data, partial reads and unknown ou
 distinct. Historical requests without proof remain unknown. Poll coverage records the assignment
 read, bot adoption and PR observation separately. A returned handler does not prove publication
 or any other write. Each Effect keeps its own read-back requirement.
+
+The Outbox, project work and Service health show one observation for the selected provider,
+project and repository. An IT handoff keeps the last successful time visible while a check
+is queued, running, deferred for quota or unsuccessful. Only a newer confirmed observation
+of the affected data clears the warning. For staging, the deployment time matters even
+when newer builds are available. A GitHub mailbox check can verify the same data directly.
+Account probes and assignment polls cannot clear a data warning. Informational checks
+do not count as decisions, and only credential evidence prompts sign-in advice.
 
 Use `GET /api/office?project=<project>&diagnostics=1` for that project's latest completed or
 stopped reads, nonterminal work across all lanes, active claims, runnable queue, waits, outstanding

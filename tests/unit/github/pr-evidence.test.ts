@@ -141,6 +141,34 @@ test('a merge and a close leave the inventory once, through one terminal REST re
     expect([s.state.github!.prs, p.restCalls.filter(path => FOUR_FAMILIES.test(path))]).toEqual([[], []]);
 });
 
+test.each(['foreign', 'matching', 'historical'] as const)('only matching or historical predecessors get terminal reads (%s inventory)', async origin => {
+    const s = store();
+    const p = provider(s, () => [], () => ({ 22: { ...pr22.rest, detail: { ...pr22.rest.detail, state: 'closed' } } }));
+    const identity = { project: s.project.id, repository: s.project.repository };
+    const issue = { number: 991, key: 'GH-991', title: 'Predecessor', state: 'open', url: '', updatedAt: '' };
+    const inventoryOrigin = origin === 'historical' ? undefined : { ...identity, repository: origin === 'foreign' ? 'other/old' : identity.repository };
+    s.state.github = { status: 'idle', error: '', observedAt: MERGED, inventoryOrigin, issues: [issue], prs: [FROZEN_GOLDEN[0]], runs: [] };
+    let fail = origin === 'foreign';
+    const monitor = new GitHubMonitor(s, async (program, args, options) => {
+        if (fail && args[1]?.includes('actions/runs')) throw new Error('New repository unavailable');
+        if (args[1]?.endsWith('/issues/991')) {
+            p.restCalls.push('issues/991');
+            if (origin === 'foreign') throw new Error('Issue belongs to another repository');
+            return JSON.stringify({ ...issue, state: 'closed' });
+        }
+        return p.execute(program, args, options);
+    });
+    if (fail) {
+        await monitor.poll();
+        expect(s.state.github).toMatchObject({ status: 'blocked', inventoryOrigin, issues: [issue], prs: [FROZEN_GOLDEN[0]] });
+        fail = false;
+    }
+    await monitor.poll();
+    expect(s.state.github).toMatchObject({ status: 'idle', error: '', inventoryOrigin: identity });
+    const terminal = p.restCalls.filter(path => path === 'issues/991' || path === 'pulls/22');
+    expect(terminal).toEqual(origin === 'foreign' ? [] : ['pulls/22', 'issues/991']);
+});
+
 test('the terminal merged row is the one the notice marker reads, on the poll that observed the merge', async () => {
     let open = [pr22.graphql];
     const rest: Record<number, RestPR> = {};
@@ -265,11 +293,15 @@ test('transient open-count inconsistency retains the snapshot during the next po
         if (kind === 'root' && variables.after) body.data.repository.pullRequests.totalCount++;
         return body;
     }).monitor.poll();
-    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    const failed = { ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory',
+        failureOrigin: { project: s.project.id, repository: s.project.repository },
+        directFailure: { project: s.project.id, repository: s.project.repository, id: expect.any(String) } };
+    expect(s.state.github).toEqual(failed);
+    const failedAttempt = s.state.github!.directFailure;
     const saved = () => s.state.outbox.find(action => action.id === 'github');
     const served = () => currentOutbox(s).find(action => action.id === 'github');
-    const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: legacyPRInventoryCountError,
-        createdAt: '2026-12-03T21:32:44.395Z', updatedAt: '2026-12-03T21:32:44.395Z', nextAction: expect.stringContaining('next normal GitHub poll') };
+    const open = { id: 'github', status: 'open', title: 'GitHub open PR count changed or was missing', detail: expect.stringContaining(legacyPRInventoryCountError),
+        createdAt: '2026-12-03T21:32:44.395Z', updatedAt: '2026-12-03T21:32:44.395Z', nextAction: 'A successful check is still needed.' };
     expect(saved()).toMatchObject(open);
 
     const providerRead = provider(s, inventory).execute;
@@ -284,11 +316,11 @@ test('transient open-count inconsistency retains the snapshot during the next po
     const refreshing = monitor.poll();
     try {
         expect(s.state.github?.status).toBe('working');
-        expect(served()).toMatchObject(open);
+        expect(served()).toMatchObject({ ...open, status: 'watching', nextAction: 'A new check is in progress.' });
         expect(saved()).toMatchObject(open);
     } finally { release(); }
     expect(await refreshing).toEqual({ until });
-    expect(s.state.github).toEqual({ ...before, status: 'blocked', error: legacyPRInventoryCountError, observationFailure: 'pr-inventory' });
+    expect(s.state.github).toEqual({ ...failed, directFailure: failedAttempt });
     expect(served()).toMatchObject(open);
 
     defer = false;
@@ -301,8 +333,10 @@ test('transient open-count inconsistency retains the snapshot during the next po
     try { await monitor.poll(); } finally { event.mockRestore(); }
     expect(s.state.github).toMatchObject({ status: 'idle', observedAt: '2026-12-03T21:34:04.375Z', error: '' });
     expect(s.state.github?.observationFailure).toBeUndefined();
-    expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub PR inventory recovered', updatedAt: '2026-12-03T21:34:04.515Z',
-        nextAction: 'A normal GitHub poll published a verified snapshot.' });
+    expect(s.state.github?.failureOrigin).toBeUndefined();
+    expect(s.state.github?.directFailure).toBeUndefined();
+    expect(saved()).toMatchObject({ ...open, status: 'resolved', title: 'GitHub data refreshed', updatedAt: '2026-12-03T21:34:04.515Z',
+        nextAction: 'Last successful check Dec 3, 2026 at 4:34:04 PM EST.' });
     expect(served()).toEqual(saved());
 });
 

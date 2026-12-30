@@ -3,19 +3,26 @@ import { jiraBinding } from '../office/project-bindings';
 import { randomUUID } from 'node:crypto';
 import { ingest } from './workflow';
 import { enumerateIntakeList } from './intake-enumeration';
-import { type Ticket } from '../../src/shared';
+import { githubFailureMatchesProject, githubInventoryMatchesProject, pendingMailForProject, type Ticket } from '../../src/shared';
+import { pendingGitHubMailbox } from '../../src/work/github-mailbox';
+import { currentOutbox } from '../conversations/current-outbox';
 import type { Engine } from '../scheduling/engine';
 
 export function requestMail(this: Engine, scheduled = false) {
-    if (this.store.state.paused)
+    const { state, project } = this.store;
+    if (state.paused)
         throw new Error('The office is paused');
-    const prior = this.store.state.pendingMail;
-    this.store.state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID() };
-    // Intake is read-only. A deliberate new check supersedes the old read error,
-    // but does not claim a successful mailbox observation until it completes.
-    if (this.store.state.intake.status === 'blocked') {
-        this.store.state.intake.status = 'idle';
-        this.store.state.intake.error = '';
+    const prior = pendingMailForProject({ pendingMail: state.pendingMail, project });
+    state.pendingMail = { scheduled: scheduled || !!prior?.scheduled, requestedAt: prior?.requestedAt || new Date().toISOString(), id: prior?.id || randomUUID(),
+        ...(project.provider === 'github' && { github: { project: project.id, repository: project.repository } }) };
+    if (state.intake.status === 'blocked') {
+        if (project.provider === 'github') {
+            if (pendingGitHubMailbox(state, this.store.clock.now().getTime()))
+                state.intake.githubFailure ??= { project: project.id, repository: project.repository, since: githubInventoryMatchesProject({ github: state.github, project }) ? state.intake.lastChecked : '' };
+        } else {
+            state.intake.status = 'idle';
+            state.intake.error = '';
+        }
     }
     if (!prior)
         this.store.emit('mail-check-queued', 'Morgan will check the mailbox when the current ticket finishes.', 'pm');
@@ -27,8 +34,13 @@ export async function drainMail(this: Engine) {
     const pending = this.store.state.pendingMail;
     if (!pending || this.store.state.paused || this.busy || this.agents.active.size || this.store.state.intake.status === 'working' || this.store.state.nightlyDispatching)
         return false;
+    const project = this.store.project;
     this.store.state.pendingMail = undefined;
-    this.store.save();
+    if (!pendingMailForProject({ pendingMail: pending, project })) {
+        this.store.save();
+        return true;
+    }
+    if (project.provider !== 'github') this.store.save();
     await this.checkMail(pending.scheduled);
     return true;
 }
@@ -39,13 +51,34 @@ export async function checkMail(this: Engine, scheduled = false) {
     if (this.store.state.intake.status === 'working')
         return;
     if (this.store.project.provider === 'github') {
-        // Under a GitHub quota hold nothing is read, and the mailbox mirrors the observation the deferral left standing,
-        // with its time and any error. Before a first observation there is nothing to mirror and nothing changes.
-        if (await this.github.poll() && !this.store.state.github)
-            return;
-        const g = this.store.state.github!;
-        this.store.state.intake = { ...this.store.state.intake, status: g.error ? 'blocked' : 'idle', lastChecked: g.observedAt, error: g.error };
+        const { state, project } = this.store, intake = state.intake;
+        const firstFailure = pendingGitHubMailbox(state, this.store.clock.now().getTime());
+        if (firstFailure) {
+            intake.githubFailure ??= { project: project.id, repository: project.repository, since: githubInventoryMatchesProject({ github: state.github, project }) ? intake.lastChecked : '' };
+            intake.status = 'working';
+        }
         this.store.save();
+        try {
+            const held = await this.github.poll();
+            const github = state.github;
+            if (held) {
+                if (firstFailure) intake.githubFailure!.quotaUntil = held.until;
+                else if ((github?.error && githubFailureMatchesProject(state)) ||
+                    (github?.board?.error && githubInventoryMatchesProject(state))) github.mailboxQuotaUntil = held.until;
+                return;
+            }
+            if (!github || github.status === 'working' || !githubFailureMatchesProject(state) ||
+                firstFailure && pendingGitHubMailbox(state, this.store.clock.now().getTime())) return;
+            // A GitHub mailbox mirrors the provider's observation and its successful timestamp.
+            const lastChecked = githubInventoryMatchesProject(state) ? github.observedAt : '';
+            Object.assign(intake, { status: github.error ? 'blocked' : 'idle', lastChecked, error: github.error });
+            if (github.error) intake.githubFailure = { project: project.id, repository: project.repository, since: lastChecked };
+            else delete intake.githubFailure;
+        } finally {
+            if (intake.status === 'working') intake.status = 'blocked';
+            if (firstFailure) state.outbox = currentOutbox(this.store);
+            this.store.save();
+        }
         return;
     }
     this.store.state.intake.status = 'working';

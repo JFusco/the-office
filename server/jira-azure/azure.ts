@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadAttempt } from '../scheduling/read-observation';
 import { azureBinding } from '../office/project-bindings';
 import type { AzureBinding } from '../office/project-bindings-config';
 import { command } from '../workers/process';
 import { sanitize } from '../office/security';
 import { azurePRDescription, collectAzureGoalDocuments } from '../leadership/goal-evidence';
-import type { AzureBuild, AzurePR, OfficeProject } from '../../src/shared';
+import { azureInventoryMatchesProject, type AzureBuild, type AzurePR, type OfficeProject } from '../../src/shared';
 import type { Store } from '../store/store';
 import { buildTiming, timelineTiming, rememberCi } from '../time/ci-timing';
 import { archiveOldTaskDetail } from '../time/ci-history-retention';
@@ -26,8 +27,9 @@ export class AzureMonitor {
   constructor(private store:Store){}
   async poll(attempt?:ReadAttempt) {
     if(this.busy)return;this.busy=true;this.store.state.azure.status='working';this.store.save();
+    const project=this.store.project,readOrigin={project:project.id,repository:project.repository};
     try{
-      const project=this.store.project,azure=azureBinding(project),deployment=azure.deployment;
+      const azure=azureBinding(project),deployment=azure.deployment;
       const [rawPrs,rawBuilds]=await Promise.all([
         readAzurePRs(project.repository,args=>az(azure,args,true)),
         az<any[]>(azure,['pipelines','build','list','--top','12'],true)
@@ -44,17 +46,18 @@ export class AzureMonitor {
       const missing=[...new Set(prs.flatMap(p=>p.policies.map(x=>x.buildId)).filter(id=>id&&!rawBuilds.some(b=>b.id===id)))];
       const fetched=await Promise.all(missing.map(id=>az<any>(azure,['pipelines','build','show','--id',String(id)],true)));
       const observeBuild=async(b:any):Promise<AzureBuild>=>{
-        const observedAt=new Date().toISOString(),cached=this.store.state.ciHistory?.find(x=>x.id===b.id);let stages:AzureBuild['stages']=[],timingError='';
+        const observedAt=new Date().toISOString(),cached=this.store.state.ciHistory?.find(x=>x.id===b.id);
+        let stages:AzureBuild['stages']=[],timingError='',timingObservedAt=cached?.timingObservedAt;
         if(b.status==='completed'&&cached?.status==='completed'&&cached.finishedAt===b.finishTime&&cached.result===(b.result||'')&&cached.stages.some(s=>s.id)&&!cached.timingError)stages=cached.stages;
         else{
-          try{const raw=await az<any>(azure,['devops','invoke','--area','build','--resource','timeline','--route-parameters',`project=${azure.project}`,`buildId=${b.id}`,'--api-version','7.1','--http-method','GET'],true);stages=timelineTiming(raw.records||[],observedAt);}
+          try{const raw=await az<any>(azure,['devops','invoke','--area','build','--resource','timeline','--route-parameters',`project=${azure.project}`,`buildId=${b.id}`,'--api-version','7.1','--http-method','GET'],true);stages=timelineTiming(raw.records||[],observedAt);timingObservedAt=observedAt;}
           catch(e){timingError=`Stage/job timing unavailable: ${sanitize(String(e))}`;stages=cached?.stages||[];}
         }
-        return {id:b.id,name:b.definition?.name||'Build',status:b.status,result:b.result||'',commit:b.sourceVersion||'',branch:b.sourceBranch||'',url:buildUrl(project,b.id),stages,...buildTiming(b,observedAt),timingError};
+        return {id:b.id,name:b.definition?.name||'Build',status:b.status,result:b.result||'',commit:b.sourceVersion||'',branch:b.sourceBranch||'',url:buildUrl(project,b.id),stages,...buildTiming(b,observedAt),timingError,timingObservedAt};
       };
       const builds=await readInPairs([...rawBuilds,...fetched],observeBuild);
       const previous=this.store.state.azure;
-      let deployed=previous.deployed;
+      let deployed=azureInventoryMatchesProject({azure:previous,project})?previous.deployed:[];
       let deploymentError='';
       try{
         const appArgs=['--subscription',deployment.subscription,'--resource-group',deployment.resourceGroup,'--name',deployment.containerApp];
@@ -72,16 +75,24 @@ export class AzureMonitor {
       }catch(e){deploymentError=`Running staging version not refreshed: ${sanitize(String(e))}`;}
       rememberCi(project,this.store.state,builds,prs);
       const observedAt=new Date().toISOString();
-      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,prs,builds,deployed,goalDocuments:previous.goalDocuments};
+      const observation={status:deploymentError?'blocked' as const:'idle' as const,observedAt,error:deploymentError,readOrigin,inventoryOrigin:readOrigin,prs,builds,deployed,goalDocuments:previous.goalDocuments,
+        ...(deploymentError&&{failedRefreshId:attempt?.requestId??null,directFailure:attempt?undefined:{id:randomUUID(),at:this.store.clock.now().toISOString()}})};
       const evidence=await collectAzureGoalDocuments({project:this.store.project,state:{...this.store.state,azure:observation},clock:this.store.clock},{projectId:project.id,repository:project.repository,repositoryId:azure.repositoryId,project:azure.project},args=>az(azure,args,true,15000),observedAt);
       this.store.state.azure={...observation,goalDocuments:evidence.documents,goalEvidenceGaps:evidence.gaps};
       archiveOldTaskDetail(this.store.dataRoot,this.store.state,this.store.clock.now());
       // Deployed images are separate from a green pipeline; never infer the running version from a build result.
-      const stateOf=(b:AzureBuild)=>({...b,observedAt:undefined,queueMs:undefined,durationMs:undefined,stages:b.stages.map(s=>({...s,durationMs:undefined}))});
+      const stateOf=(b:AzureBuild)=>({...b,observedAt:undefined,timingObservedAt:undefined,queueMs:undefined,durationMs:undefined,stages:b.stages.map(s=>({...s,durationMs:undefined}))});
       const changed=JSON.stringify(prs)!==JSON.stringify(previous.prs)||JSON.stringify(builds.map(stateOf))!==JSON.stringify(previous.builds.map(stateOf));
       if(changed)this.store.emit('azure-update','Azure PR, build and deployment observations updated');else this.store.save();
       if(attempt){attempt.read=deploymentError||builds.some(build=>build.timingError)?'partial':'fresh';attempt.observedAt=observedAt;}
-    }catch(e){if(attempt)attempt.read='failed';const error=sanitize(String(e));const changed=this.store.state.azure.error!==error;this.store.state.azure.status='blocked';this.store.state.azure.error=error;this.store.save();if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');}
+    }catch(e){
+      if(attempt)attempt.read='failed';
+      const error=sanitize(String(e)), previous=this.store.state.azure;
+      const changed=previous.error!==error;
+      Object.assign(previous,{status:'blocked',error,failedRefreshId:attempt?.requestId ?? null,directFailure:attempt?undefined:{id:randomUUID(),at:this.store.clock.now().toISOString()},readOrigin});
+      this.store.save();
+      if(changed)this.store.emit('azure-blocked','Azure connection needs attention. Previous observations are retained.');
+    }
     finally{this.busy=false;}
   }
 }

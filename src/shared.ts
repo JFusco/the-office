@@ -1,4 +1,4 @@
-import type { Continuation, Prerequisite, QueueTiming, ReconciliationRequest, SchedulerState, ProgressionItem, WorkFailure } from './contracts/work';
+import type { Continuation, HarnessRequest, Prerequisite, QueueTiming, ReconciliationRequest, SchedulerState, ProgressionItem, WorkFailure } from './contracts/work';
 import type { ConfirmedSegment, ObservationGap, TimeLedgerState } from './contracts/timing';
 import type { GoalProgress, DailyCTOSummary } from './contracts/leadership';
 import type { ProjectReadiness } from './contracts/health';
@@ -685,7 +685,23 @@ export interface GitHubRun {
     updatedAt: string;
     startedAt: string;
 }
+interface GitHubReadOrigin {
+    project: string;
+    repository: string;
+    requestId?: string;
+}
+
 export interface GitHubState {
+    /** The repository that supplied the retained inventory. */
+    inventoryOrigin?: GitHubReadOrigin;
+    /** The attempt that published the standing inventory failure. */
+    failureOrigin?: GitHubReadOrigin;
+    /** A held mailbox poll leaves the standing GitHub observation intact. */
+    mailboxQuotaUntil?: string;
+    /** A complete direct observation outside the scheduler, such as a mailbox check. */
+    directObservation?: { project: string; repository: string; observedAt: string };
+    /** Identity of the direct poll that published the standing inventory failure. */
+    directFailure?: { project: string; repository: string; id: string };
     status: Activity;
     observationFailure?: 'pr-inventory';
     observedAt: string;
@@ -1049,6 +1065,7 @@ export interface AzureBuild {
     linkedTickets?: string[];
     relatedPrIds?: number[];
     timingError?: string;
+    timingObservedAt?: string;
     stages: {
         name: string;
         state: string;
@@ -1097,7 +1114,66 @@ export interface AzurePR {
         buildId: number;
     }[];
 }
+export interface ProviderObservation {
+    project: string;
+    provider: 'github' | 'azure';
+    repository: string;
+    requestId?: string;
+    directFailureId?: string;
+    buildId?: number;
+    pendingTimings?: { buildId: number; observedAt: string; since: string }[];
+    scope: 'inventory' | 'board' | 'staging' | 'timing';
+    state: 'queued' | 'working' | 'quota' | 'failed' | 'unknown' | 'fresh';
+    observedAt: string;
+    since: string;
+    owner?: 'IT' | 'Morgan';
+    needsYou: boolean;
+}
+
+export function actionMatchesProject(action: HumanAction, project: OfficeSnapshot['project']) {
+    if (!githubOriginMatchesProject(action.githubMailbox, project)) return false;
+    const read = action.observation;
+    return !read || !!project && read.project === project.id && read.provider === project.provider && read.repository === project.repository;
+}
+
+function githubOriginMatchesProject(origin: GitHubReadOrigin | undefined, project: OfficeSnapshot['project']) {
+    return !origin || project?.provider === 'github' && origin.project === project.id && origin.repository === project.repository;
+}
+
+export function githubFailureMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
+    return githubOriginMatchesProject(github?.failureOrigin ?? github?.directFailure, project);
+}
+
+export function pendingMailForProject({ pendingMail, project }: Pick<OfficeSnapshot, 'pendingMail' | 'project'>) {
+    return githubOriginMatchesProject(pendingMail?.github, project) ? pendingMail : undefined;
+}
+
+export function githubInventoryMatchesProject({ github, project }: Pick<OfficeSnapshot, 'github' | 'project'>) {
+    return githubOriginMatchesProject(github?.inventoryOrigin ?? github?.directObservation ??
+        github?.failureOrigin ?? github?.directFailure, project);
+}
+
+function azureOriginMatchesProject(origin: OfficeSnapshot['azure']['readOrigin'], project: OfficeSnapshot['project']) {
+    return !origin || project?.provider === 'azure' && origin.project === project.id && origin.repository === project.repository;
+}
+
+export function azureInventoryMatchesProject({ azure, project }: Pick<OfficeSnapshot, 'azure' | 'project'>) {
+    // Older inventories can lack an origin. An absent inventory has no data to attribute.
+    return !!azure && azureOriginMatchesProject(azure.inventoryOrigin, project);
+}
+
+export function azureReadMatchesProject({ azure, coordination, project }: Pick<OfficeSnapshot, 'azure' | 'coordination' | 'project'>) {
+    if (!azure) return false;
+    const binding = azure.failedRefreshId
+        ? coordination?.requests?.find(row => row.id === azure.failedRefreshId)?.providerRefresh
+        : undefined;
+    return (!binding || binding.provider === 'azure' && azureOriginMatchesProject(binding, project)) &&
+        azureOriginMatchesProject(azure.readOrigin, project);
+}
+
 export interface HumanAction {
+    observation?: ProviderObservation;
+    githubMailbox?: { project: string; repository: string };
     delivery?: import('./contracts/ticket-progress').DeliveryProgress;
     /** An adoption decision folded into this otherwise independent delivery item. */
     adoptionDecision?: true;
@@ -1335,6 +1411,8 @@ export interface OfficeSnapshot {
         id?: string;
         scheduled: boolean;
         requestedAt: string;
+        /** This intent may only run for the GitHub repository that queued it. */
+        github?: { project: string; repository: string };
     };
     mode: 'live' | 'demo';
     intake: {
@@ -1342,6 +1420,8 @@ export interface OfficeSnapshot {
         lastChecked: string;
         error: string;
         schedule: string;
+        /** A mailbox failure awaiting its first matching GitHub observation. */
+        githubFailure?: { project: string; repository: string; since: string; quotaUntil?: string };
     };
     agents: Agent[];
     tickets: Ticket[];
@@ -1377,6 +1457,13 @@ export interface OfficeSnapshot {
         status: Activity;
         observedAt: string;
         error: string;
+        /** The project and repository read by the latest completed attempt, including failures. */
+        readOrigin?: { project: string; repository: string };
+        /** A failed attempt keeps the last inventory and its original repository together. */
+        inventoryOrigin?: { project: string; repository: string };
+        /** Null identifies a failure outside a scheduled refresh. */
+        failedRefreshId?: string | null;
+        directFailure?: { id: string; at: string };
         builds: AzureBuild[];
         prs: AzurePR[];
         goalDocuments?: AzureGoalDocument[];
@@ -1466,6 +1553,12 @@ export interface ITState {
     reports: ITReport[];
     recoveries: Record<string, {
         requestId?: string;
+        /** The refresh target retained after its request is pruned. */
+        providerRefresh?: Pick<NonNullable<HarnessRequest['providerRefresh']>, 'project' | 'provider' | 'repository'>;
+        /** The original failure covered by this project-progress handoff. */
+        providerFailure?: { kind: 'request' | 'direct'; id: string };
+        /** Bound proof that a fresh provider observation ended this project-progress handoff. */
+        providerSuccess?: { project: string; provider: OfficeProject['provider']; repository: string; requestId: string; observedAt: string };
         attempts: number;
         nextAt: string;
         status: 'retrying' | 'needs-human' | 'resolved';

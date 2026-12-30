@@ -6,7 +6,7 @@ import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { deliveryRetryDecisions } from '../delivery/attempts/delivery-retry';
 import type { Store } from '../store/store';
-import { projectOutbox, type BacklogPromotionAction, type WriterReads } from './outbox';
+import { projectOutbox, retainProviderHistory, type BacklogPromotionAction, type WriterReads } from './outbox';
 import { isDeepStrictEqual } from 'node:util';
 import { BACKLOG_PROMOTION, promotionEffects } from '../delivery/intake/backlog-promotion-ledger';
 
@@ -23,10 +23,12 @@ export function currentOutbox(store: Pick<Store, 'db' | 'project' | 'state' | 'c
     } = {}): HumanAction[] {
     const at = store.clock.now();
     let effects: ReturnType<typeof unsettledEffects> | undefined;
-    return projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
+    const outbox = projectOutbox(state, at, freezeReads(store, at), deliveryRetryDecisions(store, at), writerReads,
         message => !!vendorReadbackAction(state, message.actionId, message.id) &&
             vendorReadbackConversationHistory(state, message, effects ??= unsettledEffects(store)),
-        backlogPromotions, { keepAdoptionSeparate, activeWork: () => store.activeClaims().map(claim => claim.work) }, pendingDeliveryChange(store));
+        backlogPromotions, { keepAdoptionSeparate, activeWork: () => store.activeClaims().map(claim => claim.work) },
+        pendingDeliveryChange(store));
+    return state === store.state ? retainProviderHistory(state, outbox) : outbox;
 }
 
 /** Intake refreshes promotion actions from Effects. Other transactions keep the saved projection. */

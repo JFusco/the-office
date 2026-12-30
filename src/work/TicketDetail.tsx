@@ -21,7 +21,7 @@ import {
   mutedCopy,
   noticeIcon,
 } from '../ui';
-import { STAGES, STAGE_LABELS, type OfficeSnapshot, type Ticket, type Evidence, type TicketJob } from '../shared';
+import { azureInventoryMatchesProject, githubInventoryMatchesProject, STAGES, STAGE_LABELS, type OfficeSnapshot, type Ticket, type Evidence, type TicketJob } from '../shared';
 import { ApproachSummary } from './ApproachSummary';
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 
@@ -171,7 +171,7 @@ export function TicketDetail({
           <Tag>{t.status}</Tag>
           {priority}
         </div>
-        {snapshot.github?.board ? (
+        {githubInventoryMatchesProject(snapshot) && snapshot.github?.board ? (
           <p className={mutedCopy}>
             Project lane:{' '}
             {snapshot.github.board.items.find(
@@ -331,7 +331,7 @@ export function TicketDetail({
             {t.prId ? (
               <Link
                 url={
-                  snapshot.azure.prs.find((pr) => pr.id === t.prId)?.url ||
+                  (azureInventoryMatchesProject(snapshot) && snapshot.azure.prs.find((pr) => pr.id === t.prId)?.url) ||
                   t.results['draft-pr']?.evidence.find((e) => e.kind === 'pr')?.url ||
                   '#'
                 }

@@ -1,8 +1,9 @@
+import { providerNotice } from './ProviderObservation';
 import {recoveryLanguage} from './recovery-language';
 import { officeTime } from '../contracts/office-time';
 import { compareDeliveryJobs } from '../contracts/ticket-progress';
 import {useLiveTiming} from '../timing/useLiveTiming';
-import {ROLE_NAMES} from '../shared';
+import {azureInventoryMatchesProject,githubInventoryMatchesProject,ROLE_NAMES} from '../shared';
 import {deliveryRepairProjection} from './delivery-repair-projection';
 import type {OfficeSnapshot,TicketJob} from '../shared';
 import {shortSummary,readinessWait,parkedProviderWait,waitingForCIRepair} from './work-summary';
@@ -34,6 +35,7 @@ function deliveryUpdate(snapshot: OfficeSnapshot, job: TicketJob) {
  return { progress, writer, retrying, current, action, stopNext };
 }
 export function ticketUpdates(snapshot:OfficeSnapshot){
+ const inventory=githubInventoryMatchesProject(snapshot)?snapshot.github:undefined;
  const rows=new Map<string,{key:string;title:string;status:string;phase:string;summary:string;next:string;at:string;workerActive?:boolean}>();
  for(const r of snapshot.coordination?.listener.reviews||[])rows.set(r.key,{key:r.key,title:r.summary,status:r.retry?.nextAt?'retrying':r.status,phase:r.status==='working'?'Morgan’s intake':'Intake',summary:readablePreview(r.detail,160),next:intakeAction(r)||(r.status==='queued'?'Morgan checks this after the current delivery.':r.status==='working'?'Check ownership and choose the next delivery step.':['blocked','interrupted'].includes(r.status)?nextLine(r.owner||ROLE_NAMES.pm):'Intake finished; see delivery or the project pickup rule.'),at:r.endedAt||r.startedAt||r.queuedAt});
  for(const r of rows.values())if(r.status==='working'){
@@ -50,7 +52,7 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
  for(const j of deliveries.values()){
   const { progress, writer, retrying, action, stopNext } = deliveryUpdate(snapshot,j);
   const projectedStop = stopped(j) ? progress : undefined;
-  const title = snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery';
+  const title = snapshot.tickets.find(t=>t.key===j.key)?.summary||inventory?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery';
   if (progress?.phase) {
    const work = progress.workerId && progress.state === 'working' ? snapshot.workLog?.find(w =>
     w.id === progress.workerId && w.requestId === j.id && w.ticket === j.key && w.status === 'running') : undefined;
@@ -131,7 +133,9 @@ export function deliveryJobChanges(before:OfficeSnapshot,after:OfficeSnapshot){
  });
 }
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){
- const observed=snapshot.project?.provider==='github'?snapshot.github?.observedAt:snapshot.azure.observedAt;
+ const notice=providerNotice(snapshot);
+ const observed=snapshot.project?.provider==='github'?
+   (githubInventoryMatchesProject(snapshot)?snapshot.github?.observedAt:undefined):azureInventoryMatchesProject(snapshot)?snapshot.azure.observedAt:undefined;
  const stale=!observed||Date.parse(snapshot.serverTime)-Date.parse(observed)>150000;
  const timed=useLiveTiming(snapshot);
  const all=ticketUpdates(timed),active=all.filter(r=>r.workerActive||['working','watching'].includes(r.status));
@@ -145,8 +149,10 @@ export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(k
      <small className="text-11 font-regular text-muted">Current work and the next step</small>
     </h2>
     <p className="mt-1 text-10 text-freshness">
+     {notice ? [notice.title + '.', notice.detail.split('\n')[0], notice.nextAction].join(' ') : <>
      {observed ? `Project progress checked ${officeTime(observed, 'second')}` : 'Project progress not yet verified'}
      {stale ? ' · Saved view; refresh needed' : ' · Current status'}
+     </>}
     </p>
    </header>
    {rows.map(row => (

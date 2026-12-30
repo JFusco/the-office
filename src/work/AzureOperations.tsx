@@ -1,3 +1,5 @@
+import { ProviderObservation, providerNotice } from './ProviderObservation';
+import { azureInventoryMatchesProject, azureReadMatchesProject } from '../shared';
 import { officeTime } from '../contracts/office-time';
 import { pipelineHeadline, pipelineRows } from './pipeline-view';
 import { PanelHeader } from '../ui/PanelHeader';
@@ -32,6 +34,11 @@ function Link({ url, children }: { url: string; children: React.ReactNode }) {
   );
 }
 export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
+  const notice = providerNotice(snapshot);
+  const matches = azureInventoryMatchesProject(snapshot);
+  const { observedAt, builds, prs, deployed } = matches ? snapshot.azure : { observedAt: '', builds: [], prs: [], deployed: [] };
+  const pipelines = matches ? snapshot.pipelines : undefined;
+  const error = azureReadMatchesProject(snapshot) && snapshot.azure.error;
   return (
     <>
       <PanelHeader icon={<GitPullRequest size={26} />} tone="azure">
@@ -43,32 +50,34 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
       <Button disabled={busy || snapshot.mode === 'demo'} onClick={() => act('refresh-azure')}>
         Refresh Azure
       </Button>
-      <Tag tone={snapshot.azure.error ? 'blocked' : 'waiting'}>
-        {snapshot.azure.observedAt
-          ? `Observed ${officeTime(snapshot.azure.observedAt, 'second')}`
+      {notice ? <ProviderObservation item={notice}/> : <>
+      <Tag tone={error ? 'blocked' : 'waiting'}>
+        {observedAt
+          ? `Observed ${officeTime(observedAt, 'second')}`
           : 'Waiting for the first observation'}
       </Tag>
-      {snapshot.azure.observedAt && Date.now() - Date.parse(snapshot.azure.observedAt) > 150000 ? (
+      {observedAt && Date.now() - Date.parse(observedAt) > 150000 ? (
         <Notice className="mt-5">
           These results may be out of date. Refresh Azure for the latest status.
         </Notice>
       ) : null}
-      {snapshot.azure.error ? (
+      {error ? (
         <Notice className="mt-5">
           <AlertCircle className={noticeIcon} size={16} />
-          <span>{snapshot.azure.error}</span>
+          <span>{error}</span>
         </Notice>
       ) : null}
+      </>}
       <DrawerTopic
         title="Pipelines and runs"
-        detail={pipelineHeadline(pipelineRows(snapshot.pipelines?.items || [], Date.now()))}
+        detail={pipelineHeadline(pipelineRows(pipelines?.items || [], Date.now()))}
       >
-        <PipelineList pipelines={snapshot.pipelines} />
+        <PipelineList pipelines={pipelines} />
         <Section>
           <SectionTitle className="mb-4">
-            Recent pipelines <Count>{snapshot.azure.builds.length}</Count>
+            Recent pipelines <Count>{builds.length}</Count>
           </SectionTitle>
-          {snapshot.azure.builds.slice(0, 8).map((b) => (
+          {builds.slice(0, 8).map((b) => (
             <Card key={b.id}>
               <div className={pipelineHeader}>
                 <strong className="text-11 leading-relaxed">{b.name}</strong>
@@ -85,13 +94,13 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
               <PipelineTiming build={b} anchor={snapshot.liveAnchor} />
             </Card>
           ))}
-          {!snapshot.azure.builds.length ? <p className={mutedCopy}>Builds appear after Azure is connected.</p> : null}
+          {!builds.length ? <p className={mutedCopy}>Builds appear after Azure is connected.</p> : null}
         </Section>
       </DrawerTopic>
-      <DrawerTopic title="Pull requests" detail={snapshot.azure.prs.length}>
+      <DrawerTopic title="Pull requests" detail={prs.length}>
         <Section>
           <SectionTitle className="mb-4">Pull requests</SectionTitle>
-          {snapshot.azure.prs.slice(0, 10).map((p) => (
+          {prs.slice(0, 10).map((p) => (
             <Card key={p.id}>
               <div className={pipelineHeader}>
                 <Link url={p.url}>PR {p.id}</Link>
@@ -114,11 +123,11 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
           ))}
         </Section>
       </DrawerTopic>
-      <DrawerTopic title="Environments" detail={snapshot.azure.deployed.length}>
+      <DrawerTopic title="Environments" detail={deployed.length}>
         <Section>
           <SectionTitle className="mb-4">Running environments</SectionTitle>
-          {snapshot.azure.deployed.length ? (
-            snapshot.azure.deployed.map((d) => (
+          {deployed.length ? (
+            deployed.map((d) => (
               <Card key={d.environment}>
                 <strong className="text-11 leading-relaxed">{d.environment}</strong>
                 <div className="self-start text-10">

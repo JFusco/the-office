@@ -1,4 +1,6 @@
 import { recoveryLanguage } from '../../src/work/recovery-language';
+import { githubCheckActivity } from '../../src/conversations/recheck';
+import { officeTime } from '../../src/contracts/office-time';
 import type { ChangeReader } from './pending-delivery-change';
 import { reservationOutbox } from './reservation-outbox';
 import { linkRepairEpisode, linkRepairPending } from '../delivery/repairs/bot-redo/link-wait';
@@ -25,13 +27,15 @@ import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retr
 import { decidedFor } from '../delivery/attempts/delivery-retry';
 import { hoursReadbackPending } from '../time/readback-pending';
 import { knowledgeOutbox } from '../knowledge/knowledge-outbox';
-import { ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
+import { actionMatchesProject, azureInventoryMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
+import { githubMailboxFailureMatchesProject, pendingGitHubMailbox } from '../../src/work/github-mailbox';
 import { ctoInputRecovered } from './cto-input-resolution';
 import { isSavedPlanFollowup } from '../../src/conversations/saved-plan-followup';
 import { ownerStepItems, sameOwnerSteps } from './owner-step-items';
 import { metadataParkAction } from './metadata-park-action';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
-import { githubProgressAction, resolveGitHubInventoryAction } from './github-progress-action';
+import { providerProgressAction } from './provider-progress-action';
+import { providerRefresh } from './provider-refresh';
 import { capabilityBlockedReviews, latestReviews } from './capability-blocked';
 import { BACKLOG_PROMOTION } from '../delivery/intake/backlog-promotion-ledger';
 import { itRequest, trackedItQuestion } from '../../src/conversations/it-request';
@@ -87,33 +91,37 @@ type ReservationReads = {
 export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: FreezeReads | Pick<FreezeReads, 'unsettled'> | null,
     retries?: RetryReads, writerReads?: WriterReads, vendorHistory?: (message: TeamMessage) => boolean,
     backlogPromotions?: BacklogPromotionAction[], reservationReads?: ReservationReads, pending?: ChangeReader): HumanAction[] {
-    const outbox = (state.outbox || []).map(a => ({ ...a }));
+    const outbox = (state.outbox || []).filter(action => actionMatchesProject(action, state.project)).map(a => ({ ...a }));
     const now = at.toISOString(), current = new Set<string>();
     // Work a harness repair in progress covers is not a person's to read back while that wait holds; its item returns when the wait ends.
     // Without the project's current writes and prerequisites to read, nothing is hidden.
     const freezeReads = reads && 'gated' in reads ? reads : undefined;
     const awaitingRepair = (kind: Parameters<typeof repairFreeze>[1]['kind'], id: string) => !!repairFreeze(state, { kind, id }, at, freezeReads);
     const retryReason = (j: TicketJob) => { const decision = retries?.(j); return decision && decidedFor(decision, j) && ['ineligible', 'exhausted'].includes(decision.state) ? `\nAutomatic retry: ${decision.reason}.` : ''; };
-    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
+    function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string,
+        status: 'open' | 'watching' = 'open', githubMailbox?: HumanAction['githubMailbox']) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
         if (old) {
             delete old.adoptionDecision;
             delete old.reservationDetail;
         }
-        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === 'open' &&
-            old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
+        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === status &&
+            old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps) &&
+            old.githubMailbox?.project === githubMailbox?.project && old.githubMailbox?.repository === githubMailbox?.repository) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
         // and the saved version it came from so independent reads produce the same revision.
         const projectedRevision = id === 'intake' || id === 'github' || /^(maintenance|ticket|question|message):/.test(id)
-            ? { updatedAt: now, value: digest([old?.status, old?.updatedAt, title, detail, role, ticket, url, ownerSteps, nextAction]) }
+            ? { updatedAt: now, value: digest([old?.status, old?.updatedAt, title, detail, role, ticket, url, ownerSteps, nextAction,
+                ...(githubMailbox ? [githubMailbox] : [])]) }
             : undefined;
         if (old)
-            Object.assign(old, { title, detail, role, ticket, url, status: 'open', updatedAt: now, nextAction },
-                ownerSteps && { ownerSteps }, projectedRevision && { projectedRevision });
+            Object.assign(old, { title, detail, role, ticket, url, status, updatedAt: now, nextAction },
+                ownerSteps && { ownerSteps }, projectedRevision && { projectedRevision }, githubMailbox && { githubMailbox });
         else
-            outbox.unshift({ id, title, detail, role, ticket, url, status: 'open', createdAt: now, updatedAt: now,
-                ...(projectedRevision && { projectedRevision }), ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }) });
+            outbox.unshift({ id, title, detail, role, ticket, url, status, createdAt: now, updatedAt: now,
+                ...(projectedRevision && { projectedRevision }), ...(nextAction && { nextAction }), ...(ownerSteps && { ownerSteps }),
+                ...(githubMailbox && { githubMailbox }) });
     }
     // A follow-up with steps only the owner can do is its own item; the others stay joined below.
     const { items: onlyYou, rest: itFollowUps } = ownerStepItems(state.it?.reports.at(-1)?.followUps.filter(f => f.owner === 'You') || []);
@@ -167,20 +175,28 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const r of latest)
         if (!(state.project ? holdReason(state.project, r.key) : topLevelHold(r.key)) && ['blocked', 'interrupted'].includes(r.status) && !r.retry?.nextAt && !capabilityBlocked.includes(r) && !state.coordination?.jobs?.some(j => j.key === r.key && j.pr && j.status !== 'cancelled') && !awaitingRepair('intake', r.id))
             item(`assignment:${r.id}`, `${r.key} intake needs follow-up`, r.detail, 'pm', r.key, r.url);
-    if (state.intake.status === 'blocked' && state.intake.error)
-        item('intake', 'Help Morgan check the mailbox', state.intake.error, 'pm');
-    if (state.azure.status === 'blocked' && state.azure.error && !teamOwnsIT('project-progress'))
-        item('azure', 'Restore the Azure connection', state.azure.error, 'pm');
-    const github = githubProgressAction(state.github);
-    if (github && !teamOwnsIT('project-progress'))
-        item('github', github.title, github.detail, 'pm', '', '', undefined, github.nextAction);
+    const { project, intake } = state;
+    const previous = outbox.find(action => action.id === project?.provider);
+    const observation = providerProgressAction(state, at, previous);
+    const mailbox = (!previous?.observation || previous.status === 'resolved') &&
+        firstGitHubMailbox(state, at);
+    if (mailbox) {
+        item('intake', 'Help Morgan check the mailbox', intake.error, 'pm', '', '', undefined, mailbox.nextAction, mailbox.status, mailbox.binding);
+    } else if (project?.provider !== 'github' && intake.status === 'blocked' && intake.error) {
+        item('intake', 'Help Morgan check the mailbox', intake.error, 'pm');
+    }
+    if (observation && !mailbox) {
+        current.add(observation.id);
+        if (previous) outbox[outbox.indexOf(previous)] = observation;
+        else outbox.unshift(observation);
+    }
     for (const run of state.maintenance?.runs || [])
         if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
             item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);
-        if (t.stage === 'ready-for-staging' && t.results['ready-for-staging']?.outcome === 'passed') {
+        if (t.stage === 'ready-for-staging' && t.results['ready-for-staging']?.outcome === 'passed' && azureInventoryMatchesProject(state)) {
             const pr = state.azure.prs.find(p => p.id === t.prId);
             if (pr?.status === 'completed' && pr.mergeCommit) {
                 const failed = state.azure.builds.find(b => b.commit === pr.mergeCommit && b.result === 'failed');
@@ -268,13 +284,15 @@ ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.r
             job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
                 (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||
                     readinessFollowupVisible(state, job, at, deliveryStops.retries)), reservationReads?.keepAdoptionSeparate);
+    const matchingMailbox = githubMailboxFailureMatchesProject(state) &&
+        (state.github?.error ? githubFailureMatchesProject(state) : githubInventoryMatchesProject(state));
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
         else delete old.maintenanceReadback;
         if (scoped && !current.has(old.id)) old.detail = vendorReadbackDetail(scoped);
-        if (!current.has(old.id) && !github && (old.status === 'resolved' || state.github?.status === 'idle' && !!state.github.observedAt && !state.github.error))
-            resolveGitHubInventoryAction(old);
+        if (old.id === 'github' || old.id === 'azure') continue; // Only a matching provider observation can resolve this row.
+        if (old.githubMailbox && !matchingMailbox) continue;
         if (!current.has(old.id) && old.status !== 'resolved') {
             const retired = state.maintenance?.runs.find(run => run.retirement && (old.id === `maintenance:${run.id}` || old.id === `checkpoint:${run.checkpointId}`));
             if (retired?.retirement) {
@@ -287,6 +305,25 @@ ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.r
     }
     return outbox;
 }
-/** Saves the unfiltered projection. A caller that holds the project's store saves `currentOutbox(store)` instead, which hides what a repair wait holds. */
-export function syncOutbox(state: OfficeSnapshot) { state.outbox = projectOutbox(state); }
-export function openActions(state: OfficeSnapshot): HumanAction[] { return state.outbox.filter(a => a.status === 'open'); }
+
+/** A pending or deferred inventory check cannot replace the first mailbox failure. */
+function firstGitHubMailbox(state: OfficeSnapshot, at: Date) {
+    const { project, intake } = state, failure = intake.githubFailure;
+    if (!project || !pendingGitHubMailbox(state, at.getTime())) return;
+    const check = providerRefresh(state, project, at);
+    const quota = Date.parse(failure?.quotaUntil || '') > at.getTime() ? failure?.quotaUntil : check.quotaUntil;
+    const activity = githubCheckActivity(state);
+    const nextAction = activity === 'queued' ? 'A GitHub check is queued.' :
+        activity === 'working' ? 'A GitHub check is in progress.' :
+            quota ? 'GitHub quota is on hold until ' + officeTime(quota, 'second') + '.' : undefined;
+    return { status: nextAction ? 'watching' as const : 'open' as const, nextAction,
+        binding: { project: project.id, repository: project.repository } };
+}
+/** Keep withheld observations on the durable tray with their original identity and status. */
+export function retainProviderHistory(state: OfficeSnapshot, outbox: HumanAction[]) {
+    return [...outbox, ...(state.outbox || []).filter(action => !actionMatchesProject(action, state.project))];
+}
+export function syncOutbox(state: OfficeSnapshot) { state.outbox = retainProviderHistory(state, projectOutbox(state)); }
+export function openActions(state: OfficeSnapshot): HumanAction[] {
+    return state.outbox.filter(a => a.status === 'open' && actionMatchesProject(a, state.project));
+}

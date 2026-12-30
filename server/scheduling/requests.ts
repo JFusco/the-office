@@ -5,6 +5,7 @@ import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-comple
 import { resumeStaleBaseUpdate, savedStaleBaseWriter } from '../delivery/recovery/stale-base-update';
 import { hasWikiContinuation } from '../delivery/recovery/wiki-base/verify';
 import { readObservation, type ReadAttempt } from './read-observation';
+import { rememberProviderRecoverySuccess } from '../conversations/provider-refresh';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
 import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
@@ -32,7 +33,7 @@ import { recoverDiscovery } from '../delivery/recovery/implementation/discovery-
 import { recoverImplementation } from '../delivery/recovery/implementation/implementation-recovery';
 import { observePrerequisites } from '../delivery/pipeline/dependencies';
 import { jobMayRun } from '../triage/work-authority';
-import type { HarnessRequest } from '../../src/shared';
+import { azureInventoryMatchesProject, githubInventoryMatchesProject, type HarnessRequest } from '../../src/shared';
 import {CloseoutSupervisionProofRef,readCloseoutSupervisionProof} from '../delivery/recovery/closeout/closeout-supervision-proof';
 import {isDeepStrictEqual} from 'node:util';
 import type { Store } from '../store/store';
@@ -76,12 +77,17 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
     const completedDiagnosis = action === 'reconcile-review' && !!head && store.state.coordination?.jobs?.some(job => job.key === key && job.diagnosisReadback?.original === head && job.diagnosisReadback.verdict === 'confirmed');
     const completedIsDuplicate = completedDiagnosis || action === 'reconcile-implementation' && !!head && !!store.state.coordination?.jobs?.some(job=>job.key===key&&job.savedPrerequisiteHandoff?.originalWorkId===head) || action === 'reconcile-activation' || action === 'reconcile-validation' || !!head && (['reconcile-preparation','reconcile-scope-repair'].includes(action) || action === 'reconcile-closeout' && !pendingCleanup);
     const lessonRepository = action === 'file-lesson-issue' ? store.project.repository : undefined;
+    const providerRefresh = action === 'refresh' ?
+        { project: store.project.id, provider: store.project.provider, repository: store.project.repository } : undefined;
     const old = requests.find(request => request.action === action && request.key === key && request.head === head &&
+        (!providerRefresh || !request.providerRefresh || request.providerRefresh.project === providerRefresh.project &&
+            request.providerRefresh.provider === providerRefresh.provider && request.providerRefresh.repository === providerRefresh.repository) &&
         (action !== 'file-lesson-issue' || request.lessonRevision === lessonRevision && request.lessonRepository === lessonRepository && request.lessonCoverageId === lessonCoverageId && request.lessonReadBackOnly === lessonReadBackOnly) &&
         request.boardPreflightId === board?.id && (['queued', 'working'].includes(request.status) || completedIsDuplicate && request.status === 'completed'));
     if (old)
         return old;
     const request: HarnessRequest = { id: crypto.randomUUID(), action, key, head, lane,
+        ...(providerRefresh && { providerRefresh }),
         ...(action === 'file-lesson-issue' ? { lessonRevision, lessonRepository, lessonCoverageId, lessonReadBackOnly } : {}),
         ...(board ? { boardPreflightId: board.id } : {}),
         ...(action === 'reconcile-native-refresh' && admittedAssignees ? { admittedAssignees: [...admittedAssignees] } : {}), requestedAt: store.clock.now().toISOString(), status: 'queued', detail: 'Waiting for scheduler ownership.' };
@@ -121,9 +127,12 @@ export async function executeRequest(store: Store, engine: Engine, coordinator: 
 async function runRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
     if (request.status !== 'queued')
         return;
-    const attempt: ReadAttempt | undefined = request.action === 'refresh' || request.action === 'poll' ? {} : undefined;
+    const attempt: ReadAttempt | undefined = request.action === 'refresh' ? { requestId: request.id } :
+        request.action === 'poll' ? {} : undefined;
     const prior = attempt && (request.action === 'poll' ? store.state.coordination?.listener?.lastCheckedAt :
-        store.project.provider === 'github' ? store.state.github?.observedAt : store.state.azure?.observedAt);
+        store.project.provider === 'github' ?
+            (githubInventoryMatchesProject({ github: store.state.github, project: store.project }) ? store.state.github?.observedAt : undefined) :
+            (azureInventoryMatchesProject({ azure: store.state.azure, project: store.project }) ? store.state.azure.observedAt : undefined));
     if (attempt) delete request.observation;
     request.status = 'working';
     delete request.stop;
@@ -186,9 +195,12 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 }
                 break;
             }
-            case 'refresh':
-                deferred = await engine.observe(attempt);
+            case 'refresh': {
+                const binding = request.providerRefresh, project = store.project;
+                if (!binding || binding.project === project.id && binding.provider === project.provider && binding.repository === project.repository)
+                    deferred = await engine.observe(attempt);
                 break;
+            }
             case 'observe-dependencies':
                 await withGitHubSource('dependency-refresh', () => observePrerequisites(
                     // Under runtime-only triage a dormant job's prerequisite is not read (jobMayRun allows every job otherwise).
@@ -317,7 +329,9 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
         request.stop = stopReason(error, store.state.paused, store.clock.now());
     }
     if (attempt) {
+        if (request.providerRefresh && deferred) request.providerRefresh.quotaUntil = deferred.until;
         request.observation = readObservation(request, store.project.id, currentAssignment()?.claim, store.activeClaims(), prior ?? '', attempt, !!deferred);
+        if (request.action === 'refresh') rememberProviderRecoverySuccess(store.state, store.project, store.clock.now());
         if (request.status === 'completed' && !deferred)
             request.detail = (request.action === 'poll' ? 'Assignment read' : 'Provider read') + ' outcome is ' + request.observation.outcome + '. Independent work needs its own evidence.';
     }

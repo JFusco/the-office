@@ -1,5 +1,6 @@
 import { isCmsVendorStop } from '../contracts/vendor-review-readback';
-import { STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
+import { pendingGitHubMailbox } from '../work/github-mailbox';
+import { actionMatchesProject, githubFailureMatchesProject, pendingMailForProject, STAGE_ROLE, type HumanAction, type OfficeSnapshot, type Role, type TeamMessage } from '../shared';
 import { isSavedPlanFollowup } from './saved-plan-followup';
 import { savedImplementationFollowup } from './saved-implementation-followup';
 
@@ -16,6 +17,21 @@ type Topic = { role: Role; ticket: string; actionId: string };
 const pending = (row: { status: string }) => row.status === 'queued' || row.status === 'working';
 const actionRevision = (action?: HumanAction) => action?.projectedRevision && action.projectedRevision.updatedAt === action.updatedAt
     ? action.projectedRevision.value : action?.updatedAt;
+
+/** The GitHub mailbox and the operations refresh run the same inventory read. */
+export function githubCheckActivity(state: OfficeSnapshot) {
+    const { project } = state;
+    if (project?.provider !== 'github') return;
+    const refreshes = state.coordination?.requests?.filter(row => {
+        const binding = row.providerRefresh;
+        return row.action === 'refresh' && row.lane === 'operations' && !row.key && !row.head && pending(row) &&
+            (!binding || binding.project === project.id && binding.provider === project.provider && binding.repository === project.repository);
+    });
+    if (state.intake.status === 'working' && !state.github?.error && !state.github?.observedAt ||
+        githubFailureMatchesProject(state) && state.github?.status === 'working' ||
+        refreshes?.some(row => row.status === 'working')) return 'working';
+    if (pendingMailForProject(state) || refreshes?.length) return 'queued';
+}
 
 export function originalSlackDelivery(state: OfficeSnapshot, requestId: string) {
     const rows = state.slackDeliveries ?? [];
@@ -38,7 +54,7 @@ function slackBusy(state: OfficeSnapshot, actionId: string, self?: TeamMessage) 
 export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actionId }: Topic, self?: TeamMessage) {
     const { project, coordination } = state;
     if (!project || state.draining) return;
-    const items = state.outbox.filter(row => row.id === actionId);
+    const items = state.outbox.filter(row => row.id === actionId && actionMatchesProject(row, project));
     const action = items[0];
     if (actionId && (items.length !== 1 || action.status !== 'open' || action.ticket !== ticket || action.role !== role)) return;
     const tickets = state.tickets.filter(row => row.key === ticket);
@@ -65,11 +81,13 @@ export function conversationRecheck(state: OfficeSnapshot, { role, ticket, actio
         return route('slack', [delivery.id, delivery.updatedAt]);
     }
     if (!ticket && role === 'pm') {
-        if (actionId === 'github' && project.provider === 'github' && coordination &&
-            state.github?.status === 'blocked' && state.github.error && !requests.some(row => row.action === 'refresh'))
+        const githubReady = project.provider === 'github' && githubFailureMatchesProject(state) && !githubCheckActivity(state);
+        if (actionId === 'github' && githubReady && coordination && state.github?.status === 'blocked' && state.github.error)
             return route('github', [project.repository, state.github.observedAt]);
-        if (actionId === 'intake' && state.intake.status === 'blocked' && state.intake.error && !state.pendingMail)
-            return route('intake', [state.intake.lastChecked]);
+        if (actionId === 'intake' && state.intake.status === 'blocked' && state.intake.error && !pendingMailForProject(state) &&
+            (project.provider !== 'github' || githubReady && pendingGitHubMailbox(state)))
+            return route('intake', project.provider === 'github'
+                ? [project.repository, state.intake.lastChecked] : [state.intake.lastChecked]);
         if (actionId.startsWith('maintenance:') && project.provider === 'github') {
             const runs = state.maintenance?.runs.filter(row => row.id === actionId.slice(12));
             if (runs?.length !== 1) return;
