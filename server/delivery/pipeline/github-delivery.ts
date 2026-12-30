@@ -1,4 +1,5 @@
-import { checkCompetingCheckout } from '../candidate/competing-checkout';
+import { checkCompetingCheckout, CompetingCheckout } from '../candidate/competing-checkout';
+import { assertNoCompetingCheckoutSession } from '../candidate/checkout-ownership';
 import { retainWikiWait } from '../recovery/wiki-base/ownership';
 import { createWikiChecks } from '../recovery/wiki-base/checks';
 import { draftCommentOmitted } from '../publication/link-draft-issue';
@@ -187,7 +188,7 @@ export class GitHubDelivery {
     async continuationGuard(job: TicketJob,reconciliation?:import('../../../src/shared').HarnessRequest) { return continuationGuard.call(this, job, reconciliation); }
     async queueSourceRepair(job: TicketJob, result: StageResult, root: string) { return queueSourceRepair.call(this, job, result, root); }
     async step(job: TicketJob, stores?: () => import('./dependencies').DependencyStores, retryBoard?: BasePreflightBoardRetry) {
-        if (waitingForCard(job)) { scheduleStoppedCards(this.store); return; }
+        if (waitingForCard(job)) { await scheduleStoppedCards(this.store, this); return; }
         const alertDecision = writerAdmission(this, job, stores);
         if (alertDecision && !(await alertDecision)()) return;
         bindDelivery(this.store, job, job.id);
@@ -415,6 +416,7 @@ export class GitHubDelivery {
                 if (job.stage === 'implement' && ordinaryWriter(this.store, job)) {
                     await checkCompetingCheckout(this.execute, project.repo, job);
                     preflight.guard();
+                    assertNoCompetingCheckoutSession(this, job);
                 }
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
@@ -425,6 +427,7 @@ export class GitHubDelivery {
                 }
                 if (verifyWikiDispatch) await verifyWikiDispatch();
                 const task = deliveryTask({ store: this.store, project, job, root, issue, instructions, policyInstruction, discoveryNote, technicalPhase, recoveredFindingIds, suppliedInstructions });
+                if (job.stage === 'implement' && ordinaryWriter(this.store, job)) assertNoCompetingCheckoutSession(this, job);
                 workerDispatched = true;
                 result = await this.engine.agents.run(role, task, ResultSchema, { knowledgeHints, ...(suppliedInstructions && { suppliedInstructions: suppliedInstructionsReference(suppliedInstructions) }), technicalReviewWriter: job.stage === 'implement' && ordinaryWriter(this.store, job), officeQA: job.stage === 'validate', artifactsRoot: root, cwd: job.worktree || project.repo, readOnly: ['review', 'lead-pr'].includes(job.stage), ticket: job.key, stage: `github-${job.stage}`, requestId: job.id, enqueuedAt: job.requestedAt, timeout: qaTimeLimit(job.stage === 'validate', job.approach) ?? 60 * 60 * 1000, inactivityTimeout: STAGE_STALL_LIMIT_MS });
                 recordWait = undefined;
@@ -510,8 +513,9 @@ export class GitHubDelivery {
             job.detail = error instanceof CurrentChecksFailed ? selectedFailureSummary(error, this.store.project.repository) : String(error);
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
-            if (job.refusalPickup && !job.refusalPickup.dispatched && job.stage === 'implement' &&
-                job.refusalPickup.step === job.steps.length - 1) {
+            if (job.refusalPickup && job.stage === 'implement' && job.refusalPickup.step === job.steps.length - 1 &&
+                (!job.refusalPickup.dispatched || error instanceof CompetingCheckout && !workerDispatched &&
+                    job.refusalPickup === pickup && pickupClaim && job.refusalPickup.claim === pickupClaim.id)) {
                 job.stop.implementRefusalStep = job.refusalPickup.step;
                 delete job.refusalPickup;
             }

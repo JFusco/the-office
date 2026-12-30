@@ -72,7 +72,7 @@ export class Offices {
     knowledgeCapacity = officeCapacity();
     // One operation per project at a time: a project's observation and poll do not queue behind another project's.
     operationsCapacity = officeCapacity(Math.max(1, PROJECTS.length));
-    scheduler = new Scheduler(this.capacity);
+    scheduler = new Scheduler(this.capacity, systemClock, 'delivery', () => this.fenced());
     ctoScheduler = new Scheduler(this.ctoCapacity, systemClock, 'cto');
     itScheduler = new Scheduler(this.itCapacity, systemClock, 'it');
     knowledgeScheduler = new Scheduler(this.knowledgeCapacity, systemClock, 'knowledge');
@@ -303,11 +303,15 @@ export class Offices {
         };
         // Independent lanes are reserved synchronously before any model is invoked.
         const stopping = (lane: import('../../src/shared').ExecutionLane) => this.step(`pump: stopping ${lane}`, () =>
-            entries.some(entry => entry.store.activeClaims().some(claim => claim.status === 'stopping' && (claim.lane || 'delivery') === lane)
+            [...this.entries.values()].some(entry => entry.store.activeClaims().some(claim => claim.status === 'stopping' && (claim.lane || 'delivery') === lane)
                 || entry.store.state.workLog?.some(work => work.status === 'stopping' && (work.lane || (work.role === 'cto' ? 'cto' : work.role === 'it' ? 'it' : work.role === 'knowledge' ? 'knowledge' : 'delivery')) === lane)));
         for (const entry of entries) this.step('pump: assessment work', () => maintainAssessmentWork(entry));
         let occupied = false;
-        const schedule = (lane: string, scheduler: Scheduler) => { const items = queues(lane); occupied ||= items.some(q => q.items.some(i => i.eligibility.state === 'runnable')); return this.step(`pump: schedule ${lane} (start)`, () => scheduler.pump(items)); };
+        const schedule = (lane: string, scheduler: Scheduler) => {
+            const items = queues(lane);
+            occupied ||= items.some(q => q.items.some(i => i.eligibility.state === 'runnable'));
+            return this.step(`pump: schedule ${lane} (start)`, () => scheduler.pump(items, lane === 'delivery' ? () => stopping(lane) : undefined));
+        };
         await Promise.allSettled([stopping('cto') ? Promise.resolve() : schedule('cto', this.ctoScheduler), stopping('it') ? Promise.resolve() : schedule('it', this.itScheduler), schedule('operations', this.operationsScheduler), stopping('knowledge') ? Promise.resolve() : schedule('knowledge', this.knowledgeScheduler), stopping('delivery') ? Promise.resolve() : schedule('delivery', this.scheduler)]);
         await scheduleInitiative(this, occupied);
     }

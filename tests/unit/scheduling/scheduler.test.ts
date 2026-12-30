@@ -192,6 +192,40 @@ test.each(['already waiting', 'selected while the yielded slot runs'])('a yielde
     expect(calls).toEqual(['start brain:S1']);
     await next;
 });
+test.each([true, false])('one shared slot reserves the yielded turn during its pre-claim read, accepted=%s', async accepted => {
+    const a = store('brain'), b = store('cms-field-vocabulary'), c = store('cec');
+    const capacity = officeCapacity(3), scheduler = new Scheduler(capacity);
+    const calls: string[] = [], releases = new Map<string, () => void>(), starts: string[] = [];
+    const writer = heldItem(a, 'writer', 'developer', calls, releases);
+    const peer = item(b, 'peer', 3, calls);
+    peer.slot = { role: 'lead' };
+    let resolveRead!: (result: boolean) => void;
+    writer.beforeClaim = () => new Promise(resolve => { resolveRead = resolve; });
+    const projects = [{ store: a, items: [writer] }, { store: b, items: [peer] }, stream(c, starts)];
+    for (let i = 0; i < 3; i++) await scheduler.pump(projects);
+
+    const yielded = scheduler.pump(projects);
+    expect([...capacity.slots.keys()]).toEqual([a.project.id]);
+    expect(a.activeClaims()).toEqual([]);
+    await scheduler.pump(projects);
+    expect(calls).toEqual([]);
+    expect(claims(b)).toEqual([]);
+    resolveRead(accepted);
+    if (accepted) {
+        await Promise.resolve();
+        expect(calls).toEqual(['start brain:writer']);
+        await scheduler.pump(projects);
+        expect(starts).toHaveLength(3);
+        releases.get('brain:writer')!();
+    }
+    await yielded;
+    if (!accepted) expect(claims(a)).toEqual([]);
+
+    const next = scheduler.pump(projects);
+    expect(starts).toEqual(['cec', 'cec', 'cec', 'cec']);
+    expect([...capacity.slots.values()]).toEqual([{ role: undefined, exclusive: true }]);
+    await next;
+});
 test('a timing that cannot be recorded on a slotted turn rejects, frees the slot, and the same slotted head starts on retry', async () => {
     const a = store('brain'), b = store('cms-field-vocabulary'), c = store('cec'), capacity = officeCapacity(3), scheduler = new Scheduler(capacity), starts: string[] = [], failure = new Error('timing refused');
     const projects = [stream(a, starts, { role: 'developer' }), stream(b, starts, { role: 'lead' }), stream(c, starts)];

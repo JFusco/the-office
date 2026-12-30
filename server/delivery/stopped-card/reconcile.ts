@@ -1,5 +1,7 @@
-import { linkRepairPending, missingNativeLink } from '../repairs/bot-redo/link-wait';
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
 import { readAttemptedStop } from './read-attempted-stop';
+import { CheckoutHold, currentCheckoutOwner } from '../candidate/checkout-ownership';
+import { holdStoppedCard } from './checkout';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { validationOwnershipRefusal } from '../readiness/major-upgrades/validation-return';
 import { restoreBlockedDecision } from '../recovery/board-block-disposition';
@@ -16,7 +18,7 @@ import { holdReason } from '../../office/project-holds';
 import { restoredLinkCard, stoppedAt, stoppedCardEligible } from './eligible';
 import { moveStoppedCard } from './move';
 import { releaseAttestedStoppedCard } from './attested-card-readback';
-import { commentOnStop, stopCommentDispatched } from './comment';
+import { commentOnStop, dispatchedStopCommentTarget } from './comment';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
 /** Reconcile a move already sent even when the job resumed while its receipt was outstanding. */
@@ -25,6 +27,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
     if (!card || card.phase === 'released') return;
     if (protectedAlertOriginal(store, job)) return;
     const head = job.head;
+    const owner = currentCheckoutOwner(delivery, job.key, job.id);
     const guard = () => {
         assertMayMutate(store, delivery.jobs, job, head);
         if (protectedAlertOriginal(store,job) || store.state.draining || job.parked || job.stoppedCard !== card || store.project.repository !== card.repository || job.pr && holdReason(store.project, `GH-${job.pr}`))
@@ -71,16 +74,18 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
             store.save();
             return;
         }
-        const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock);
+        const moved = await moveStoppedCard(store, execute, job, card, false, guard, shouldBlock, undefined, undefined, owner);
         guard();
         card.phase = moved ? 'moved' : 'released';
         store.save();
     }
     if (card.phase === 'moved') {
-        if (card.stage === 'merge' && missingNativeLink(card.reason) && stopCommentDispatched(store, job, card)) {
-            if (!await readAttemptedStop(store, execute, job, guard)) return;
+        const target = dispatchedStopCommentTarget(store, job, card);
+        if (target) {
+            if (!await readAttemptedStop(store, execute, job, guard))
+                throw new Error(`github-issue-comment for ${target} is unverified after read-back; it will not be resent`);
         } else {
-            const commented = await commentOnStop(store, execute, job, card, guard);
+            const commented = await commentOnStop(store, execute, job, card, guard, owner);
             guard();
             // A protected handoff keeps the verified move and releases the local episode without posting.
             card.phase = commented ? 'commented' : 'released';
@@ -113,7 +118,7 @@ export async function reconcileStoppedCard(delivery: GitHubDelivery, job: Ticket
         const claimFreshReturn = () => (automatic ? validationOwnershipRefusal(store, job) : undefined) ??
             (required ? claimReturn() : undefined);
         const moved = await moveStoppedCard(store, execute, job, card, true, guard, shouldBlock,
-            required ? verify : undefined, required || automatic ? claimFreshReturn : undefined);
+            required ? verify : undefined, required || automatic ? claimFreshReturn : undefined, owner);
         if (card.validation && job.stage === 'validate' && !moved) {
             guard();
             card.humanMoved = true;
@@ -149,6 +154,10 @@ export async function runStoppedCardRequest(delivery: GitHubDelivery, request: H
     const episode = admitted?.boardPreflightId ?? blockedBoardEpisodeId(job);
     try { await reconcileStoppedCard(delivery, job, request, ownership, currentOwner); }
     catch (error) {
+        if (error instanceof CheckoutHold && card && job.stoppedCard === card) {
+            holdStoppedCard(store, job, error);
+            return;
+        }
         const claim = currentAssignment()?.claim;
         const subject = claim && resolveDeliveryWork(store, claim.work);
         if (protectedAlertOriginal(store, job) || !episode || job.status !== 'queued' || !card || card.phase !== 'commented' || job.stoppedCard !== card ||

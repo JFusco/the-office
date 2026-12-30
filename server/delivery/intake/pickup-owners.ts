@@ -1,3 +1,4 @@
+import { assertCheckoutOwner, currentCheckoutOwner } from '../candidate/checkout-ownership';
 import { readTriageReady } from '../../triage/ready-readback';
 import { hasTriagePromotion } from './backlog-promotion-ledger';
 import { adoptedTrackerHandoff } from './dependency-bots/adopted-tracker';
@@ -86,7 +87,8 @@ export async function pickupOwners(context: IntakeContext, delivery: GitHubDeliv
         };
         owners = promotion
             ? await assignUnownedIssue(store, delivery.execute, number, guard, undefined, undefined, undefined, promotion.preflight)
-            : await assignUnownedIssue(store, delivery.execute, number, guard, currentLane);
+            : await assignUnownedIssue(store, delivery.execute, number, guard, currentLane, undefined, undefined,
+                pr ? undefined : () => assertCheckoutOwner(store, delivery.execute, issue, currentCheckoutOwner(delivery, issue.key)));
     }
     guard();
     const latest = state.listener.reviews.slice().reverse().find(row => row.key === issue.key);

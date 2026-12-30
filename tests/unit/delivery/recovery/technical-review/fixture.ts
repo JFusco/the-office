@@ -36,6 +36,7 @@ export async function reviewFixture(options: { live?: boolean; stoppedCard?: boo
         observe: () => {}, writes: 0 };
     const execute: GitHubDelivery['execute'] = async (program, args, command) => {
         if (program === 'git') {
+            if (args[0] === 'for-each-ref' && args[1]?.includes('%(worktreepath)')) return 'refs/heads/' + branch;
             if (args[0] === 'remote') return `https://github.com/${project.repository}.git`;
             if (args[0] === 'branch') return branch;
             if (args[0] === 'rev-parse') return args.includes('--show-toplevel') ? worktree : head;
@@ -82,7 +83,7 @@ export async function reviewFixture(options: { live?: boolean; stoppedCard?: boo
         }
         throw new Error(`Unexpected fixture command ${program} ${args.join(' ')}`);
     };
-    const bridge = { firstCompleteAt: at, refresh: async () => {}, forProject: () => ({ fresh: true, complete: true, ownership: { status: 'clear' } }) };
+    const bridge = { firstCompleteAt: at, refresh: async () => {}, forProject: () => ({ project: project.id, key, fresh: true, complete: true, ownership: { status: 'clear' } }) };
     const delivery = new GitHubDelivery(store, {} as never, execute, bridge as never);
     delivery.enqueue(key);
     const job = delivery.jobs[0];

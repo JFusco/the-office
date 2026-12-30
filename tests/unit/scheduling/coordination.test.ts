@@ -29,8 +29,12 @@ function setup(project = 'brain', capacity = officeCapacity(), execute?: any) {
     c.activate(new Date('2026-10-28T12:00:00Z'));
     return { store, engine, c };
 }
-/** Synthetic GitHub for hands-off intake: no open PRs; anything else is unexpected. */
-const noOpenPRs = async (bin: string, args: string[]) => { if (bin === 'gh' && args[1]?.includes('/pulls?state=open')) return '[[]]'; throw new Error(`Unexpected synthetic command ${bin} ${args.join(' ')}`); };
+/** Hands-off intake has no open PRs or checked-out issue branches. */
+const noOpenPRs = async (bin: string, args: string[]) => {
+    if (bin === 'gh' && args[1]?.includes('/pulls?state=open')) return '[[]]';
+    if (bin === 'git' && args[0] === 'for-each-ref' && args[1]?.includes('%(worktreepath)')) return '';
+    throw new Error(`Unexpected synthetic command ${bin} ${args.join(' ')}`);
+};
 const issue = (key = 'GH-255'): AssignedIssue => ({ key, summary: 'Synthetic assignment', url: 'https://example.invalid/issue', assignee: 'JFusco', status: 'open', pickupStatus: 'Ready', statusId: '', updated: '', type: 'Issue', subtask: false });
 const checkpoint = (id: string) => projectPolicy(projectById(id)).checkpoint;
 test('checkpoint windows use Eastern wall time, DST and CEC weekdays; activation never replays an earlier run', () => {

@@ -542,7 +542,7 @@ test.each(['missing terminal flag', 'repeated cursor', 'wrong project'])('GitHub
 
 test('a scanner placement needs the exact maintenance release before first triage', async () => {
     const x = githubTriageFixture({ accessibility: true });
-    x.office.sessionBridge = { refresh: async () => {}, forProject: () => ({ ownership: { status: 'clear' } }) } as unknown as typeof x.office.sessionBridge;
+    x.office.sessionBridge = x.clearBridge;
     const marker = `<!-- official-source:${'a'.repeat(64)} -->`, node = 'scanner-finding-node';
     Object.assign(x.f.state.issue, { user: { login: 'github-actions[bot]', id: 41898282 }, body: marker, node_id: node });
     const run: MaintenanceRun = { id: 'source-handoff', requestedAt: '', startedAt: '', endedAt: '',

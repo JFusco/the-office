@@ -23,7 +23,7 @@ const STOPPED_AT = '2026-10-31T12:05:00Z', RETURNED_AT = '2026-10-31T12:30:00Z';
 /** A triage-admitted job whose candidate review stopped, and whose card a person then put back in In review. */
 async function returnedReview() {
     const x = githubTriageFixture({ accessibility: true });
-    const bridge = { refresh: async () => {}, forProject: () => ({ ownership: { status: 'clear' } }) } as unknown as typeof x.office.sessionBridge;
+    const bridge = x.clearBridge;
     x.office.sessionBridge = bridge;
     await x.office.poll();
     x.moveBacklog();

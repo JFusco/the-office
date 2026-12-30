@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { assertCheckoutOwner, assertCheckoutSession, currentCheckoutOwner } from '../candidate/checkout-ownership';
 import type { AssignedIssue } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import { currentBacklogArrival } from '../../triage/github-backlog';
@@ -54,6 +55,9 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             throw new Error('Another attempt owns the Backlog promotion');
     };
     const read = () => initialBacklogStatus(store, execute, issue);
+    const checkout = currentCheckoutOwner(delivery, key);
+    const checkCheckout = () => assertCheckoutOwner(store, execute, issue, checkout);
+    const checkSession = () => assertCheckoutSession(store, issue, checkout);
     const rejectPrepared = (error: unknown) => {
         if (saved?.status === 'prepared') store.updateEffect(id, 'prepared', row => {
             row.status = 'rejected';
@@ -82,12 +86,20 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
         const qualifiedIssue = { ...issue, assignees: first.owners, assignee: first.owners[0] ?? '' };
         const sameCard = (current: Awaited<ReturnType<typeof read>>) => current.issueId === first.issueId &&
             isDeepStrictEqual(current.target, field) && isDeepStrictEqual(current.events, first.events);
+        let checkingFreshAssignment = false;
         const owner = await pickupOwners(context, delivery, qualifiedIssue, 0, false, {
-            assertCurrent: () => { guard(); assertNoCompetingMove(); },
+            assertCurrent: () => {
+                guard();
+                assertNoCompetingMove();
+                // Assignment read-back never enters fresh write preflight.
+                if (checkingFreshAssignment) checkSession();
+            },
             ...(arrival && { assignee: arrival.assignee, placement: id }),
             preflight: async () => {
                 const current = await read();
                 if (!sameCard(current) || (!arrival && current.owners.length)) throw new Error('The issue changed before assignment');
+                await checkCheckout();
+                checkingFreshAssignment = true;
             },
         });
         if (!owner?.owners.length || pendingIssueAssignment(store, number)) return;
@@ -100,9 +112,11 @@ export async function promoteBacklog(context: IntakeContext, delivery: GitHubDel
             guard();
             assertNoCompetingMove();
             if (pendingIssueAssignment(store, number)) throw new Error('An earlier assignment needs read-back');
+            checkSession();
         };
         const preflight = async () => {
             const current = await read();
+            await checkCheckout();
             assertCurrent();
             if (!sameCard(current) || !isDeepStrictEqual([...current.owners].sort(), before.owners))
                 throw new Error('The card or its verified owners changed before its Ready move');

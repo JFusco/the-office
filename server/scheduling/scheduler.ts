@@ -11,6 +11,8 @@ import { admitsWork, canDispatch, foreignWork, type WorkSlot } from './slot-poli
 export interface ScheduledWork extends ProgressionItem {
     store: Store;
     allowPaused?: boolean;
+    /** Optional local read under the synchronous slot reservation. The transaction still rechecks claim eligibility. */
+    beforeClaim?(): Promise<boolean>;
     claimEligible?(): boolean;
     execute(): Promise<unknown>;
     timing?: QueueTiming[];
@@ -39,14 +41,17 @@ export class Scheduler {
     private slottedCursor = 0;
     /** Concurrent delivery only: exclusive starts since the last slotted start, at most EXCLUSIVE_BOUND. */
     private exclusiveStreak = 0;
-    constructor(private capacity: OfficeCapacity, private clock: Clock = systemClock, private lane: ExecutionLane = 'delivery') { }
+    /** A slow refusal consumes a pump but is never counted as a start. */
+    private yieldTo?: 'slotted' | 'exclusive';
+    constructor(private capacity: OfficeCapacity, private clock: Clock = systemClock, private lane: ExecutionLane = 'delivery',
+        private fenced: () => boolean = () => false) { }
     private state(store: Store) {
         return this.lane === 'delivery' ? store.state.scheduler! : ((store.state.schedulerLanes ??= {})[this.lane] ??= { noticeClaims: 0, lastClaimAt: '', lastProgressAt: '', undispatchedCycles: 0 });
     }
     async pump(projects: {
         store: Store;
         items: ScheduledWork[];
-    }[]): Promise<void> {
+    }[], stopping: () => boolean = () => false): Promise<void> {
         for (const { store, items } of projects)
             for (const item of items)
                 if (item.eligibility.state === 'runnable')
@@ -64,7 +69,7 @@ export class Scheduler {
                         store.save();
                 }
         if (concurrent)
-            return this.pumpSlots(projects);
+            return this.pumpSlots(projects, stopping);
         if (this.running || this.capacity.active.size || this.capacity.lane || !projects.length)
             return;
         for (let offset = 0; offset < projects.length; offset++) {
@@ -82,7 +87,7 @@ export class Scheduler {
                 if (this.capacity.lane === store.project.id)
                     this.capacity.lane = '';
                 this.running = false;
-            }, () => { this.cursor = (index + 1) % projects.length; }) ?? undefined;
+            }, () => { this.cursor = (index + 1) % projects.length; }, stopping) ?? undefined;
         }
     }
     /**
@@ -92,7 +97,7 @@ export class Scheduler {
     private async pumpSlots(projects: {
         store: Store;
         items: ScheduledWork[];
-    }[]): Promise<void> {
+    }[], stopping: () => boolean): Promise<void> {
         if (!projects.length || !admitsWork(this.capacity))
             return;
         const selected = projects.map(({ store, items }) => selectWork(items.filter(item => item.allowPaused || !store.state.paused && !store.state.draining), this.state(store).noticeClaims));
@@ -105,12 +110,16 @@ export class Scheduler {
                     continue;
                 // Reserve synchronously before any await; duplicate ticks cannot claim the same slot.
                 this.capacity.slots.set(store.project.id, { role: item.slot?.role, exclusive: !item.slot });
-                return this.dispatch(store, items, item, () => this.capacity.slots.delete(store.project.id), () => { this.cursor = (index + 1) % projects.length; }) ?? undefined;
+                return this.dispatch(store, items, item, () => this.capacity.slots.delete(store.project.id), () => { this.cursor = (index + 1) % projects.length; }, stopping) ?? undefined;
             }
             return;
         }
+        // A shared reservation may still be in its pre-claim read. Let that slot drain for the waiting exclusive.
+        if (exclusivePending && this.capacity.slots.size)
+            return;
         const slottedWaiting = selected.some(item => item?.slot);
-        const classes = slottedWaiting && (!exclusivePending || this.exclusiveStreak >= EXCLUSIVE_BOUND) ? [true, false] : [false, true];
+        const slottedTurn = this.yieldTo ? this.yieldTo === 'slotted' : this.exclusiveStreak >= EXCLUSIVE_BOUND;
+        const classes = slottedWaiting && (!exclusivePending || slottedTurn) ? [true, false] : [false, true];
         for (const slotted of classes) {
             // The second class is tried only on a lane the first left empty: occupied slots still drain toward a waiting exclusive.
             if (slotted !== classes[0] && this.capacity.slots.size)
@@ -125,27 +134,52 @@ export class Scheduler {
                     continue;
                 // Reserve synchronously before any await; duplicate ticks cannot claim the same slot.
                 this.capacity.slots.set(store.project.id, { role: item.slot?.role, exclusive: !item.slot });
-                const started = this.dispatch(store, items, item, () => this.capacity.slots.delete(store.project.id), () => {
+                const started = this.dispatch(store, items, item, () => this.capacity.slots.delete(store.project.id), claimed => {
+                    this.yieldTo = claimed ? undefined : slotted ? 'exclusive' : 'slotted';
                     if (slotted) {
                         this.slottedCursor = (index + 1) % projects.length;
-                        this.exclusiveStreak = 0;
+                        if (claimed) this.exclusiveStreak = 0;
                     }
                     else {
                         this.cursor = (index + 1) % projects.length;
-                        this.exclusiveStreak = Math.min(EXCLUSIVE_BOUND, this.exclusiveStreak + 1);
+                        if (claimed) this.exclusiveStreak = Math.min(EXCLUSIVE_BOUND, this.exclusiveStreak + 1);
                     }
-                });
-                // A declined or interrupted claim has released its slot; the next head of the class is tried.
+                }, stopping);
+                // A synchronous refusal leaves this pump free to try the next head.
+                // A refused checkout read rotates to the next project for the next pump.
                 if (started)
                     return started;
             }
         }
     }
     /**
-     * Claims synchronously. Returns null when the claim is declined or interrupted, its reservation already released,
-     * and otherwise the running stage. `committed` runs once the claim holds, before the stage starts.
+     * Without a pre-claim read, claims synchronously and returns null on refusal after releasing the slot.
+     * With a read, the returned promise ends this pump even if admission is later refused.
+     * `advance` runs on a refused read or once the claim holds, before the stage starts.
      */
-    private dispatch(store: Store, items: ScheduledWork[], item: ScheduledWork, release: () => void, committed: () => void): Promise<void> | null {
+    private dispatch(store: Store, items: ScheduledWork[], item: ScheduledWork, release: () => void, advance: (claimed: boolean) => void,
+        stopping: () => boolean): Promise<void> | null {
+        if (item.beforeClaim) {
+            const check = item.beforeClaim;
+            return (async () => {
+                let ready = false;
+                try {
+                    const expected = item.identity();
+                    const accepted = await check();
+                    ready = accepted && item.identity() === expected && !store.state.paused && !store.state.draining && !this.fenced() && !stopping();
+                } finally {
+                    if (!ready) {
+                        release();
+                        advance(false);
+                    }
+                }
+                if (ready) {
+                    const started = this.dispatch(store, items, { ...item, beforeClaim: undefined }, release, advance, stopping);
+                    if (!started) advance(false);
+                    else await started;
+                }
+            })();
+        }
         const scheduling = this.state(store);
         let claim: ReturnType<Store['claimWork']> = null;
         try {
@@ -188,7 +222,7 @@ export class Scheduler {
         }
         if (!claim)
             return null;
-        committed();
+        advance(true);
         const held = claim;
         return (async () => {
             try {

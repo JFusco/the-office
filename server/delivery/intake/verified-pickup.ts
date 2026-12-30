@@ -1,3 +1,4 @@
+import { assertCheckoutOwner, CheckoutHold, currentCheckoutOwner, recordCheckoutHold } from '../candidate/checkout-ownership';
 import { pendingIssueAssignment } from '../../github/pending-issue-assignment';
 import type { AssignedIssue } from '../../../src/shared';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
@@ -17,12 +18,16 @@ export async function admitVerifiedCards(context: IntakeContext, delivery: GitHu
         const backlog = firstBacklog(context, issue);
         if (pickupBlocker(context, issue, 0, false, backlog)) continue;
         try {
+            const current = currentCheckoutOwner(delivery, issue.key);
+            if (!pendingIssueAssignment(context.store, Number(issue.key.slice(3))))
+                await assertCheckoutOwner(context.store, delivery.execute, issue, current);
             if (backlog) {
                 await promoteBacklog(context, delivery, issue);
                 continue;
             }
             const verified = await pickupOwners(context, delivery, issue);
             if (!verified?.owners.length) continue;
+            await assertCheckoutOwner(context.store, delivery.execute, issue, current);
             context.store.transaction(() => {
                 if (pickupBlocker(context, issue) || pendingIssueAssignment(context.store, Number(issue.key.slice(3)))) return;
                 issue.assignees = verified.owners;
@@ -30,6 +35,7 @@ export async function admitVerifiedCards(context: IntakeContext, delivery: GitHu
                 admitReadyCards(context, delivery, [issue], now);
             });
         } catch (error) {
+            if (error instanceof CheckoutHold) { recordCheckoutHold(context.store, issue.key, error); continue; }
             if (backlog && promotionIntent(context.store, issue.key).saved?.dispatchedAt) continue;
             const kind = backlog ? 'pickup-promotion-held' : 'pickup-assignment-held';
             const detail = `${issue.key} ${backlog ? 'Backlog-to-Ready promotion' : 'pickup assignment'} waits: ${String(error)}`;

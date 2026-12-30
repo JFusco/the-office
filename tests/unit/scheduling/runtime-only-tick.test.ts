@@ -25,8 +25,8 @@ const run = (id: string, ticket: string): WorkTime => ({
 } as unknown as WorkTime);
 
 test.each([true, false])('the tick cards a stopped job and captures its hours and cost only where the project may run it (runtime-only triage: %s)', async runtimeOnly => {
-    const { store, engine, candidate } = fakeGitHub();
-    const office = new Coordinator(store, engine);
+    const { store, engine, candidate, execute } = fakeGitHub();
+    const office = new Coordinator(store, engine, execute);
     office.activate(new Date('2026-10-29T00:00:00Z'), runtimeOnly);
     office.state.triage = { enabled: true, generation: 1, assignee: 'fixture-owner' };
     office.state.listener.nextCheckAt = '2099-01-01T00:00:00Z';
