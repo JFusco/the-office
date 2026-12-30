@@ -14,7 +14,7 @@ function instruction(text: string) {
             'The Office sent a correction, then the local hours record changed. Compare the latest hours with the GitHub board before making another change.')
         .replace(/Original offline worker\/reservation requires provider and effect readback; no replay\./g,
             'Check the saved offline run and any attempted changes before continuing.')
-        .replace(/needs read-back/gi, 'needs verification')
+        .replace(/\b(needs?|requires?) read-?back\b/gi, '$1 verification')
         .replace(/Time sync needs verification; no automatic retry/g, 'The recorded hours are unconfirmed. No retry is scheduled')
         .replace(/Jira time needs verification; no automatic resubmission/g, 'The Jira work log is unconfirmed. The Office won’t submit it again')
         .replace(/A ticket update could not be verified\. Read back the saved session before another instruction; the update will not be replayed\./g,

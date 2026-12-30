@@ -1,6 +1,7 @@
 import { discoveryFeature } from './feature-fixture';
 import { test, expect, type APIRequestContext, type Page } from './fixture-test';
 import { setPreferences } from './support';
+import type { DeliveryProgress } from '../../src/contracts/ticket-progress';
 import type { TeamMessage } from '../../src/shared';
 
 test.beforeEach(async ({ page, request }) => { await setPreferences(request, { reducedMotion: true }); await page.addInitScript(() => localStorage.setItem('office.floor', 'delivery')); });
@@ -402,14 +403,51 @@ async function watchAnnouncements(page: Page, phrase: string) {
     return () => page.evaluate(() => (window as Window & { observedDeliveryStatuses?: { page: string; text: string }[] }).observedDeliveryStatuses);
 }
 
-for (const deliveryToasts of [true, false]) {
-    test(`verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`, async ({ page, request }) => {
+const commentCause = 'GitHub hasn’t confirmed the comment on GH-5';
+const commentNext = 'Check the original change in GitHub before continuing. The Office won’t send it again.';
+const deliveryAnnouncements: {
+    name: string;
+    deliveryToasts: boolean;
+    ticket: string;
+    stage: string;
+    jobStatus: string;
+    outboxStatus: string;
+    progress: Omit<DeliveryProgress, 'visit'>;
+    phrase: string;
+    expected: string;
+}[] = [
+    ...[true, false].map(deliveryToasts => ({
+        name: `verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`,
+        deliveryToasts, ticket: 'GH-255', stage: 'closeout', jobStatus: 'completed', outboxStatus: 'resolved',
+        progress: { state: 'passed' as const, phase: 'Finished · closeout verified', owner: '', next: '' },
+        phrase: 'closeout verified', expected: deliveryToasts ? 'issue and board closeout verified' : 'Finished · closeout verified',
+    })),
+    {
+        name: 'a scheduled publication retry is announced once with delivery toasts enabled',
+        deliveryToasts: true, ticket: 'GH-255', stage: 'draft', jobStatus: 'blocked', outboxStatus: 'watching',
+        progress: { state: 'waiting' as const, phase: 'Waiting · automatic retry of publication', owner: 'Office',
+            next: 'Office scheduled a publication retry at noon.', retryAt: '2026-12-03T17:00:00.000Z' },
+        phrase: 'publication retry', expected: 'Waiting · automatic retry of publication. Next: Office scheduled a publication retry at noon.',
+    },
+    {
+        name: 'an unconfirmed GitHub comment is announced once with delivery toasts disabled',
+        deliveryToasts: false, ticket: 'GH-5', stage: 'closeout', jobStatus: 'blocked', outboxStatus: 'open',
+        progress: { state: 'blocked' as const, phase: 'Stopped · closing out merged work', owner: '', cause: commentCause, next: commentNext },
+        phrase: 'Check the original change in GitHub',
+        expected: ['GH-5', 'Stopped · closing out merged work', commentCause, commentNext, 'Reply received'].join(' · '),
+    },
+];
+
+for (const scenario of deliveryAnnouncements) {
+    test(scenario.name, async ({ page, request }) => {
+        const { deliveryToasts, ticket, stage } = scenario;
         await setPreferences(request, { deliveryToasts });
-        const project = 'brain', ticket = 'GH-255', id = 'closeout', at = '2026-12-03T03:00:00.000Z';
+        const project = 'brain', id = 'delivery', at = '2026-12-03T03:00:00.000Z';
         const snapshot = await (await request.get('/api/office?project=brain')).json();
-        const job = { id, key: ticket, stage: 'closeout', status: 'working', requestedAt: at, steps: [],
-            head: 'a'.repeat(40), detail: 'Verifying issue and board closeout.', pr: 176, prUrl: '' };
-        const delivery = { visit: 'closeout', phase: 'Working · closeout', state: 'working', owner: 'Morgan', next: '' };
+        const job = { id, key: ticket, stage, status: 'working', requestedAt: at, steps: [], head: 'a'.repeat(40),
+            detail: stage === 'draft' ? 'Publishing the PR.' : 'Verifying issue and board closeout.', pr: 176, prUrl: '',
+            retry: undefined as { nextAt: string } | undefined };
+        const delivery = { visit: stage, phase: `Working · ${stage}`, state: 'working', owner: 'Morgan', next: '' };
         const item = { id: 'ticket-job:' + id, role: 'pm', ticket, status: 'watching', title: 'Verify closeout',
             detail: job.detail, createdAt: at, updatedAt: at, url: '', delivery };
         const messages: TeamMessage[] = [{ id: 'original-closeout-question', requestId: 'original-closeout-question',
@@ -430,19 +468,20 @@ for (const deliveryToasts of [true, false]) {
         await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
         const detail = page.locator('[data-outbox-detail]');
         await expect(detail).toContainText(delivery.phase);
-        const announcements = await watchAnnouncements(page, 'closeout verified');
+        const announcements = await watchAnnouncements(page, scenario.phrase);
 
-        job.status = 'completed';
-        item.status = 'resolved';
-        Object.assign(delivery, { state: 'passed', phase: 'Finished · closeout verified', owner: '' });
+        job.status = scenario.jobStatus;
+        if (scenario.progress.retryAt) job.retry = { nextAt: scenario.progress.retryAt };
+        item.status = scenario.outboxStatus;
+        Object.assign(delivery, scenario.progress);
         await publish();
         await expect(detail).toContainText(delivery.phase);
         await expect.poll(announcements).toEqual([{
             page: deliveryToasts ? 'office' : 'drawer',
-            text: expect.stringContaining(deliveryToasts ? 'issue and board closeout verified' : delivery.phase),
+            text: scenario.progress.cause ? scenario.expected : expect.stringContaining(scenario.expected),
         }]);
         await publish();
-        item.title = 'Verified closeout';
+        item.title = 'Updated delivery title';
         await publish();
         await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
         expect(await announcements()).toHaveLength(1);

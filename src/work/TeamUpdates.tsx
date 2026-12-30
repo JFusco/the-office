@@ -113,10 +113,14 @@ export function deliveryJobChanges(before:OfficeSnapshot,after:OfficeSnapshot){
   const completion=unverifiedCompletion(after,j),previous=unverifiedCompletion(before,old);
   if(old.status===j.status&&old.stage===j.stage&&!!completion===!!previous)return [];
   const { progress, action, stopNext } = deliveryUpdate(after,j),wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
+  const isStopped = stopped(j);
+  const stopMessage = isStopped && joinSentences(progress?.phase
+   ? [progress.phase, progress.cause || (progress.state === 'blocked' && readablePreview(j.detail,140,action)), stopNext]
+   : [`Stopped: ${progress?.cause || readablePreview(j.detail,140,action)}`, stopNext]);
   const message=completion?joinSentences([completion.phase,nextLine(completion.owner,completion.next)]):
-   j.status==='completed'?'Delivery complete; issue and board closeout verified.':stopped(j)?joinSentences([`Stopped: ${progress?.cause||readablePreview(j.detail,140,action)}`,stopNext]):wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
+   j.status==='completed'?'Delivery complete; issue and board closeout verified.':isStopped?stopMessage:wait?`${wait.phase}: ${joinSentences([readableCause([wait.summary],240,wait.next),nextLine(ROLE_NAMES.pm,wait.next)])}`:j.status==='watching'?'PR merged; watching Actions before closeout.':j.status==='working'?`${phases[j.stage]}. ${following[j.stage]}`:j.status==='queued'&&old.stage!==j.stage?`${phases[j.stage]} queued next.`:'';
   return message?[{ id:j.id, text:`${j.key}${j.pr?` · PR #${j.pr}`:''}: ${message}`,
-   state:completion?'blocked':j.status==='completed'?'passed':stopped(j)?'blocked':j.status==='watching'?'waiting':j.status }]:[];
+   state:completion?'blocked':j.status==='completed'?'passed':isStopped?(progress?.state ?? 'blocked'):j.status==='watching'?'waiting':j.status }]:[];
  });
 }
 export function TeamUpdates({snapshot,onOpen}:{snapshot:OfficeSnapshot;onOpen:(key:string)=>void}){

@@ -10,6 +10,7 @@ const BARE = /^(?:Blocked|Failed, not retried|Effect unconfirmed; read back, nev
 const NEXT_LABEL = /^(?:Next needed|Next owner|Next)\s*:\s*/i;
 const CUT = /\s*(?:…|\.\.\.)$/;
 const BOUNDARY = /(?<=[.!?…])\s+(?=\S)/;
+const REVIEW_REFUSAL = 'Review reduction refused.';
 /** The sentence that carries the decision or the next step. */
 const DECISION = /^(?:verify|recheck|review reduction refused|move (?:this|the) (?:issue )?card|read back)\b|\b(?:decides?|decision|approv\w*|reply|next|retr(?:y|ies)|nothing (?:was|is) (?:pushed|sent|resent))\b/i;
 
@@ -37,10 +38,11 @@ const sentence = (raw: string): Sentence => ({ raw, text: recoveryLanguage(witho
 /** A cut mark on its own, left when a copy was cut just after a sentence, says nothing. */
 const empty = (item: Sentence) => !item.text.replace(CUT, '').trim();
 
-/** Whole sentences up to `limit`: the first and the last decision sentence always stay; a single long sentence is never cut. */
+/** Keep the first sentence, the review refusal and the last decision whole before budgeting other sentences. */
 function within(list: Sentence[], limit: number) {
     const decision = list.map((item, i) => i > 0 && DECISION.test(item.raw) ? i : -1).reduce((last, i) => Math.max(last, i), -1);
-    const keep = new Set(list.length ? [0, decision].filter(i => i >= 0) : []);
+    const refusal = list.findIndex(item => item.raw === REVIEW_REFUSAL);
+    const keep = new Set(list.length ? [0, refusal, decision].filter(i => i >= 0) : []);
     let length = [...keep].reduce((sum, i) => sum + list[i].text.length + 1, -1);
     list.forEach(({ text }, i) => {
         if (keep.has(i) || length + text.length + 1 > limit) return;
@@ -81,7 +83,7 @@ export function readablePreview(text = '', limit = 240, action = '') {
     const later = text.split('\n').filter(line => line.trim()).slice(1);
     const decisions = later.flatMap(line => sentences(shortSummary(line, Number.POSITIVE_INFINITY))).filter(item => DECISION.test(item));
     // A board decision can follow the refusal. Show why the checks stayed in place alongside the latest action.
-    const refusal = decisions.find(item => item === 'Review reduction refused.');
+    const refusal = decisions.find(item => item === REVIEW_REFUSAL);
     return readableCause([shortSummary(text, Number.POSITIVE_INFINITY), refusal, decisions.at(-1)], limit, action);
 }
 

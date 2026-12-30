@@ -28,6 +28,11 @@ test('the old error and its original action stay intact while the instructions n
     expect(recoveryLanguage('Read back https://example.test/reconcile/read-back')).toBe('Check https://example.test/reconcile/read-back');
     expect(recoveryLanguage('Read back the saved card')).toBe('Check the saved card');
     expect(recoveryLanguage('The send cannot be read back.')).toBe('The send cannot be checked.');
+    expect(recoveryLanguage('The active account and route authorization still need read-back.'))
+        .toBe('The active account and route authorization still need verification.');
+    expect(recoveryLanguage('Unresolved external writes require readback')).toBe('Unresolved external writes require verification');
+    expect(recoveryLanguage('Jira time needs read-back; no automatic resubmission'))
+        .toBe('The Jira work log is unconfirmed. The Office won’t submit it again');
     expect(recoveryLanguage('read back: not at target; not resent')).toBe('The card did not move to the expected column. The Office won’t send the move again');
     const retry = { attempts: 1, history: [], exhausted: false, nextAt: 'invalid' };
     expect(maintenanceAction({ id: 'm', readbackRetry: retry }, [])).toBe('');
