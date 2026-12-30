@@ -1,4 +1,5 @@
 import { reservationOutbox } from './reservation-outbox';
+import { linkRepairEpisode, linkRepairPending } from '../delivery/repairs/bot-redo/link-wait';
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { localVendorReadback, requiresVendorReadback, vendorReadbackAction } from '../maintenance/vendor-readback-action';
@@ -70,7 +71,7 @@ function deliveryStopKind(state: OfficeSnapshot, j: TicketJob, at: Date, reads?:
     if (j.status === 'blocked' && j.parked?.published && j.detail.startsWith('Decision needed')) return { kind: 'published' } as const;
     if (!['blocked', 'interrupted'].includes(j.status)) return;
     // Without the owning store's current decision the saved timer stands as before.
-    if (!retryingDelivery(state, j, at, retries) && !awaitingRepair()) return { kind: 'stopped' } as const;
+    if (!retryingDelivery(state, j, at, retries) && !linkRepairPending(state, j, at) && !awaitingRepair()) return { kind: 'stopped' } as const;
 }
 
 type ReservationReads = {
@@ -241,8 +242,9 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     for (const d of slackWarnings)
         item(`message:${d.requestId}`, 'Read back a Slack delivery', `Message to ${d.targetName} could not be confirmed. ${d.error} Reply here to read it back; the office will not resend it.`, 'pm', state.messages.find(m => m.id === d.requestId)?.ticket || state.coordination?.notices?.entries.find(n => n.id === d.requestId)?.key || '');
     // An adoption still in progress is not a question. Combine stalled or blocked adoptions with any delivery stop.
-    const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => ['refused', 'blocked'].includes(a.status) ||
-        a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS);
+    const adoptionStops = (state.coordination?.adoptions ?? []).filter(a => (['refused', 'blocked'].includes(a.status) ||
+        a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS) &&
+        !state.coordination?.jobs?.some(job => job.pr === a.pr && job.key === 'GH-' + a.issue && linkRepairEpisode(state, job)));
     const deliveryStops = reservationReads?.deliveryStops;
     reservationOutbox(state, outbox, current, now, adoptionStops, a =>
         item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url),

@@ -1010,6 +1010,32 @@ asks the bot once per conflicted head, across delivery jobs and restarts. The re
 a recorded producer prerequisite, because the Office cannot read Pin Courier's effective
 configuration. Each request is an Effect with read-back and is never resent.
 
+When a verified Pin Courier rebase produces a replacement without the native issue link, merge
+blocks immediately, even if the description still says `Closes`. The Office asks the next adoption
+poll to recheck the PR and commits, editor, description, original tracker and native association
+together. A blocked adoption must qualify again. Only a verified bot edit can trigger the guarded
+link repair. The Office reads an uncertain PATCH back under its original intent and never repeats it.
+
+For three minutes from the first missing-link observation on that replacement, the stop stays
+visible but the Office defers moving the card to Block, posting a stop comment and asking for
+help in Outbox. Polls, mixed provider reads, quota holds and restarts keep the same deadline.
+Existing dispatched operations still get read back. A description that matches the Office's
+saved body and writer can keep waiting under that deadline. Human edits and identity conflicts
+surface immediately. Once
+the deadline passes, the ordinary stopped-card and Outbox rules apply if the link is still missing.
+If adoption has verified the link on the current qualified replacement, the missing-link stop no longer
+asks for help, even after the deadline. Merge still waits for the ordinary replacement observation.
+If that check fails at or after the original deadline, the Office shows the new failure and
+uses the usual stopped-card and Outbox rules for that failure. A timeout cannot
+revive an unsent move or comment for the missing link that GitHub already restored.
+If the link drops again before that observation qualifies the replacement, the original deadline
+still applies. A qualified replacement clears the wait. Its verified commits must end at the
+observed head. If the delivery remains blocked at merge after that observation pass, the usual
+stopped-card and Outbox rules apply. If an earlier Block move landed, its
+normal guarded lane return can proceed without sending an obsolete stop comment. Settlement
+retires matching unsent moves and comments and preserves dispatched changes for verification.
+A later QA failure is a separate stop.
+
 A distinct head on the same PR and branch settles the request once the original executor finishes,
 when it passes the original qualifier and has its native issue link. This retires an unsent
 preparation and preserves the original receipt and error for an uncertain request. Observation

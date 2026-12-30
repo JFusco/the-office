@@ -1,3 +1,4 @@
+import { linkRepairPending, missingNativeLink, uniqueLinkOwner, verifiedLinkRedo } from '../repairs/bot-redo/link-wait';
 import { activeImplementRefusal } from '../../../src/work/implement-refusal';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { deliveryRetryDecision } from '../attempts/delivery-retry';
@@ -18,7 +19,7 @@ import type { TicketJob } from '../../../src/shared';
 export function stoppedCardEligible(store: Store, job: TicketJob): boolean {
     const now = store.clock.now();
     return !!store.project.githubProject && !store.state.paused && !store.state.draining &&
-        job.status === 'blocked' && !protectedPlanning(job) && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
+        job.status === 'blocked' && !linkRepairPending(store.state, job, now) && !protectedPlanning(job) && !protectedAlertOriginal(store,job) && !activeImplementRefusal(job) && !job.parked && !job.dependsOnPR &&
         !holdReason(store.project, job.key) && !(job.pr && holdReason(store.project, `GH-${job.pr}`)) &&
         !['paused', 'provider-checks'].includes(job.stop?.kind || '') &&
         !!deliveryAdmission(store, job) && (unreplayableQuotaWriter(store, job) || !writerRestartPending(store, job)) &&
@@ -32,4 +33,14 @@ export function stoppedAt(job: TicketJob): string {
     const episode = job.stop?.botRedo?.episode;
     if (job.stage === 'merge' && episode) identity.push(episode);
     return JSON.stringify(identity);
+}
+
+/** An intervening observation error changes the live stop text, not the reason saved on this card. */
+export function restoredLinkCard(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
+    if (card !== job.stoppedCard || card.repository !== store.project.repository || card.stage !== 'merge' ||
+        !missingNativeLink(card.reason)) return false;
+    const { jobs = [], adoptions = [] } = store.state.coordination ?? {};
+    return adoptions.some(record => record.pr === job.pr && job.key === 'GH-' + record.issue && record.redos?.some(redo =>
+        redo.settled?.linkStopCard === card.id || redo.linkWait?.restored && !redo.linkWait.conflict &&
+        card.stop === stoppedAt(job) && uniqueLinkOwner(jobs, adoptions, job, record) && verifiedLinkRedo(store, record, job, redo)));
 }

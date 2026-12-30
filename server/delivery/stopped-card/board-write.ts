@@ -1,6 +1,9 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { restoredLinkCard } from './eligible';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { statusRevision } from './status-revision';
 import { isDeepStrictEqual } from 'node:util';
+import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
 import { setCardStatus, type Execute } from '../board/project-graphql';
 import { activeEffectId, harnessEffect } from '../harness/effect';
 import { protectedPlanning } from '../pipeline/planning-reroute';
@@ -12,6 +15,24 @@ type Route = NonNullable<StoppedCard['route']>;
 const operationKey = (card: StoppedCard, returning: boolean) => `stopped-card:${card.id}:${returning ? 'return' : 'block'}`;
 export function priorMove(store: Store, job: TicketJob, card: StoppedCard, returning: boolean) {
     return store.getEffect(activeEffectId(store, `harness:${job.id}:${operationKey(card, returning)}`));
+}
+
+/** A recovered link can retire only the original, never-dispatched Block preparation. */
+export function retirePreparedLinkMove(store: Store, job: TicketJob, card: StoppedCard) {
+    const route = card.route;
+    if (!route || !restoredLinkCard(store, job, card)) return;
+    const id = activeEffectId(store, `harness:${job.id}:${operationKey(card, false)}`);
+    if (store.getEffect(id)?.status !== 'prepared') return;
+    store.updateEffect(id, 'prepared', current => {
+        const payload = { project: route.project, item: route.item, field: route.field, option: route.block };
+        if (current.id !== id || current.dispatchedAt || current.operation !== 'github-project-status' ||
+            current.target !== route.project + ':' + route.item || !isDeepStrictEqual(current.payload, payload) ||
+            current.work.projectId !== store.project.id || current.work.kind !== 'delivery' || current.work.id !== job.id ||
+            current.attemptId !== job.id || current.authorization !== 'office-harness' ||
+            !isDeepStrictEqual(current.expectedState, { key: operationKey(card, false) })) return;
+        current.status = 'rejected';
+        current.error = 'The link was restored before the card moved.';
+    });
 }
 
 /** A different unsettled write needs this exact field intact for its own read-back. */
@@ -35,6 +56,7 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         prior.authorization !== 'office-harness' || !isDeepStrictEqual(prior.expectedState, { key })))
         throw new Error('The stopped card differs from its original board intent');
     const assertCurrent = () => {
+        if (!returning && linkRepairPending(store.state, job, store.clock.now())) throw Error('The native link is being repaired.');
         if (protectedAlertOriginal(store, job)) throw new Error('Covered original keeps its stopped card.');
         if (protectedPlanning(job)) throw new Error('A planning handoff cannot move its stopped card.');
     };
@@ -44,9 +66,21 @@ export async function writeBoard(store: Store, execute: Execute, job: TicketJob,
         assertEpisode?.();
         return value.option === option ? { item: route.item, option, revision: value.revision } : null;
     };
+    if (prior && ['dispatching', 'uncertain'].includes(prior.status)) {
+        const verified = await reconcileGitHubWrite(store, prior.id, async intent => {
+            const receipt = await read();
+            return {
+                verified: !!receipt && (intent.receipt == null || isDeepStrictEqual(intent.receipt, receipt)),
+                receipt,
+                requireUnchangedIntent: true,
+            };
+        });
+        if (!verified) throw new Error(`github-project-status for ${target} is unverified after read-back; it will not be resent`);
+        return;
+    }
     await harnessEffect(store, job, { key, operation: 'github-project-status', target, payload, board: route.project, field: route.field,
         assertCurrent,
-        claim,
+        claim: () => !returning && restoredLinkCard(store, job, card) ? 'The link was restored before the card moved.' : claim?.(),
         guard: async () => {
             await preflight();
             assertFieldSettled(store, route, activeEffectId(store, `harness:${job.id}:${key}`));

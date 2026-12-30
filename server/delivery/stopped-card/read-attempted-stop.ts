@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { savedAuthor } from '../../github/identity/office-authors';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';
-import { settledStoppedCard } from '../recovery/owner-completion/settled-writes';
+import { verifyStoppedCardBlockReceipt, verifyStoppedCardReceipts } from '../recovery/owner-completion/settled-writes';
 import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { Execute } from '../board/project-graphql';
@@ -10,17 +10,19 @@ import { priorMove, writeBoard } from './board-write';
 import { readStopComment } from './comment';
 import { stoppedAt } from './eligible';
 
-/** A protected original keeps its card. Only a saved attempted write may acquire its readback. */
-export async function readAttemptedStop(store: Store, execute: Execute, job: TicketJob) {
+/** The original card claim can outlive its stop. Only read the saved attempts. */
+export async function readAttemptedStop(store: Store, execute: Execute, job: TicketJob, guardAttempt?: () => void) {
     const card = job.stoppedCard;
     if (!card || card.repository !== store.project.repository) return;
     const stop = job.stop;
     const snapshot = structuredClone(card), savedStop = structuredClone(stop);
     const assertEpisode = () => {
-        if (job.stoppedCard !== card || job.stop !== stop || !isDeepStrictEqual(card, snapshot) ||
-            !isDeepStrictEqual(job.stop, savedStop) || card.stop !== stoppedAt(job) || card.stage !== job.stage ||
+        const stopChanged = !guardAttempt && (job.stop !== stop || !isDeepStrictEqual(job.stop, savedStop) ||
+            card.stop !== stoppedAt(job) || card.stage !== job.stage);
+        if (stopChanged || job.stoppedCard !== card || !isDeepStrictEqual(card, snapshot) ||
             card.repository !== store.project.repository || !store.state.coordination?.jobs?.includes(job))
             throw new Error('Original stopped-card episode changed during readback.');
+        guardAttempt?.();
     };
     const refuse = () => {
         throw new Error('The covered original admits no fresh stopped-card writes.');
@@ -56,13 +58,15 @@ export async function readAttemptedStop(store: Store, execute: Execute, job: Tic
     const read = async () => {
         const receipt = await readStopComment(store, execute, target, body, savedAuthor(note), note.receipt);
         assertEpisode();
+        if (receipt) verifyStoppedCardBlockReceipt(store, job, card);
         return { verified: !!receipt, receipt };
     };
     const verified = attempted ? await reconcileGitHubWrite(store, id, read) : (await read()).verified;
     assertEpisode();
     if (!verified || card.phase !== 'moved') return;
-    settledStoppedCard(store, job, target, card);
+    verifyStoppedCardReceipts(store, job, target, card);
     store.transaction(() => {
         card.phase = 'commented';
     });
+    return true;
 }

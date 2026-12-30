@@ -1,3 +1,5 @@
+import { linkRepairPending } from '../repairs/bot-redo/link-wait';
+import { activeEffectId } from '../harness/effect';
 import { repeatedMajorStop } from '../readiness/major-upgrades/recheck';
 import { protectedAlertOriginal } from '../closeout/covered-alert/protect-original';
 import { priorMove } from './board-write';
@@ -26,6 +28,12 @@ export function scheduleStoppedCards(store: Store) {
         // Under runtime-only triage a job the project may not run gets no card (jobMayRun allows every job otherwise).
         if (job.status === 'cancelled' || !jobMayRun(coordination, job) || protectedAlertOriginal(store,job)) continue;
         const previous = job.stoppedCard;
+        if (linkRepairPending(store.state, job, store.clock.now())) {
+            if (!previous) continue;
+            const note = store.getEffect(activeEffectId(store, `harness:${job.id}:stopped-card:${previous.id}:comment`));
+            if (![priorMove(store, job, previous, false), note, priorMove(store, job, previous, true)]
+                .some(effect => effect?.dispatchedAt && ['uncertain', 'dispatching'].includes(effect.status))) continue;
+        }
         if (currentAttestedRecheck(job) && previous?.phase === 'released') continue;
         if ((!previous || previous.phase === 'released') && stoppedCardEligible(store, job)) {
             if (repeatedMajorStop(store, job)) continue;

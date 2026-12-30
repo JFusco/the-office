@@ -6,6 +6,7 @@ import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
 import { adoptionFor } from '../repairs/bot-redo/ledger';
+import { LinkObservationConflict } from '../repairs/bot-redo/link-wait';
 import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -30,7 +31,11 @@ export async function automationMergePolicy(delivery: GitHubDelivery, job: Ticke
         throw Error('Automation PR head or target changed');
     if (bot === 'dependabot' && pr.user?.login !== 'dependabot[bot]') throw Error('Dependabot author changed');
     const refusal = await (bot === 'dependabot' ? dependabotRefusal(store, delivery.execute, pr) : pinCourier.refusal(store, delivery.execute, pr));
-    if (refusal) throw Error(`Automation merge is blocked: ${refusal}`);
+    if (refusal) {
+        const detail = `Automation merge is blocked: ${refusal}`;
+        if (bot === 'pin-courier') throw new LinkObservationConflict(detail);
+        throw new Error(detail);
+    }
     return bot;
 }
 
