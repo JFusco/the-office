@@ -1,3 +1,4 @@
+import { FollowUpOperations } from './FollowUpOperations';
 import { ProviderObservation, providerNotice } from './ProviderObservation';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { recoveryLanguage } from './recovery-language';
@@ -82,6 +83,7 @@ export function GitHubPanel({snapshot,act,busy}:{snapshot:OfficeSnapshot;act:(ac
             <small className={meta}>{officeTime(step.at)}</small>
           </Card>)}
         </> : <p className={mutedCopy}>No maintenance runs yet.</p>}
+        <FollowUpOperations runs={maintenance?.runs ?? []} repository={snapshot.project?.repository}/>
         <CmsSourceCoverageCard report={maintenance?.cmsSourceCoverage}/>
         <CmsSourceHandoffCard handoff={maintenance?.cmsSourceHandoff}/>
         {maintenance?.ledger?<details className={notes}><summary className={cx(summary,'font-semibold')}>Saved follow-up ledger</summary><p className="text-12 leading-relaxed whitespace-pre-wrap">{maintenance.ledger}</p></details>:null}

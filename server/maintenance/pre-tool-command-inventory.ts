@@ -15,7 +15,7 @@ const toolInventory = 'text(ALL_TOOLS.filter(x=>/github/.test(x.name)).map(x=>({
 const maxInstructionBytes = 1024 * 1024;
 const pairError = () => new Error('The original follow-up command inventory does not match the supported recording');
 
-function literalOptions(statement: ts.Statement) {
+export function literalOptions(statement: ts.Statement) {
     if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) throw pairError();
     const outer = statement.expression;
     const argument = outer.arguments[0];

@@ -69,14 +69,14 @@ export async function pump(this: Conversations, id?: string) {
             // turn discussing it before dispatching the same reconciliation.
             const run = await this.engine.maintenance.reconcile(message.actionId.slice(12));
             const result = run.steps.at(-1)?.result;
-            const body = run.issueHandoff && run.status === 'queued'
+            const body = run.followUpReadback?.summary ?? (run.issueHandoff && run.status === 'queued'
                 ? 'The issue handoff was verified. The saved vendor findings are queued to continue.'
                 : run.status === 'reconciled'
                     ? ['source-scan', 'source-scan-failed'].includes(run.stage)
                         ? 'The original scan stopped before maintenance work began. The maintenance check is still incomplete.'
                         : ['The Office checked the original maintenance run.', recoveryLanguage(result?.summary), 'The maintenance check is still incomplete.'].filter(Boolean).join(' ')
-                    : 'Maintenance still needs follow-up. ' + recoveryLanguage(run.error);
-            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: result?.receipts || [], recheck: false, error: '', question: '' });
+                    : 'Maintenance still needs follow-up. ' + recoveryLanguage(run.error));
+            this.record({ ...message, id: crypto.randomUUID(), from: 'pm', to: 'pm', body, status: 'answered', createdAt: new Date().toISOString(), recipients: [], receipts: run.followUpReadback?.receipts ?? result?.receipts ?? [], recheck: false, error: '', question: '' });
             message.status = 'answered';
             this.store.emit('message-answered', 'Morgan read back the original maintenance run.', 'pm');
             return;

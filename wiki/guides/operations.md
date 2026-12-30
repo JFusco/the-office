@@ -58,6 +58,33 @@ A pull request Joe merges himself settles its Office handoff once provider reads
 
 Stage capability records distinguish verified reader profiles from retained native Jira, QA, Brain, and provider workflows. Native stages remain in place until their restricted adapter passes capability parity. The command registry validates explicit check definitions and scoped subprocesses. It is available for adapter cutovers; retained native implementation stages still use their native command tools.
 
+### Check an unfinished GitHub follow-up
+
+A follow-up can post an issue comment or move a card before the worker stops.
+Zero accepted steps tell you only that the Office did not receive a stage report.
+
+1. In the project's Outbox, open the unfinished maintenance action for the
+   original run. This action remains available for eligible stopped follow-ups
+   even after a later run rechecks the project. Type a short request and select
+   **Verify original run**. Keep **Run CMS maintenance** for a separately
+   authorized run. It cannot check an earlier attempt.
+2. Read Morgan's reply, then expand **Changes from unfinished follow-ups** in
+   the GitHub Maintenance drawer. Select the time of the original follow-up.
+   The list identifies each issue, links to the comment or issue and shows
+   which changes GitHub confirmed at the time shown. For the stored record,
+   run `pnpm office status --project PROJECT` and match the run ID under
+   `maintenance.runs`. Its latest check is in `followUpReadback`.
+3. Leave the run and checkpoint blocked. An unverified call may have changed
+   GitHub. Preserve the original worker log, assignment, rejection and receipts.
+   If access returns, use **Verify original run** again for a fresh observation.
+   Never repost a comment, move a card or restart a worker to test whether an
+   action landed. A missing log, an opaque script, a changed comment or a
+   different card revision needs independent investigation.
+
+A check can confirm every identified change and still leave unfinished work.
+The [Office process](office-process.md#checking-a-follow-up-without-a-report)
+describes what the check proves and how it handles incomplete evidence.
+
 ### History kept out of live state
 
 A save writes the top-level parts of a project's state that changed, and nothing else. A store last written
