@@ -49,7 +49,9 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
     ? [[a.id, JSON.stringify([transitionKey(a.delivery), a.delivery.operation, deliveryQuestion(snapshot, a)])] as const] : []));
   const changes = useTransitions(snapshot, readings, true);
   const approvalHistory = !!selected && resolvedApproval(selected);
-  const historyOnly = approvalHistory || !!selected?.delivery && selected.status !== 'open';
+  const historyOnly = approvalHistory || !!selected && (
+    !!selected.delivery && selected.status !== 'open' ||
+    selected.status === 'resolved' && selected.id.startsWith('ticket-job:'));
   const hasHistory = historyOnly && snapshot.messages.some(m => m.actionId === selected?.id);
   const selectedCheckpointHistory=selected&&checkpointWorkHistory(snapshot,selected);
   const selectedAction=selected&&outboxAction(snapshot,selected);

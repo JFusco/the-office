@@ -44,7 +44,7 @@ try{
     const id=suppliedId||crypto.randomUUID();
     const recheck=args.includes('--recheck');
     const delivery=actionId.startsWith('ticket-job:');
-    const ticket=prior?prior.ticket:delivery?action.ticket:action?.ticket||option('--ticket');
+    const ticket=cmd==='chat'?option('--ticket'):prior?prior.ticket:delivery?action.ticket:action?.ticket||option('--ticket');
     const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId};
     const deliveryVisit=prior?prior.deliveryVisit:delivery?action.delivery?.visit:undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;

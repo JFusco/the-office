@@ -34,6 +34,12 @@ export interface DeliveryProgress extends TicketProgress {
     request?: string;
 }
 
+/** Order jobs oldest first, with a stable identity tie-break when both dates are known. */
+export function compareDeliveryJobs(a: TicketJob, b: TicketJob) {
+    return (a.requestedAt || '').localeCompare(b.requestedAt || '') ||
+        (a.requestedAt && b.requestedAt ? a.id.localeCompare(b.id) : 0);
+}
+
 /** A stop can recur on an unchanged head. Poll, board and heartbeat timestamps are deliberately absent. */
 export function deliveryVisit(project: string, job: TicketJob, stop = job.stop?.at, episode = job.stop?.botRedo?.episode) {
     return JSON.stringify([project, job.id, job.key, job.requestedAt, job.stage, job.head || job.candidateBase, job.mergeCommit,

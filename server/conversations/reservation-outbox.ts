@@ -11,12 +11,18 @@ import {
 import type { FreezeReads } from '../incidents/repair/freeze-reads';
 
 // A recorded check can move without adding evidence. JSON omits an absent instruction.
-function material({ updatedAt: _updatedAt, ...action }: HumanAction) {
+function material({ updatedAt: _updatedAt, reservationDetail: _reservationDetail, ...action }: HumanAction) {
     return { ...action, nextAction: action.nextAction,
         detail: action.detail.replace(/ (?:The listener scheduled a project check for|Next project check on) [^\n]*\.$/, '') };
 }
 
 const checkOnNextPoll = 'The Office will check the original pull request and tracker on the next poll.';
+
+export function matchingAdoptionDelivery(record: DependabotAdoption, jobs: readonly TicketJob[]): TicketJob | undefined {
+    const matches = jobs.filter(job => job.status !== 'cancelled' && job.existingPR &&
+        job.pr === record.pr && job.prUrl === record.url && job.key === 'GH-' + record.issue);
+    return matches.length === 1 ? matches[0] : undefined;
+}
 
 /** Keep the existing stop's reply target and instructions. A wait on its own is informational. */
 export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], current: Set<string>, now: string,
