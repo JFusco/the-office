@@ -1,6 +1,7 @@
 import { discoveryFeature } from './feature-fixture';
 import { test, expect, type APIRequestContext, type Page } from './fixture-test';
 import { setPreferences } from './support';
+import type { TeamMessage } from '../../src/shared';
 
 test.beforeEach(async ({ page, request }) => { await setPreferences(request, { reducedMotion: true }); await page.addInitScript(() => localStorage.setItem('office.floor', 'delivery')); });
 
@@ -234,9 +235,22 @@ test('a QA reply stays with the original stop across interruption, a second stop
     await expect(card).toBeFocused();
     await expect(card).toHaveCSS('outline-style', 'solid');
     await expect(card).toHaveCSS('outline-width', '3px');
+    const groupOperation = 'Original verification evidence recovered.';
+    const groupAnnouncements = await watchAnnouncements(page, groupOperation);
+    delivery.operation = groupOperation;
+    await publish();
+    await expect.poll(groupAnnouncements).toEqual([{ page: 'drawer', text: ticket + ' · ' + delivery.phase + ' · ' + groupOperation }]);
+    await expect(card).toBeFocused();
+    await publish();
+    item.title = 'Verify the saved changes';
+    await publish();
+    await expect(card).toContainText(item.title);
+    expect(await groupAnnouncements()).toHaveLength(1);
+    await expect(card).toBeFocused();
     await page.keyboard.press('Enter');
     const detail = page.locator('[data-outbox-detail]');
     const reply = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
+    delivery.operation = '';
     await reply.fill('What happened during verification?');
     await detail.getByRole('button', { name: 'Send reply', exact: true }).dblclick();
     await expect(detail).toContainText('Queued ·');
@@ -317,6 +331,7 @@ test('a QA reply stays with the original stop across interruption, a second stop
     await back.focus();
     await page.keyboard.press('Enter');
     await expect(card).toBeFocused();
+    expect(await groupAnnouncements()).toHaveLength(1);
     expect(await card.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0 &&
         getComputedStyle(el).outlineStyle !== 'none')).toBe(true);
     await expect(card).toContainText(delivery.phase);
@@ -337,3 +352,77 @@ test('a QA reply stays with the original stop across interruption, a second stop
     await expect(detail).toContainText('Reply received · earlier delivery stop');
     await expect(reply).toHaveCount(0);
 });
+
+async function watchAnnouncements(page: Page, phrase: string) {
+    await page.evaluate(phrase => {
+        const entries: { page: string; text: string }[] = [];
+        const selector = '[role="status"]';
+        const observer = new MutationObserver(records => {
+            const regions = new Set<Element>();
+            for (const record of records) {
+                const region = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(selector);
+                if (region) regions.add(region);
+                for (const node of record.addedNodes) if (node instanceof Element) {
+                    if (node.matches(selector)) regions.add(node);
+                    node.querySelectorAll(selector).forEach(element => regions.add(element));
+                }
+            }
+            for (const region of regions) if (region.isConnected && !region.closest('[aria-hidden="true"]')) {
+                const text = region.textContent ?? '';
+                if (text.toLowerCase().includes(phrase.toLowerCase())) {
+                    entries.push({ page: region.closest('[data-inspector-scroll]') ? 'drawer' : 'office', text });
+                }
+            }
+        });
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+        Object.assign(window, { observedDeliveryStatuses: entries });
+    }, phrase);
+    return () => page.evaluate(() => (window as Window & { observedDeliveryStatuses?: { page: string; text: string }[] }).observedDeliveryStatuses);
+}
+
+for (const deliveryToasts of [true, false]) {
+    test(`verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`, async ({ page, request }) => {
+        await setPreferences(request, { deliveryToasts });
+        const project = 'brain', ticket = 'GH-255', id = 'closeout', at = '2026-12-03T03:00:00.000Z';
+        const snapshot = await (await request.get('/api/office?project=brain')).json();
+        const job = { id, key: ticket, stage: 'closeout', status: 'working', requestedAt: at, steps: [],
+            head: 'a'.repeat(40), detail: 'Verifying issue and board closeout.', pr: 176, prUrl: '' };
+        const delivery = { visit: 'closeout', phase: 'Working · closeout', state: 'working', owner: 'Morgan', next: '' };
+        const item = { id: 'ticket-job:' + id, role: 'pm', ticket, status: 'watching', title: 'Verify closeout',
+            detail: job.detail, createdAt: at, updatedAt: at, url: '', delivery };
+        const messages: TeamMessage[] = [{ id: 'original-closeout-question', requestId: 'original-closeout-question',
+            from: 'human', to: 'pm', status: 'answered', sessionId: '', recheck: false, error: '', recipients: [], receipts: [],
+            ticket, actionId: item.id, deliveryVisit: delivery.visit, body: 'Has this closed?', createdAt: at }];
+        async function publish() {
+            const response = await request.post('/__fixture/snapshot?project=brain', { data: {
+                coordination: { ...snapshot.coordination, jobs: [job] }, outbox: [item], messages,
+                teamQueue: [{ project, projectName: 'Brain', job, progress: delivery }], pmQueue: [], progression: [],
+            } });
+            expect(response.ok()).toBe(true);
+        }
+        await publish();
+        await page.goto('/');
+        await page.getByLabel('Office project').selectOption(project);
+        await page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true }).click();
+        await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
+        await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
+        const detail = page.locator('[data-outbox-detail]');
+        await expect(detail).toContainText(delivery.phase);
+        const announcements = await watchAnnouncements(page, 'closeout verified');
+
+        job.status = 'completed';
+        item.status = 'resolved';
+        Object.assign(delivery, { state: 'passed', phase: 'Finished · closeout verified', owner: '' });
+        await publish();
+        await expect(detail).toContainText(delivery.phase);
+        await expect.poll(announcements).toEqual([{
+            page: deliveryToasts ? 'office' : 'drawer',
+            text: expect.stringContaining(deliveryToasts ? 'issue and board closeout verified' : delivery.phase),
+        }]);
+        await publish();
+        item.title = 'Verified closeout';
+        await publish();
+        await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
+        expect(await announcements()).toHaveLength(1);
+    });
+}

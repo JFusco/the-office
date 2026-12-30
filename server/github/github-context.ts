@@ -1,4 +1,4 @@
-import { deliveryVisit } from '../../src/contracts/ticket-progress';
+import { deliveryVisit, matchesDeliveryVisit } from '../../src/contracts/ticket-progress';
 import { DISCUSSION_OWNERSHIP } from '../conversations/prompts/discussion-ownership';
 import { decisionHistory, HISTORY_RULE } from '../conversations/prompts/decision-history';
 import { chatDelivery } from './chat-delivery';
@@ -32,7 +32,7 @@ function followupAction(store: Store, message: TeamMessage, readWriterOutbox?: (
         candidate === job ? writerRecoveryView(store, candidate, at) : undefined);
     const action = outbox.find(action => action.id === message.actionId);
     if (message.deliveryVisit) {
-        if (!job || message.deliveryVisit !== (action?.delivery?.visit ?? deliveryVisit(store.project.id, job)))
+        if (!job || !matchesDeliveryVisit(message.deliveryVisit, action?.delivery?.visit ?? deliveryVisit(store.project.id, job)))
             return { id: message.actionId, ticket: message.ticket, detail: 'This question concerns an earlier delivery stop.' };
     } else if (action?.ticket !== message.ticket) return;
     return action && sanitizeObject(action);

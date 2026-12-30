@@ -24,7 +24,12 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         if (undated.has(job.key) && candidates.some(row => row.job.key === job.key && row.job.id !== job.id)) continue;
         const id = 'ticket-job:' + job.id;
         const existing = outbox.find(item => item.id === id);
-        if (latest.get(job.key) !== job.id || mergeApprovalActionable(job)) {
+        const superseded = latest.get(job.key) !== job.id;
+        if (superseded) {
+            const approval = outbox.find(item => item.id === 'merge-approval:' + job.id);
+            if (approval) approval.status = 'resolved';
+        }
+        if (superseded || mergeApprovalActionable(job)) {
             if (existing) existing.status = 'resolved';
             continue;
         }

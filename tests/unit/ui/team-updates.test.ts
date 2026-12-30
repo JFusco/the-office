@@ -72,7 +72,7 @@ test('Team Updates waits for projected verification before claiming delivery clo
  expect(stopped[0]).toContain(unverified.phase);
  expect(stopped[0]).not.toMatch(/Delivery complete|closeout verified/);
  const passed=saved({...unverified,state:'passed',phase:'Finished · closeout verified',owner:'',next:''});
- expect(ticketUpdates(passed)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});
+ expect(ticketUpdates(passed)[0]).toMatchObject({status:'completed',phase:'Finished · closeout verified'});
  expect(deliveryChanges(blocked,passed)[0]).toContain('issue and board closeout verified');
  expect(deliveryChanges(passed,passed)).toEqual([]);
  expect(ticketUpdates(historical)[0]).toMatchObject({status:'completed',phase:'Delivery complete'});

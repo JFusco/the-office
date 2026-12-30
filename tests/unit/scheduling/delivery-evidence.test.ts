@@ -9,11 +9,49 @@ import { pmQueueItems } from '../../../src/work/pm-queue';
 import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { sha } from '../../../server/store/readback-evidence';
 import { enqueueRequest } from '../../../server/scheduling/requests';
-import type { StageResult, TicketJob, WorkTime } from '../../../src/shared';
+import type { HarnessRequest, StageResult, TicketJob, WorkTime } from '../../../src/shared';
 import { cleanupFakes, fakeGitHub, BASE, HEAD } from '../delivery/support/fake-github';
 import { STOPPED, update } from '../delivery/attempts/retry-fixture';
 
 afterEach(cleanupFakes);
+
+test('pending closeout cleanup uses the linked request and its own eligibility', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage: 'closeout', status: 'blocked', stop: { kind: 'unclassified', at: STOPPED }, mergeCommit: BASE });
+    store.state.workLog = [{ id: 'original-closeout', requestId: job.id, ticket: job.key, stage: 'github-closeout',
+        status: 'failed', role: 'pm' } as WorkTime];
+    const parent = enqueueRequest(store, 'reconcile-closeout', job.key, 'original-closeout');
+    expect(parent.deliveryVisit).toBeDefined();
+    parent.status = 'completed';
+    const child: HarnessRequest = { id: 'cleanup', action: 'cleanup-merged-candidate', key: job.key, head: parent.head,
+        lane: 'delivery', status: 'queued', requestedAt: STOPPED, detail: '' };
+    store.state.coordination!.requests!.push(child);
+    const recovery = job.closeoutRecovery = { kind: 'core-passed', intentId: parent.id, cleanupRequestId: child.id,
+        originalWorkId: parent.head, originalSessionId: 'saved-session', checkpointSha256: '', proofPath: '',
+        proofSha256: '', status: 'cleanup-pending', operations: {}, at: STOPPED };
+    const item = { work: { projectId: store.project.id, kind: 'reconciliation', id: child.id }, stage: child.action,
+        eligibility: { state: 'waiting', owner: 'Office', reason: 'Waiting for startup inventory', nextCheckAt: null } } as const;
+    const read = (...items: Parameters<typeof deliveryTeamQueue>[1]) => deliveryTeamQueue(store, items)[0].progress!;
+    expect(read(item)).toMatchObject({ request: child.id, state: 'waiting', next: item.eligibility.reason });
+    const runnable = { ...item, eligibility: { ...item.eligibility, state: 'runnable' as const } };
+    expect(read(runnable)).toMatchObject({ request: child.id, state: 'queued', next: 'Await worker acceptance.' });
+    expect(read(runnable)).not.toHaveProperty('workerId');
+    expect(read(runnable)).not.toHaveProperty('operation');
+    const evidence = () => deliveryEvidence(store)(job);
+    expect(evidence()).toMatchObject({ request: child, claimed: false, accepted: false });
+
+    recovery.cleanupRequestId = 'different-cleanup';
+    expect(evidence().request).toBe(parent);
+    recovery.cleanupRequestId = child.id;
+    child.head = 'different-original';
+    expect(evidence().request).toBe(parent);
+    child.head = parent.head;
+    job.head = BASE;
+    expect(evidence().request).toBeUndefined();
+    job.head = HEAD;
+    job.stop!.at = '2026-11-24T18:02:00Z';
+    expect(evidence().request).toBeUndefined();
+});
 
 test('a stop without a timestamp keeps the exact persisted running claim', () => {
     const { store, candidate } = fakeGitHub();

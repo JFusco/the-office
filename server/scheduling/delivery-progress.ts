@@ -41,7 +41,8 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
             ({ ...progress('blocked', 'Needs your decision · ' + stage, owner, next), decision: true });
         if (mergeApprovalActionable(job)) return decision('Review PR #' + job.pr);
         if (accepted && worker)
-            return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
+            return { ...progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' read-back' : ''),
+                ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.'), workerId: worker.id };
         const recovery = request?.status === 'queued' ? recoveryEligibility?.(request.id, request.action) : undefined;
         if (recovery?.state === 'waiting')
             return progress('waiting', 'Waiting · ' + stage, recovery.owner || 'Office', recovery.reason);

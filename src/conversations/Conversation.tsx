@@ -1,5 +1,6 @@
 import { conversationRecheck, recheckLabels } from './recheck';
 import { officeTime } from '../contracts/office-time';
+import { matchesDeliveryVisit } from '../contracts/ticket-progress';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { MessageText } from './MessageText';
 import { LoadingMark } from '../ui/LoadingState';
@@ -56,7 +57,7 @@ export function Conversation({snapshot,names=ROLE_NAMES,sendMessage,initialTicke
     if (!message.actionId.startsWith('ticket-job:')) return;
     const progress = snapshot.outbox.find(item => item.id === message.actionId)?.delivery;
     if (!progress || !message.deliveryVisit) return 'Reply received · delivery status separate';
-    return message.deliveryVisit === progress.visit ? 'Reply received' : 'Reply received · earlier delivery stop';
+    return matchesDeliveryVisit(message.deliveryVisit, progress.visit) ? 'Reply received' : 'Reply received · earlier delivery stop';
   };
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key), () => undefined);
   const history=useRef<HTMLDivElement>(null),follow=useRef(true);

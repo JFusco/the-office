@@ -66,14 +66,19 @@ export const outboxItems: IncidentCollector = (observation: OutboxObservation) =
             job.prerequisites?.length && observation.dependency(job.prerequisites)?.state === 'waiting'))
             prerequisiteWaits.add('ticket-job:' + work.id);
     }
+    let served: HumanAction[] | undefined;
+    const liveTray = () => served ??= observation.readWriterOutbox?.();
+    const openDelivery = (id: string) => (action: HumanAction) => action.id === id && action.status === 'open';
     const reservationReads = {
         // Stopped work can be unreadable while the Outbox is still the only source for an intake review.
         activeWork: () => progression.filter(item => item.eligibility.state === 'running').map(item => item.work),
-        keepAdoptionSeparate: (id: string) => prerequisiteWaits.has(id),
+        keepAdoptionSeparate: (id: string) => {
+            const tray = liveTray();
+            return tray ? !tray.some(openDelivery(id)) : prerequisiteWaits.has(id);
+        },
         deliveryStops,
     };
     const items = projectOutbox(state, now, reads, undefined, undefined, undefined, undefined, reservationReads);
-    let served: HumanAction[] | undefined;
     let filtered: HumanAction[] | undefined;
     function coveredAdoption(item: HumanAction) {
         const record = ordinaryAdoptions.get(item.id);
@@ -81,11 +86,9 @@ export const outboxItems: IncidentCollector = (observation: OutboxObservation) =
         const job = matchingAdoptionDelivery(record, [...jobs.values()]);
         if (!job || item.ticket && item.ticket !== job.key) return false;
         const id = 'ticket-job:' + job.id;
-        const openDelivery = (action: HumanAction) => action.id === id && action.status === 'open';
-        if (observation.readWriterOutbox) {
-            served ??= observation.readWriterOutbox();
-            return served.some(openDelivery) && !served.some(action => action.id === item.id && action.status === 'open');
-        }
+        const tray = liveTray();
+        if (tray)
+            return tray.some(openDelivery(id)) && !tray.some(action => action.id === item.id && action.status === 'open');
         // Direct ledger readings can still establish coverage from an open current stop and the matching scheduler entry.
         const candidates = [...jobs.values()].filter(candidate => candidate.key === job.key && candidate.status !== 'cancelled');
         if (mergeApprovalActionable(job) || candidates.every(candidate => candidate.requestedAt) &&
@@ -95,7 +98,7 @@ export const outboxItems: IncidentCollector = (observation: OutboxObservation) =
         if (prerequisiteWaits.has(id) || eligibility?.state === 'running' ||
             eligibility?.state === 'waiting' && (eligibility.nextCheckAt || eligibility.writerQuotaWait)) return false;
         filtered ??= deliveryStops ? projectOutbox(state, now, deliveryStops.reads, deliveryStops.retries) : items;
-        return filtered.some(openDelivery);
+        return filtered.some(openDelivery(id));
     }
     return items
         .filter(item => {
