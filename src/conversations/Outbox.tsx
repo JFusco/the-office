@@ -1,8 +1,10 @@
 import { deliveryQuestion, handlingActions } from './outbox-summary';
-import { transitionKey, useTransitions } from '../work/timeline/use-transitions';
+import { transitionKey } from '../work/timeline/use-transitions';
+import { deliveryJobChanges } from '../work/TeamUpdates';
+import { qaResultChanges } from '../work/qa-notifications';
 import { ReviewTable } from '../initiative/ReviewTable';
-import { DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
-import { useCallback, useRef, useState } from 'react';
+import { DrawerNavigation, DrawerTopic, useDrawerReturnRow } from '../office/drawer/DrawerTopic';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Send, Check, ExternalLink } from '../ui/icons';
 import { Section, SectionTitle, Tag, cardButton, cardButtonIdle, cardButtonSelected, cx, eyebrow, linkBase, mutedCopy } from '../ui';
 import { PanelHeader } from '../ui/PanelHeader';
@@ -29,6 +31,69 @@ import { ownerStepsFirst } from './owner-steps-first';
 import { checkpointWorkHistory } from './checkpoint-work-history';
 const groups = {decision:'Needs your decision',open:'Needs your reply',stopped:'Stopped',handling:'With the team',approval:'Awaiting approval',resolved:'Resolved items'};
 const resolvedApproval = (item: HumanAction) => item.status === 'resolved' && item.id.startsWith('merge-approval:');
+const emptyAnnouncements = new Map<string, string>();
+
+function useDeliveryAnnouncements(snapshot: OfficeSnapshot) {
+  const previous = useRef<OfficeSnapshot | null>(null);
+  const [changes, setChanges] = useState(emptyAnnouncements);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = snapshot;
+    const anchor = snapshot.liveAnchor;
+    if (!before || snapshot.mode !== 'live' || !anchor?.connected || !anchor.visible ||
+        !before.liveAnchor?.connected || !before.liveAnchor.visible ||
+        before.liveAnchor.connectionEpoch !== anchor.connectionEpoch || before.project?.id !== snapshot.project?.id ||
+        before.serviceInstanceId !== snapshot.serviceInstanceId) {
+      setChanges(emptyAnnouncements);
+      return;
+    }
+    // The notification shell uses the accepted preference and gives a new QA result precedence.
+    const toasts = before.preferences?.deliveryToasts !== false && !qaResultChanges(before, snapshot).length
+      ? new Map(deliveryJobChanges(before, snapshot).map(change => ['ticket-job:' + change.id, change.state]))
+      : new Map();
+    const prior = new Map(before.outbox.map(action => [action.id, action]));
+    const announcements = new Map<string, string>();
+    let changed = false;
+    for (const action of snapshot.outbox) {
+      if (!actionMatchesProject(action, snapshot.project)) continue;
+      const progress = action.delivery;
+      const old = prior.get(action.id);
+      if (!progress || !old?.delivery) continue;
+      const question = deliveryQuestion(snapshot, action);
+      const phaseChanged = progress.phase !== old.delivery.phase || progress.state !== old.delivery.state;
+      const operationChanged = progress.operation !== old.delivery.operation;
+      const questionChanged = question !== deliveryQuestion(before, old);
+      if (!phaseChanged && transitionKey(progress) === transitionKey(old.delivery) &&
+          !operationChanged && !questionChanged) continue;
+      changed = true;
+      const details = phaseChanged && toasts.get(action.id) === progress.state
+        ? [operationChanged && progress.operation, questionChanged && question]
+        : [progress.phase, progress.operation, progress.owner, recordedAction(progress.next), question];
+      if (details.some(Boolean)) announcements.set(action.id, [action.ticket, ...details].filter(Boolean).join(' · '));
+    }
+    if (changed) setChanges(announcements);
+  }, [snapshot]);
+  return changes;
+}
+
+function DeliveryStatus({ changes, actions }: { changes: Map<string, string>; actions: HumanAction[] }) {
+  const page = useContext(DrawerNavigation)?.path.entries.at(-1)?.id;
+  const region = useRef<HTMLSpanElement>(null);
+  const previous = useRef(changes);
+  const [announcement, setAnnouncement] = useState({ text: '', revision: 0 });
+  useLayoutEffect(() => {
+    const changed = previous.current !== changes;
+    previous.current = changes;
+    const hidden = region.current?.closest('[aria-hidden="true"]');
+    if (!hidden && !changed) return;
+    const text = hidden ? '' : actions.map(action => changes.get(action.id)).filter(Boolean).join('. ');
+    setAnnouncement(previous => text || previous.text ? { text, revision: previous.revision + 1 } : previous);
+  }, [actions, changes, page]);
+  return <span ref={region} role="status" aria-atomic="true" className="sr-only">
+    {announcement.text && <span key={announcement.revision}>{announcement.text}</span>}
+  </span>;
+}
+
 export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,onOpen,harper}:{harper?:()=>void;snapshot:OfficeSnapshot;names?:Record<Role,string>;sendMessage:SendMessage;initialId?:string;onOpen?:(id:string)=>void;refresh?:()=>Promise<void>}){
   const [chosen,setChosen]=useState(initialId||'');
   const composer = useRef<HTMLFormElement | null>(null);
@@ -45,10 +110,8 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   const rows = snapshot.outbox.filter(action => actionMatchesProject(action, snapshot.project));
   const pending=rows.some(a=>a.status==='open'||a.status==='watching'),items=ownerStepsFirst(rows);
   const selected=rows.find(a=>a.id===chosen);
-  const deliveries = selected ? [selected] : items;
-  const readings = new Map(deliveries.flatMap(a => a.delivery
-    ? [[a.id, JSON.stringify([transitionKey(a.delivery), a.delivery.operation, deliveryQuestion(snapshot, a)])] as const] : []));
-  const changes = useTransitions(snapshot, readings, true);
+  const navigation = useContext(DrawerNavigation);
+  const changes = useDeliveryAnnouncements(snapshot);
   const approvalHistory = !!selected && resolvedApproval(selected);
   const historyOnly = approvalHistory || !!selected && (
     !!(selected.delivery || selected.observation) && selected.status !== 'open' ||
@@ -69,8 +132,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
   if (initialId && !selected && !question) return <p className={mutedCopy}>This item is no longer in the outbox.</p>;
   return <>{selected||question?<p className="text-18 font-semibold">Your outbox</p>:<PanelHeader icon={<Send size={26}/>}>Your outbox</PanelHeader>}
 
-    <span role="status" aria-atomic="true" className="sr-only">{deliveries.filter(a => a.delivery && changes.get(a.id) === readings.get(a.id))
-      .map(a => [a.ticket, a.delivery?.phase, a.delivery?.operation, a.delivery?.owner, recordedAction(a.delivery?.next), deliveryQuestion(snapshot, a)].filter(Boolean).join(' · ')).join('. ')}</span>
+    <DeliveryStatus changes={changes} actions={selected ? [selected] : question ? [] : items}/>
     {!selected&&!question&&(snapshot.project&&snapshot.mode!=='demo'
       ? <ReviewTable key={snapshot.project.id} project={snapshot.project.id} inbox harper={harper} empty={empty}/> : empty)}
     {!selected&&!question&&(['decision','open','stopped','handling','approval','resolved'] as const).map(status=>{
@@ -87,6 +149,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
       });
       const rows = items.filter(item => group.includes(item) || (opened?.group === status && opened.id === item.id));
       return <DrawerTopic available={group.length > 0} key={status} title={groups[status]} detail={group.length}>
+        {navigation && <DeliveryStatus changes={changes} actions={rows}/>}
         {!group.length && <p className={mutedCopy}>No items in this group.</p>}
         {rows.map(a=>{
           const approvalHistory=resolvedApproval(a);
@@ -96,7 +159,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
           const stop=outboxStop(a);
           const action=checkpointHistory || (stop?nextLine(a.delivery?owner:owner||ownerName(a.role),recorded):recorded || (savedImplementationFollowup(snapshot,a.id)?'Review the saved draft and choose whether Office should continue.'
             :savedPlanFollowup(snapshot,a.id)?'Office must verify and link the original saved plan. No product answer is needed.':actionSummary(a.id)));
-          return <button type="button" key={a.id} data-outbox-item className={cx(cardButton,'forced-colors:focus-visible:outline-[Highlight]',chosen===a.id?cardButtonSelected:cardButtonIdle)} onFocus={event => remember({ id: a.id, group: status }, event.currentTarget)} onBlur={release} onClick={event => {
+          return <button type="button" key={a.id} data-outbox-item className={cx(cardButton,'forced-colors:focus-visible:outline-focus-system',chosen===a.id?cardButtonSelected:cardButtonIdle)} onFocus={event => remember({ id: a.id, group: status }, event.currentTarget)} onBlur={release} onClick={event => {
           if (onOpen) {
             remember({ id: a.id, group: status }, event.currentTarget);
             onOpen(a.id);

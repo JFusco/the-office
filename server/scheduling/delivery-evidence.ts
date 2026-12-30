@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { deliveryVisit } from '../../src/contracts/ticket-progress';
+import { deliveryVisit, matchesDeliveryVisit } from '../../src/contracts/ticket-progress';
 import type { HarnessRequest, TicketJob, WorkClaim, WorkTime } from '../../src/shared';
 import { bindingChanged } from '../delivery/attempts/retry-binding';
 import { resolveDeliveryWork } from '../delivery/harness/delivery-subject';
@@ -168,14 +168,14 @@ function recoveryStage(job: TicketJob, request: HarnessRequest, run: WorkTime, c
 function matchesClaim(store: Store, project: string, job: TicketJob, stop: string | undefined, episode: string | undefined, visit: string, claim: WorkClaim, worker?: WorkTime) {
     if (!claim.deliveryVisit) return false;
     const boundVisit = store.state.coordination?.deliverySetupVisits?.[claim.id] ?? claim.deliveryVisit;
-    if (boundVisit === visit) return true;
+    if (matchesDeliveryVisit(boundVisit, visit)) return true;
     if (!worker) return false;
     // While the claim is still held, credit only the one result just appended by its completed worker.
     const step = job.steps?.at(-1);
     if (worker.status !== 'completed' || !worker.endedAt || step?.stage !== job.stage) return false;
     const prior = job.steps.slice(0, -1);
     const original = { ...job, steps: prior };
-    if (claim.deliverySteps !== digest(prior) || boundVisit !== deliveryVisit(project, original, stop, episode)) return false;
+    if (claim.deliverySteps !== digest(prior) || !matchesDeliveryVisit(boundVisit, deliveryVisit(project, original, stop, episode))) return false;
     if (step.workerId) return step.workerId === worker.id;
     // Ordinary closeout can append the native result without a worker ID on the step.
     const receipt = completedResult(store, worker);
@@ -189,7 +189,7 @@ function matchesClaim(store: Store, project: string, job: TicketJob, stop: strin
 
 function exactRequestVisit(request: HarnessRequest, visit: string) {
     const binding = request.deliveryVisit;
-    return binding && binding.visit === visit && binding.id === request.id && binding.action === request.action &&
+    return binding && matchesDeliveryVisit(binding.visit, visit) && binding.id === request.id && binding.action === request.action &&
         binding.head === request.head && binding.boardPreflightId === request.boardPreflightId;
 }
 
@@ -210,13 +210,27 @@ function hasNativeVisit(request: HarnessRequest) {
     return request.action === 'reconcile-pr-metadata' || request.action === 'reconcile-base-update' && !!request.publisherBase;
 }
 
+function pendingCloseoutCleanup(job: TicketJob, visit: string, matches: HarnessRequest[], requests: HarnessRequest[]) {
+    const recovery = job.closeoutRecovery;
+    if (job.stage !== 'closeout' || !stopped(job) || recovery?.status !== 'cleanup-pending' || !recovery.originalWorkId) return;
+    const parent = matches.find(request => request.id === recovery.intentId && request.action === 'reconcile-closeout' &&
+        request.status === 'completed' && request.lane === 'delivery' && request.head === recovery.originalWorkId &&
+        exactRequestVisit(request, visit));
+    if (!parent || recovery.cleanupRequestId === parent.id) return;
+    const children = requests.filter(request => request.id === recovery.cleanupRequestId);
+    const [child] = children;
+    if (children.length === 1 && child.action === 'cleanup-merged-candidate' && child.lane === 'delivery' &&
+        child.key === job.key && child.head === recovery.originalWorkId) return child;
+}
+
 /** Correlate a worker to the claim that actually admitted it, including the original stop on entry. */
 export function deliveryEvidence(store: Store) {
     const project = store.project.id;
     const claims = store.activeClaims().filter(c => c.status === 'running' && !c.endedAt && c.work.projectId === project && c.lane === 'delivery');
     const workers = new Map((store.state.workLog || []).filter(w => w.claimId).map(w => [w.claimId, w]));
     const requests = new Map<string, HarnessRequest[]>();
-    for (const request of store.state.coordination?.requests || []) {
+    const allRequests = store.state.coordination?.requests || [];
+    for (const request of allRequests) {
         if (!request.deliveryVisit && !hasNativeVisit(request)) continue;
         const siblings = requests.get(request.key);
         if (siblings) siblings.push(request);
@@ -245,8 +259,9 @@ export function deliveryEvidence(store: Store) {
             const claim = readerClaim(request), reader = workerOn(claim);
             if (claim && reader && recoveryStage(job, request, reader, claim)) return reader;
         };
+        const cleanup = pendingCloseoutCleanup(job, visit, matches, allRequests);
         const request = matches.find(r => readerFor(r)?.status === 'running') ||
-            matches.find(readerClaim) || matches.find(r => r.status === 'queued') || matches.at(-1);
+            matches.find(readerClaim) || cleanup || matches.find(r => r.status === 'queued') || matches.at(-1);
         const recovery = request && readerClaim(request);
         const directRun = workerOn(direct);
         const directWorker = direct && directRun && directStage(job, directRun, direct) ? directRun : undefined;

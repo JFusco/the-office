@@ -24,6 +24,7 @@ import { SessionBridge } from '../../../server/workers/session-bridge';
 import type { DependabotAdoption, HumanAction, TicketJob, WorkTime } from '../../../src/shared';
 import { outboxSummary } from '../../../src/conversations/outbox-summary';
 import { pmQueueItems } from '../../../src/work/pm-queue';
+import { deliveryChanges, ticketUpdates } from '../../../src/work/TeamUpdates';
 import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { refusedWriter } from '../delivery/attempts/quota/refused-writer';
 import { cleanupFakes, fakeGitHub } from '../delivery/support/fake-github';
@@ -87,6 +88,7 @@ test('unbounded ownership and startup inventory waits count the delivery only on
         stage: savedResult.action, eligibility: runnable };
     projection.mockReturnValue([recoveryItem]);
     expect(queue()).toMatchObject({ state: 'queued', request: savedResult.id });
+    expect(ticketUpdates(read()).find(row => row.key === job.key)?.next).toContain('Await worker acceptance.');
     expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
 
     const blocked = { state: 'blocked', cause: 'needs-decision', owner: 'You',
@@ -96,6 +98,9 @@ test('unbounded ownership and startup inventory waits count the delivery only on
         next: blocked.reason, phase: expect.stringMatching(/^Needs your decision/) };
     expect(queue()).toMatchObject(decision);
     const snapshot = read();
+    const before = { ...snapshot, coordination: { ...snapshot.coordination!, jobs: [{ ...job, status: 'working' as const }] } };
+    expect(ticketUpdates(snapshot).find(row => row.key === job.key)?.next).toBe('Next: You · ' + blocked.reason);
+    expect(deliveryChanges(before, snapshot)).toEqual([expect.stringContaining('Next: You · ' + blocked.reason)]);
     expect(actionFor(snapshot.outbox, job)).toMatchObject({ status: 'open', delivery: decision });
     expect(pmQueueItems(snapshot).find(row => row.id === 'delivery:' + job.id)).toMatchObject({ group: 'stopped', next: blocked.reason });
     expect(snapshot.projects[0]).toMatchObject({ working: 0, queued: 0 });
@@ -108,6 +113,7 @@ test('unbounded ownership and startup inventory waits count the delivery only on
     const inventory = { firstCompleteAt: '' };
     projection.mockReturnValue([{ ...recoveryItem, eligibility: inventoryStartupWait(store, recovery, inventory)! }]);
     expect(queue()).toMatchObject({ state: 'waiting', request: recovery.id, next: STARTUP_WAIT_REASON });
+    expect(ticketUpdates(read()).find(row => row.key === job.key)?.next).toContain(STARTUP_WAIT_REASON);
     expect(read().projects[0]).toMatchObject({ working: 0, queued: 0 });
     projection.mockReturnValue([recoveryItem, { ...item, stage: job.stage, eligibility: runnable }]);
     expect(queue()).toMatchObject({ state: 'queued', request: recovery.id });

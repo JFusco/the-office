@@ -9,6 +9,8 @@ import { freezeLearningPacket } from '../../../server/knowledge/learning-packet'
 import { retrospectiveFacts } from '../../../server/knowledge/retrospective-facts';
 import { maintenanceSubject } from '../../../server/knowledge/maintenance-subject';
 import { afterEach, expect, test, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { resolve } from 'node:path';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { Conversations } from '../../../server/conversations/conversations';
@@ -21,6 +23,7 @@ import { requiresVendorReadback, vendorReadbackAction } from '../../../server/ma
 import { type ITInvestigation } from '../../../src/contracts/it-investigations';
 import { VENDOR_READBACK_DONE, VENDOR_READBACK_PENDING, VENDOR_REJECTION_DIAGNOSTIC, vendorRejectionWorker } from '../../../src/contracts/vendor-review-readback';
 import { conversationRecheck } from '../../../src/conversations/recheck';
+import { GitHubPanel } from '../../../src/work/GitHubPanel';
 import { fingerprint } from '../../../server/incidents/fingerprint';
 import { normalizeCause } from '../../../server/incidents/normalize-cause';
 import { stoppedWork } from '../../../server/incidents/sources/stopped-work';
@@ -362,6 +365,18 @@ test('the server keeps Morgan’s original recheck available when the worker evi
     message.status = 'working';
     await update(f, message);
     expect(f.currentRun()).toMatchObject({ status: 'blocked', vendorReadbackRefusal: 'vendor-proof' });
+    const stopped = f.currentRun();
+    const state = f.store.state;
+    const drawer = (latest = stopped, outbox = [action]) => renderToStaticMarkup(createElement(GitHubPanel, {
+        snapshot: { ...state, coordination: undefined, outbox, maintenance: { ...state.maintenance!, runs: [latest] } },
+        act: () => {}, busy: false,
+    }));
+    const original = drawer();
+    expect(original).toContain('The original vendor review’s rejection or termination evidence could not be verified.');
+    expect(original).not.toMatch(/missing source evidence|second consecutive|Invalid schema/);
+    const ordinary = { ...stopped, id: 'ordinary-review', vendorReadbackRefusal: undefined };
+    expect(drawer(ordinary)).toContain('The vendor review stopped before it finished.');
+    expect(drawer({ ...ordinary, error: 'Error: The source coverage is incomplete.' })).toContain('Morgan checks the missing source evidence.');
     expect(f.execute).not.toHaveBeenCalled();
 });
 

@@ -5,6 +5,7 @@ import * as processTools from '../../../server/workers/process';
 import { GitHubDelivery } from '../../../server/delivery/pipeline/github-delivery';
 import { createCandidate } from '../../../server/delivery/candidate/create-candidate';
 import { pmQueueItems } from '../../../src/work/pm-queue';
+import { ticketUpdates } from '../../../src/work/TeamUpdates';
 import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { azureBinding } from '../../../server/office/project-bindings';
 import { noOpenPRs, isInventoryQuery } from '../github/support/pull-fixtures';
@@ -119,12 +120,20 @@ test.each(['unclassified', 'authority'] as const)('project totals count a bound 
     const counts = () => office.summaries().find(summary => summary.id === store.project.id)!;
     const snapshot = () => office.snapshot(store.project.id);
     const action = () => snapshot().outbox.find(item => item.id === 'ticket-job:' + job.id);
+    const desk = () => ticketUpdates(snapshot()).find(row => row.key === job.key);
     const assertDecisions = (count: number) => {
         expect(counts().needsYou).toBe(count);
         expect(outboxSummary(snapshot()).count).toBe(count);
     };
     const before = counts();
     assertDecisions(kind === 'authority' ? 1 : 0);
+    const chat = { id: 'qa-question', requestId: 'message', ticket: job.key, stage: 'conversation-readback',
+        status: 'running', role: 'pm', task: 'Answering a QA question' } as WorkTime;
+    store.state.workLog.push(chat);
+    const pm = store.state.agents.find(agent => agent.id === 'pm')!;
+    Object.assign(pm, { activity: 'working', ticket: job.key, task: chat.task });
+    expect(desk()).toMatchObject({ status: 'blocked', workerActive: false, phase: action()!.delivery!.phase });
+    expect(desk()!.summary).not.toContain(chat.task);
     const request = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
     expect(counts()).toMatchObject({ working: before.working, queued: before.queued + 1 });
     expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'queued' } });
@@ -146,10 +155,17 @@ test.each(['unclassified', 'authority'] as const)('project totals count a bound 
     const claim = store.claimWork({ projectId: store.project.id, kind: 'reconciliation', id: request.id }, 'scheduler', request.action)!;
     request.status = 'working';
     expect(counts()).toMatchObject({ working: before.working, queued: other });
+    expect(desk()).toMatchObject({ status: 'queued', workerActive: false });
     store.state.workLog.push({ id: 'reader', claimId: claim.id, ticket: job.key, requestId: job.id, stage: 'validation-readback',
         lane: 'delivery', role: 'qa', status: 'running', startedAt: claim.claimedAt, endedAt: '' } as WorkTime);
     expect(counts()).toMatchObject({ queued: other - 1, working: before.working + 1 });
     expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'working' } });
+    const progress = action()!.delivery!;
+    expect(desk()).toMatchObject({ status: 'working', workerActive: true, phase: progress.phase,
+        next: expect.stringContaining(progress.owner) });
+    expect(pmQueueItems(snapshot()).find(row => row.id === 'delivery:' + job.id)).toMatchObject({
+        phase: progress.phase, next: progress.next,
+    });
     assertDecisions(0);
     job.pr = 176;
     job.mergeApprovalRequired = true;

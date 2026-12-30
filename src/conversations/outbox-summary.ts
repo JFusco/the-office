@@ -1,4 +1,5 @@
 import { conversationRecheck } from './recheck';
+import { matchesDeliveryVisit } from '../contracts/ticket-progress';
 import { actionMatchesProject, type HumanAction, type OfficeSnapshot } from '../shared';
 
 export function handlingActions(snapshot: OfficeSnapshot) {
@@ -31,7 +32,7 @@ export function outboxSummary(snapshot: OfficeSnapshot | null) {
 export function deliveryQuestion(snapshot: OfficeSnapshot, action: HumanAction) {
     if (!action.delivery) return '';
     const question = snapshot.messages.filter(m => m.actionId === action.id &&
-        m.from === 'human' && m.to === action.role && m.deliveryVisit === action.delivery!.visit).at(-1);
+        m.from === 'human' && m.to === action.role && matchesDeliveryVisit(m.deliveryVisit, action.delivery!.visit)).at(-1);
     if (!question) return '';
     return { queued: 'Question queued', working: 'Question being read', answered: 'Reply received',
         interrupted: 'Question interrupted', failed: 'Question failed' }[question.status];

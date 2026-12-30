@@ -2315,10 +2315,10 @@ original marker and Effect, and sends nothing new (`server/delivery/parking/hist
 
 A park that stopped part way stays unpublished and is finished on the job's next pass at the review
 (`server/delivery/parking/finish-metadata-park.ts`). That pass first reads each sent write back, before
-the generic board check can stop it (`server/delivery/parking/inspect-metadata-park.ts`). A sent write
-that cannot be observed is a visible manual stop: the outbox shows the edit, that the decision comment is
-not confirmed and a card may already be in Block, the write and its own provider error, and that moving a
-card cannot resume the job yet. Each observation pass reads a rotating group of up to four idle parks
+the generic board check can stop it (`server/delivery/parking/inspect-metadata-park.ts`). If the Office
+cannot confirm a change it sent, the Outbox identifies the card move, the decision comment or both
+and shows each provider error. It says separately when a previously verified comment could not be
+checked again. Moving the card cannot resume the job yet. Each observation pass reads a rotating group of up to four idle parks
 against their original intents. Once every sent write reads back, one finishing pass is queued (`server/delivery/parking/observe-metadata-parks.ts`);
 `review-pr` asks for the same pass. A changed pickup, assignment or board stops the park with an outbox
 item naming what to restore. A missing live copy of a saved receipt remains eligible for observation.

@@ -12,6 +12,8 @@ test('known Slack and maintenance recovery messages explain the outstanding chan
     const failure = 'Worker exited with surviving subprocesses; effects require reconciliation';
     expect(recoveryLanguage(failure)).toBe('Worker exited with surviving subprocesses; any changes still need to be checked');
     expect(recoveryLanguage('Original effects remain uncertain')).toBe('The original changes are still unconfirmed');
+    expect(recoveryLanguage('Original effects reconciled only')).toBe('Only the original changes were checked');
+    expect(recoveryLanguage('Nested effect unknown')).toBe('It is still unclear whether a step within the original run made a change');
 });
 
 test('the old error and its original action stay intact while the instructions name a check', () => {
@@ -24,6 +26,9 @@ test('the old error and its original action stay intact while the instructions n
     expect(recoveryLanguage('Reconcile the previous stage and external effects before resuming.')).not.toMatch(jargon);
     expect(recoveryLanguage('PR is not natively linked to this exact project issue')).toContain('missing its link to this issue');
     expect(recoveryLanguage('Read back https://example.test/reconcile/read-back')).toBe('Check https://example.test/reconcile/read-back');
+    expect(recoveryLanguage('Read back the saved card')).toBe('Check the saved card');
+    expect(recoveryLanguage('The send cannot be read back.')).toBe('The send cannot be checked.');
+    expect(recoveryLanguage('read back: not at target; not resent')).toBe('The card did not move to the expected column. The Office won’t send the move again');
     const retry = { attempts: 1, history: [], exhausted: false, nextAt: 'invalid' };
     expect(maintenanceAction({ id: 'm', readbackRetry: retry }, [])).toBe('');
 });
@@ -53,4 +58,15 @@ test('hours, IT, maintenance, source repairs, Slack and Ready name what to check
     expect(words('message:reply')).toContain('Slack hasn’t confirmed the message');
     expect(words('promotion')).toContain('whether GH-8 moved to Ready');
     expect(state.maintenance.runs[0].error).toBe('Read back the saved catalog.');
+
+    const followup = state.maintenance.runs[0].blockerFollowup!;
+    followup.status = 'interrupted';
+    followup.verifiedIssue = 42;
+    const repair = () => projectOutbox(state).find(action => action.id === 'maintenance-blocker:m');
+    expect(repair()?.nextAction).toBe('Check repair issue #42 before starting a second repair.');
+    expect(followup.issue).toBeUndefined();
+    state.outbox = projectOutbox(state);
+    followup.status = 'completed';
+    followup.issue = 42;
+    expect(repair()?.status).toBe('resolved');
 });

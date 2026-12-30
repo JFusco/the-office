@@ -220,7 +220,10 @@ test('a missing live copy of a verified receipt has its own read-back detail and
     await f.pass();
     expect(f.store.getEffect(comment.id)?.status).toBe('verified');
     expect(f.job.parked).toMatchObject({ published: false, commentReadError: expect.stringContaining('no longer on the issue') });
-    expect(projectOutbox(f.store.state).find(item => item.id === `ticket-job:${f.job.id}`)?.detail).toMatch(/Remove \[skip release\].*\n[\s\S]*The Office could not check the decision comment on issue #5/);
+    const item = projectOutbox(f.store.state).find(item => item.id === `ticket-job:${f.job.id}`);
+    expect(item?.title).toBe('GH-5 saved decision comment could not be checked again');
+    expect(item?.detail).toMatch(/Remove \[skip release\].*\n[\s\S]*The Office could not check the decision comment on issue #5/);
+    expect(item?.detail).toContain('The decision comment was previously verified.');
     appear();
     await observeMetadataParks(f.delivery);
     expect(f.job.status).toBe('queued');
