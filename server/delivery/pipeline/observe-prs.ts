@@ -1,3 +1,4 @@
+import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, linkRepairEpisode, MISSING_NATIVE_LINK } from '../repairs/bot-redo/link-wait';
 import { executorActive, observeRedos } from '../repairs/bot-redo/reconcile';
 import { majorReservation } from '../intake/dependency-bots/major-reservation';
 import { externalMajor, settleMajors } from '../intake/dependency-bots/settle-major';
@@ -183,11 +184,16 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
                 job.detail = `Waiting for current GitHub check coverage: ${error.message}`;
             }
             else {
+                const wait = linkRepairEpisode(this.store.state, job);
+                if (wait && !(error instanceof LinkObservationConflict) && String(error) !== MISSING_NATIVE_LINK &&
+                    (!wait.restored || this.store.clock.now().getTime() < Date.parse(wait.deadline))) continue;
                 if (job.stage === 'merge' && job.status === 'watching' && !job.mergeAttempt && !job.mergeCommit) job.status = 'blocked';
                 job.detail = `PR observation unavailable: ${String(error)}`;
             }
         }
         finally {
+            if (job.stage === 'merge' && job.status === 'blocked' && job.detail === LINK_RESTORED_AWAITING_OBSERVATION)
+                job.detail = 'Native issue link restored. The replacement is still blocked at merge.';
             // An applied result replaces the record. A discarded result leaves the prior evidence to withdraw here.
             if (priorDiagnosis && job.failedCheckDiagnosis === priorDiagnosis) {
                 if (priorDiagnosis.visible) job.failedCheckDiagnosis = { ...priorDiagnosis, visible: false };

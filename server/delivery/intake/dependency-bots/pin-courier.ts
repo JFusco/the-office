@@ -19,6 +19,12 @@ export function pinCourierVerifiedCommit(commit: any): boolean {
         commit.committer?.login === 'web-flow' && commit.commit?.verification?.verified === true;
 }
 
+export function pinCourierCommitsMatchHead(pull: any, commits: any[]): boolean {
+    return !!pull.head?.sha && commits.at(-1)?.sha === pull.head.sha;
+}
+
+export class PinCourierCommitHeadMismatch extends Error {}
+
 /** The installed GitHub App's numeric author identity and GitHub-verified commits are both required. */
 export const pinCourier: DependencyBot = {
     id: 'pin-courier', label: 'pin-courier',
@@ -29,9 +35,16 @@ export const pinCourier: DependencyBot = {
     async refusal(store, execute, pull) {
         const refusal = pinCourierIdentityRefusal(store, pull);
         if (refusal) return refusal;
+        const replacesOpenRedo = store.state.coordination?.adoptions?.some(record =>
+            record.status === 'adopted' && record.pr === pull.number && record.bot === 'pin-courier' &&
+            record.redos?.some(redo => redo.pr === record.pr && redo.issue === record.issue &&
+                !redo.settled && !redo.closed && redo.sha !== pull.head.sha));
         const commits = await readRepo(store, execute, `pulls/${pull.number}/commits?per_page=100`, true);
         if (!commits.length || commits.some((commit: any) => !pinCourierVerifiedCommit(commit)))
             return 'commits are not exclusively pin-courier authored and GitHub verified';
+        // A mixed snapshot cannot authorize a write or establish that the PR lost qualification.
+        if (replacesOpenRedo && !pinCourierCommitsMatchHead(pull, commits))
+            throw new PinCourierCommitHeadMismatch('PR and commits do not agree on a current revision');
         return majorIdentityRefusal(pull, commits);
     },
 };

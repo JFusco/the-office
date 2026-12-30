@@ -83,6 +83,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         prCommits: {} as Record<number, (string | Record<string, unknown>)[]>,
         /** Optional provider state for bot PR recovery tests; absent fields keep the routes above unchanged. */
         nativeLinks: {} as Record<number, boolean>,
+        nativeIssueRefs: {} as Record<number, { number: number; url: string }[]>,
         issues: {} as Record<number, any>,
         checks: {} as Record<string, any[]>,
         trees: {} as Record<string, { truncated?: boolean; tree: { path: string; type: string; mode: string; sha: string }[] }>,
@@ -105,7 +106,8 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
     const issueFor = (number: number) => number === issueNumber ? state.issue : state.issues[number];
     const linked = (pr: any, number = issueNumber) =>
         (number === issueNumber ? state.nativeLinks[pr.number] : undefined) ?? new RegExp(`Closes #${number}\\b`).test(pr.body || '');
-    const prJson = (pr: any) => ({ number: pr.number, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, baseRefName: pr.base.ref, isDraft: pr.draft, title: pr.title, body: pr.body, closingIssuesReferences: linked(pr) ? [{ url: issueUrl, number: issueNumber }] : [] });
+    const issueRefs = (pr: any) => state.nativeIssueRefs[pr.number] ?? (linked(pr) ? [{ url: issueUrl, number: issueNumber }] : []);
+    const prJson = (pr: any) => ({ number: pr.number, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, baseRefName: pr.base.ref, isDraft: pr.draft, title: pr.title, body: pr.body, closingIssuesReferences: issueRefs(pr) });
     const fields = (args: string[]) => Object.fromEntries(args.flatMap((arg, i) => args[i - 1] === '-f' ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : []));
     const method = (args: string[]) => args[args.indexOf('-X') + 1] && args.includes('-X') ? args[args.indexOf('-X') + 1] : args.includes('--method') ? args[args.indexOf('--method') + 1] : '';
     const execute = async (program: string, args: string[], options: any = {}): Promise<string> => {
@@ -305,7 +307,7 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
         if (query.includes('mergeStateStatus')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { headRefOid: pr.head.sha, baseRefName: pr.base.ref, mergeStateStatus: pr.mergeStateStatus ?? 'CLEAN', reviewDecision: null, reviewThreads: { nodes: pr.threads ?? [], pageInfo: { hasNextPage: false } } } } } }; }
         if (query.startsWith('mutation')) state.mutations.push({ method: 'GRAPHQL', target: 'project', args: [JSON.stringify(variables)] });
         // The description-history query also reads each edit's editor; the relink query is the one with a top-level editor.
-        if (query.includes('editor{') && !query.includes('userContentEdits')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { id: `PR_${pr.number}`, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, body: pr.body, lastEditedAt: pr.lastEditedAt ?? '2026-11-25T00:00:00Z', editor: pr.editor ?? null, closingIssuesReferences: { nodes: linked(pr) ? [{ number: issueNumber, url: issueUrl }] : [], pageInfo: { hasNextPage: false } } } } } }; }
+        if (query.includes('editor{') && !query.includes('userContentEdits')) { const pr = state.prs.find(p => p.number === variables.number); return { data: { repository: { pullRequest: pr && { id: `PR_${pr.number}`, url: pr.html_url, state: pr.merged_at ? 'MERGED' : pr.state === 'open' ? 'OPEN' : 'CLOSED', headRefOid: pr.head.sha, body: pr.body, lastEditedAt: pr.lastEditedAt ?? '2026-11-25T00:00:00Z', editor: pr.editor ?? null, closingIssuesReferences: { nodes: issueRefs(pr), pageInfo: { hasNextPage: false } } } } } }; }
         if (query.includes('userContentEdits')) {
             const pr = state.prs.find(p => p.number === variables.number);
             return { data: { repository: { nameWithOwner: repository, pullRequest: pr ? descriptionNode(pr) : null } } };
