@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { TicketJob } from '../../../../src/shared';
+import type { EffectIntent, TicketJob } from '../../../../src/shared';
 import type { Store } from '../../../store/store';
 import { activeEffectId } from '../../harness/effect';
 import { stoppedAt } from '../../stopped-card/eligible';
@@ -10,9 +10,9 @@ function retirementEffects(store: Store, job: TicketJob) {
     return subjectEffects(store, job, job.branch ? [store.project.repository + ':' + job.branch] : [], { populatedOnly: true });
 }
 
-export function* writeRefusals(effects: ReturnType<typeof retirementEffects>) {
+export function* writeRefusals(effects: ReturnType<typeof retirementEffects>, accountedFor?: (effect: EffectIntent) => boolean) {
     for (const e of effects) {
-        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)))
+        if (e.status !== 'verified' && !(e.status === 'rejected' && (!e.dispatchedAt || e.notLandedAt)) && !accountedFor?.(e))
             yield { code: 'unsettled-effect', message: `Missing settled Effect ${e.id} (${e.operation}, ${e.status}).` };
         if ((e.dispatchedAt || e.status === 'verified') && ['git-push','ci-commit-messages','github-pr-create','github-merge'].includes(e.operation))
             yield { code: 'published-effect', message: 'Office publication or merge must be accounted for: ' + e.id };
@@ -33,9 +33,9 @@ export function writeReasons(store: Store, job: TicketJob) {
  * dispatch, or read back as never landed. A push (a CI commit-message rewrite is a force push), pull request
  * creation or merge the Office sent is publication that retirement does not account for.
  */
-export function settledWrites(store: Store, job: TicketJob) {
+export function settledWrites(store: Store, job: TicketJob, accountedFor?: (effect: EffectIntent) => boolean) {
     const effects = retirementEffects(store, job);
-    const first = writeRefusals(effects).next().value;
+    const first = writeRefusals(effects, accountedFor).next().value;
     if (first) throw new Error(first.message);
     return effects;
 }
@@ -53,18 +53,23 @@ export function settledStoppedCard(store: Store, job: TicketJob, issue: string, 
     verifyStoppedCardReceipts(store, job, issue, card);
 }
 
-/** Verify both saved writes. The caller separately verifies who owns the card. */
-export function verifyStoppedCardReceipts(store: Store, job: TicketJob, issue: string, card: NonNullable<TicketJob['stoppedCard']>) {
+export function verifyStoppedCardBlockReceipt(store: Store, job: TicketJob, card: NonNullable<TicketJob['stoppedCard']>) {
     const move = priorMove(store, job, card, false);
-    const comment = store.getEffect(activeEffectId(store, 'harness:' + job.id + ':stopped-card:' + card.id + ':comment'));
     const route = card.route, payload = move?.payload;
     const field = move?.receipt as {item?:string;option?:string;revision?:string} | null;
-    const posted = comment?.receipt as {id?:number;url?:string} | null;
     if (card.repository !== store.project.repository || !route || move?.status !== 'verified' || move.operation !== 'github-project-status' ||
         move.work.projectId !== store.project.id || move.work.kind !== 'delivery' || move.work.id !== job.id || move.attemptId !== job.id || move.target !== route.project + ':' + route.item ||
         !isDeepStrictEqual(payload, {project:route.project,item:route.item,field:route.field,option:route.block}) ||
-        field?.item !== route.item || field.option !== route.block || !field.revision ||
-        comment?.status !== 'verified' || comment.operation !== 'github-issue-comment' || comment.work.projectId !== store.project.id || comment.work.kind !== 'delivery' || comment.work.id !== job.id ||
+        field?.item !== route.item || field.option !== route.block || !field.revision)
+        throw new Error('Missing settled board move and comment for the original stopped card.');
+}
+
+/** Verify both saved writes. The caller separately verifies who owns the card. */
+export function verifyStoppedCardReceipts(store: Store, job: TicketJob, issue: string, card: NonNullable<TicketJob['stoppedCard']>) {
+    verifyStoppedCardBlockReceipt(store, job, card);
+    const comment = store.getEffect(activeEffectId(store, 'harness:' + job.id + ':stopped-card:' + card.id + ':comment'));
+    const posted = comment?.receipt as {id?:number;url?:string} | null;
+    if (comment?.status !== 'verified' || comment.operation !== 'github-issue-comment' || comment.work.projectId !== store.project.id || comment.work.kind !== 'delivery' || comment.work.id !== job.id ||
         comment.attemptId !== job.id || comment.target !== issue || !Number.isSafeInteger(posted?.id) ||
         posted!.url !== issue + '#issuecomment-' + posted!.id)
         throw new Error('Missing settled board move and comment for the original stopped card.');

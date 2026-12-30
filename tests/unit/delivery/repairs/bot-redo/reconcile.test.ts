@@ -3,7 +3,8 @@ import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-car
 import { currentOutbox } from '../../../../../server/conversations/current-outbox';
 import { afterEach, expect, test } from 'vitest';
 import { cleanupFakes } from '../../support/fake-github';
-import { fakeBotPR, H1, H2, type Bot } from '../../support/fake-bot-pr';
+import { fakeBotPR, H1, H2, H3, type Bot } from '../../support/fake-bot-pr';
+import { MISSING_NATIVE_LINK } from '../../../../../server/delivery/repairs/bot-redo/link-wait';
 import { redoBase } from '../../../../../server/delivery/repairs/bot-redo/ledger';
 
 afterEach(cleanupFakes);
@@ -17,7 +18,9 @@ function clock(f: Fixture) {
 }
 const stops = (f: Fixture) => f.store.state.events.filter(e => e.kind === 'bot-redo-stopped').length;
 
-test.each([false, true])('a link lost during replacement qualification records the stop (prior wait=%s)', async hadWait => {
+test.each([
+    [false, H2], [true, H2], [false, H3], [true, H3],
+])('a link lost during replacement qualification records the stop (prior wait=%s, head=%s)', async (hadWait, head) => {
     const f = await pinReplacement();
     if (hadWait) {
         await f.observe();
@@ -29,18 +32,33 @@ test.each([false, true])('a link lost during replacement qualification records t
         f.state.nativeLinks[200] = true;
     }
     const original = structuredClone(f.redo.linkWait), writes = structuredClone(f.state.mutations);
+    let readCommits = false;
     f.state.fail = (_, args) => {
-        if (args[1]?.includes('/commits?')) f.state.nativeLinks[200] = false;
+        if (args[1]?.endsWith('/pulls/200/commits?per_page=100')) readCommits = true;
+        if (readCommits && args[1]?.endsWith('/pulls/200')) {
+            readCommits = false;
+            if (head === H3) f.publish(H3, { checks: 'pass' });
+            f.state.nativeLinks[200] = false;
+        }
         return false;
     };
     await f.observe();
+    expect(f.pr.head.sha).toBe(head);
     expect(f.state.nativeLinks[200]).toBe(false);
-    expect(f.job).toMatchObject({ status: 'blocked', head: H1, stage: 'merge' });
+    expect(f.job).toMatchObject({ status: 'blocked', head: H1, stage: 'merge', detail: MISSING_NATIVE_LINK });
     expect(f.redo.settled).toBeUndefined();
-    expect(f.redo.linkWait).toMatchObject({ replacement: H2 });
     expect(f.redo.linkWait?.restored).toBeUndefined();
-    if (hadWait) expect(f.redo.linkWait?.deadline).toBe(original?.deadline);
-    else expect(f.redo.linkWait?.firstSeenAt).toBe(f.store.clock.now().toISOString());
+    if (hadWait) {
+        expect(f.redo.linkWait).toMatchObject({
+            replacement: H2, firstSeenAt: original!.firstSeenAt, deadline: original!.deadline,
+            ...(head === H3 ? { conflict: true } : {}),
+        });
+    } else {
+        const now = f.store.clock.now();
+        expect(f.redo.linkWait).toMatchObject({
+            replacement: head, firstSeenAt: now.toISOString(), deadline: new Date(now.getTime() + 180_000).toISOString(),
+        });
+    }
     scheduleStoppedCards(f.store);
     const actions = currentOutbox(f.store).filter(a => a.status === 'open' && a.ticket === f.job.key);
     expect(actions.map(a => a.id)).toEqual(hadWait ? ['ticket-job:' + f.job.id] : []);

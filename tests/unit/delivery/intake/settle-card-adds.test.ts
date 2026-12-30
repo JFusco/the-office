@@ -238,3 +238,22 @@ test('a malformed card add is skipped without stopping the sweep', async () => {
     expect(status(f, id)).toBe('verified');
     expect(seen.reads).toHaveLength(1);
 });
+
+test.each([
+    { status: 'blocked' as const, admitted: true, count: 1, verified: true },
+    { status: 'refused' as const, admitted: true, count: 1, verified: true },
+    { status: 'blocked' as const, admitted: true, count: 0, verified: false },
+    { status: 'refused' as const, admitted: true, count: 2, verified: false },
+    { status: 'blocked' as const, admitted: false, count: 1, verified: false },
+])('card read-back for a $status major with admission $admitted and $count matching cards', async ({ status: saved, admitted, count, verified }) => {
+    const { f, execute, seen } = fixture();
+    f.store.state.coordination!.adoptions = [adoption('major', saved, {
+        bot: 'pin-courier', majorBranch: 'renovate/office-major-upgrade', ...(admitted && { majorAdmission: { order: 1 } }),
+    })];
+    f.state.cards = Array.from({ length: count }, (_, index) => ({ id: 'card-' + index, kind: 'Issue', number: 5, status: 'review' }));
+    const id = uncertainAdd(f, 'major');
+    await settleCardAdds(f.store, execute);
+    expect(status(f, id)).toBe(verified ? 'verified' : 'uncertain');
+    expect(seen.reads).toHaveLength(admitted ? 1 : 0);
+    expect(seen.adds).toBe(0);
+});

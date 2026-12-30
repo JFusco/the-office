@@ -62,6 +62,24 @@ function tracker(bot?: DependabotAdoption['bot']) {
     return { f, state, record, issue, context, observed, route, writes, pull, closing };
 }
 
+test.each(['adopted', 'refused'] as const)('linked pickup respects an earlier %s major with an admission even when listed last', async status => {
+    const x = tracker('pin-courier');
+    x.record.majorBranch = x.pull.head.ref = 'renovate/office-major-next';
+    x.record.majorAdmission = { order: 2 };
+    x.f.state.prCommits[121] = [{ sha: HEAD, author: PIN_COURIER, committer: { login: 'web-flow' },
+        commit: { verification: { verified: true }, message: 'Office-Update-Type: major' } }];
+    const earlier: DependabotAdoption = { ...x.record, status, pr: 120, issue: 4, id: 'prior', majorAdmission: { order: 1 },
+        majorBranch: 'renovate/office-major-first', url: `https://github.com/${REPOSITORY}/pull/120` };
+    x.state.adoptions!.push(earlier);
+    const route = () => x.route('GH-5', true, { ...x.observed(), branch: x.pull.head.ref });
+    expect(await route()).toBe(false);
+    expect(x.state.jobs ?? []).toHaveLength(0);
+    earlier.status = 'withdrawn';
+    expect(await route()).toBe(true);
+    expect(x.state.jobs).toHaveLength(1);
+    expect(x.writes()).toEqual([]);
+});
+
 test.each([
     [undefined, ['JFusco', 'synthetic-reviewer']],
     ['pin-courier', ['synthetic-reviewer', 'JFusco']],
