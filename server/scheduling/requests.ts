@@ -1,3 +1,4 @@
+import { bindDeliveryRequest } from './delivery-evidence';
 import { recheckMarker } from '../delivery/recovery/marker/recheck';
 import { assertSupervisedWriter } from './saved-writer';
 import { recoverCompletedQuota } from '../delivery/attempts/quota/recover-completed';
@@ -92,6 +93,7 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
             if (!job || boardPreflightCandidate(store, job)?.id !== expectedBoardId) throw new Error('The stopped-board episode changed before admission');
         }
         requests.push(request);
+        bindDeliveryRequest(store, request);
         recordAdmission(store.db, 'request', request.id, request.requestedAt);
         store.emit('operation-queued', `${action} queued for the harness.`, undefined, key);
         return request;

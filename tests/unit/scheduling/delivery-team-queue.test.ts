@@ -4,19 +4,25 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { writerRecoveryView } from '../../../server/delivery/attempts/writer-recovery-view';
+import { majorReservation } from '../../../server/delivery/intake/dependency-bots/major-reservation';
+import { wikiWriterWait } from '../../../server/delivery/recovery/wiki-base/ownership';
 import { githubFollowupPrompt } from '../../../server/github/github-context';
 import { knowledgePromptStore } from '../../../server/knowledge/office-state-view';
 import { markAwaitingRepair } from '../incidents/repair/mark-fixture';
 import { apiRoute } from '../../../server/office/http/api-routes';
 import { snapshotText } from '../../../server/office/http/snapshot-text';
-import { LOCAL_BINDINGS } from '../../../server/office/config';
+import { HOLDS, LOCAL_BINDINGS } from '../../../server/office/config';
 import { officeCapacity, projectById } from '../../../server/office/projects';
 import { Offices } from '../../../server/scheduling/offices';
+import { inventoryStartupWait, STARTUP_WAIT_REASON } from '../../../server/scheduling/inventory-startup-wait';
+import { enqueueRequest } from '../../../server/scheduling/requests';
+import type { ScheduledWork } from '../../../server/scheduling/scheduler';
 import type { Store } from '../../../server/store/store';
 import { QuotaObservations } from '../../../server/workers/quota/observations';
 import { QuotaRouting } from '../../../server/workers/quota/routing';
 import { SessionBridge } from '../../../server/workers/session-bridge';
-import type { HumanAction, TicketJob, WorkTime } from '../../../src/shared';
+import type { DependabotAdoption, HumanAction, TicketJob, WorkTime } from '../../../src/shared';
+import { outboxSummary } from '../../../src/conversations/outbox-summary';
 import { pmQueueItems } from '../../../src/work/pm-queue';
 import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { refusedWriter } from '../delivery/attempts/quota/refused-writer';
@@ -53,6 +59,108 @@ async function messages(office: Offices, store: Store): Promise<HumanAction[]> {
 const actionFor = (items: HumanAction[], job: TicketJob) => items.find(item => item.id === 'ticket-job:' + job.id);
 const setTime = (now: Date) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); };
 
+test('unbounded ownership and startup inventory waits count the delivery only once when runnable', () => {
+    const f = fakeGitHub(), { store } = f, office = officeFor(f);
+    const job = f.candidate({ stage: 'update-base', status: 'queued',
+        baseRefreshResume: { wikiBase: {} } as NonNullable<TicketJob['baseRefreshResume']>,
+        stoppedCard: { id: 'released', phase: 'released' } as NonNullable<TicketJob['stoppedCard']> });
+    const item = { store, work: { kind: 'delivery', id: job.id, projectId: store.project.id }, stage: job.stage,
+        eligibility: wikiWriterWait(store, job, undefined)!, rank: 1, enqueuedAt: job.requestedAt,
+        execute: async () => {}, identity: () => job.id } satisfies ScheduledWork;
+    const projection = vi.spyOn(office, 'projection').mockReturnValue([item]);
+    const read = () => office.snapshot(store.project.id);
+    const queue = () => read().teamQueue!.find(row => row.job.id === job.id)!.progress;
+    expect(queue()).toMatchObject({ state: 'waiting', next: 'The issue and PR both require fresh, clear ownership' });
+    expect(read().projects[0]).toMatchObject({ working: 0, queued: 0 });
+    const runnable = { state: 'runnable', reason: 'Ready for scheduler claim', owner: 'Office', nextCheckAt: null } as const;
+    projection.mockReturnValue([{ ...item, eligibility: runnable }]);
+    expect(queue()).toMatchObject({ state: 'queued' });
+    expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
+
+    job.stage = 'prepare-pr';
+    job.status = 'blocked';
+    job.stop = { kind: 'unclassified', at: job.requestedAt };
+    delete job.baseRefreshResume;
+    delete job.stoppedCard;
+    const savedResult = enqueueRequest(store, 'reconcile-preparation', job.key);
+    const recoveryItem: ScheduledWork = { ...item, work: { ...item.work, kind: 'reconciliation', id: savedResult.id },
+        stage: savedResult.action, eligibility: runnable };
+    projection.mockReturnValue([recoveryItem]);
+    expect(queue()).toMatchObject({ state: 'queued', request: savedResult.id });
+    expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
+
+    const blocked = { state: 'blocked', cause: 'needs-decision', owner: 'You',
+        reason: 'Confirm the original preparation result.', nextCheckAt: null } as const;
+    projection.mockReturnValue([{ ...recoveryItem, eligibility: blocked }]);
+    const decision = { state: 'blocked', request: savedResult.id, decision: true, owner: blocked.owner,
+        next: blocked.reason, phase: expect.stringMatching(/^Needs your decision/) };
+    expect(queue()).toMatchObject(decision);
+    const snapshot = read();
+    expect(actionFor(snapshot.outbox, job)).toMatchObject({ status: 'open', delivery: decision });
+    expect(pmQueueItems(snapshot).find(row => row.id === 'delivery:' + job.id)).toMatchObject({ group: 'stopped', next: blocked.reason });
+    expect(snapshot.projects[0]).toMatchObject({ working: 0, queued: 0 });
+
+    savedResult.status = 'blocked';
+    const original = { id: 'original-preparation', requestId: job.id, ticket: job.key, stage: 'github-prepare-pr', status: 'completed' } as WorkTime;
+    store.state.workLog = [original];
+    const recovery = enqueueRequest(store, 'reconcile-preparation', job.key, original.id);
+    recoveryItem.work.id = recovery.id;
+    const inventory = { firstCompleteAt: '' };
+    projection.mockReturnValue([{ ...recoveryItem, eligibility: inventoryStartupWait(store, recovery, inventory)! }]);
+    expect(queue()).toMatchObject({ state: 'waiting', request: recovery.id, next: STARTUP_WAIT_REASON });
+    expect(read().projects[0]).toMatchObject({ working: 0, queued: 0 });
+    projection.mockReturnValue([recoveryItem, { ...item, stage: job.stage, eligibility: runnable }]);
+    expect(queue()).toMatchObject({ state: 'queued', request: recovery.id });
+    expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
+    expect(f.state.calls).toEqual([]);
+});
+
+test('an adopted upgrade hold is still a separate decision while delivery waits on a prerequisite', () => {
+    const f = fakeGitHub(), { store, engine } = f, office = officeFor(f);
+    const pr = 3, url = 'https://github.com/' + store.project.repository + '/pull/' + pr;
+    const job = f.candidate({ status: 'blocked', stage: 'validate', pr, existingPR: true, prUrl: url,
+        branch: 'renovate/office-major-example', stop: { kind: 'unclassified', at: store.clock.now().toISOString() } });
+    const record: DependabotAdoption = { id: 'adoption', bot: 'pin-courier', majorBranch: job.branch, status: 'adopted',
+        pr, issue: 5, title: '', url, detail: '', at: job.stop!.at };
+    store.state.coordination!.adoptions = [record];
+    const observedAt = new Date(Date.parse(record.at) + 500).toISOString();
+    record.reservationObservation = { ...majorReservation(store.state, record)!.evidence, at: observedAt,
+        pull: 'open', reason: 'wait', detail: 'The pull request is still open.', next: 'Check the next poll.' };
+    const item = { store, work: { kind: 'delivery', id: job.id, projectId: store.project.id }, stage: job.stage,
+        eligibility: { state: 'waiting', cause: 'dependency', owner: 'Morgan', reason: 'Waiting for its prerequisite', nextCheckAt: null },
+        rank: 1, enqueuedAt: job.requestedAt, execute: async () => {}, identity: () => job.id } satisfies ScheduledWork;
+    vi.spyOn(office, 'projection').mockReturnValue([item]);
+    const hold = 'GH-' + pr;
+    const before = HOLDS[hold];
+    try {
+        HOLDS[hold] = 'Synthetic PR hold';
+        const read = () => office.snapshot(store.project.id);
+        const snapshot = read();
+        const decision = snapshot.outbox.find(row => row.id === 'major-reservation:3')!;
+        const waiting = actionFor(snapshot.outbox, job)!;
+        expect(decision).toMatchObject({ status: 'open', updatedAt: observedAt,
+            detail: expect.stringContaining('A project hold applies.'), nextAction: 'The project owner must lift the hold first.' });
+        expect(waiting).toMatchObject({ status: 'watching', delivery: { state: 'waiting' } });
+        expect(outboxSummary(snapshot).count).toBe(1);
+        expect(snapshot.projects[0].needsYou).toBe(1);
+        setTime(new Date(Date.parse(record.at) + 1000));
+        expect(read().outbox.find(row => row.id === decision.id)).toEqual(decision);
+        const chat = new Conversations(store, engine, f.root);
+        const reply = { id: crypto.randomUUID(), actionId: decision.id, ticket: decision.ticket, role: 'pm', body: 'What is holding the PR?' };
+        expect(chat.enqueue(reply)).toMatchObject({ actionId: decision.id, status: 'queued' });
+        expect(() => chat.enqueue({ ...reply, id: crypto.randomUUID(), actionId: waiting.id, deliveryVisit: waiting.delivery!.visit }))
+            .toThrow('The Office is tracking');
+        delete HOLDS[hold];
+        const cleared = read();
+        expect(cleared.outbox.some(row => row.id === decision.id && row.status === 'open')).toBe(false);
+        expect(cleared.projects[0].needsYou).toBe(0);
+        expect(f.state.calls).toEqual([]);
+    } finally {
+        if (before === undefined) delete HOLDS[hold];
+        else HOLDS[hold] = before;
+    }
+});
+
 test('the served wait comes from the exact scheduled decision without creating a reply target', async () => {
     const now = new Date('2026-12-02T03:00:00Z');
     setTime(now);
@@ -87,7 +195,7 @@ test('the served wait comes from the exact scheduled decision without creating a
         expect(snapshot.projects.find(project => project.id === f.store.project.id)?.needsYou).toBe(0);
         expect(() => office.get(f.store.project.id).conversations.enqueue({
             id: crypto.randomUUID(), ticket: job.key, actionId: item!.id, role: 'pm', body: 'Please retry',
-        })).toThrow('Outbox item does not match');
+        })).toThrow('The Office is tracking this item. Refresh the outbox before replying.');
         expect(f.store.state).toEqual(before);
         expect(f.state.calls).toEqual([]);
 
@@ -149,9 +257,9 @@ test('both surfaces report the original expired stop until a claim, repair hold 
     expect(item).toMatchObject({ status: 'open', nextAction: expect.stringContaining('The operator decides any separate recovery.') });
 
     const claim = f.store.claimWork({ projectId: project, kind: 'delivery', id: job.id }, 'fixture stop', 'update-base', 'delivery')!;
-    expect(row()).toMatchObject({ group: 'active' });
-    expect(row().writerRecovery).toBeUndefined();
-    expect(actionFor(await messages(office, f.store), job)?.nextAction).toBeUndefined();
+    // A claim for a different stage has no authority to mark this writer as working.
+    expect(row()).toMatchObject({ group: 'stopped', phase: expired.phase });
+    expect(actionFor(await messages(office, f.store), job)?.nextAction).toBe(item.nextAction);
     f.store.finishClaim(claim.id, 'interrupted');
     markAwaitingRepair(f.store.state, project, { kind: 'delivery', id: job.id }, job.stage, { since: now.toISOString(), progressAt: now.toISOString() });
     expect(row().writerRecovery).toBeUndefined();
@@ -166,7 +274,7 @@ test('both surfaces report the original expired stop until a claim, repair hold 
     expect(latest?.detail).toBe(job.detail);
     expect(latest?.nextAction).toBeUndefined();
     expect(read.get(project).conversations.enqueue({
-        id: crypto.randomUUID(), ticket: job.key, actionId: latest!.id, role: 'pm', body: 'Read the existing verdict',
+        id: crypto.randomUUID(), ticket: job.key, actionId: latest!.id, role: 'pm', body: 'Read the existing verdict', deliveryVisit: latest?.delivery?.visit,
     }).status).toBe('queued');
     expect(f.state.calls).toEqual([]);
 });
@@ -248,7 +356,9 @@ test('a cross-project prerequisite wins until scheduler read-back verifies it co
     const row = () => pmQueueItems(office.snapshot(project)).find(row => row.key === job.key);
     expect(row()).toMatchObject({ group: 'waiting', waitingOnPrerequisite: true });
     expect(row()?.writerRecovery).toBeUndefined();
-    expect(actionFor(await messages(office, store), job)?.nextAction).toBeUndefined();
+    expect(actionFor(await messages(office, store), job)).toMatchObject({
+        status: 'watching', delivery: { state: 'waiting', next: row()?.next },
+    });
     observed.complete = true;
     expect(writerRecoveryView(store, job, now)).toBeUndefined();
     expect(row()).toMatchObject({ group: 'stopped', waitingOnPrerequisite: false, phase: 'Stopped · ordinary restart window expired' });
@@ -280,7 +390,7 @@ test('a reloaded quota stop shows the configured fallback and gives Morgan the e
         expect(view?.next).toContain('Morgan reads back');
     }
     const reply = office.get(project).conversations.enqueue({
-        id: crypto.randomUUID(), ticket: job.key, actionId: item.id, role: 'pm', body: 'What can be done about the stop?',
+        id: crypto.randomUUID(), ticket: job.key, actionId: item.id, role: 'pm', body: 'What can be done about the stop?', deliveryVisit: item.delivery?.visit,
     });
     expect(actionFor(store.state.outbox, job)?.nextAction).toBeUndefined();
     const prompt = githubFollowupPrompt(knowledgePromptStore(store), 'pm', reply, '');
@@ -307,12 +417,12 @@ test('Morgan’s GitHub follow-up and the messages route read the same competing
     };
     const refresh = vi.spyOn(office.sessions, 'refresh').mockRejectedValue(new Error('Unexpected session refresh'));
     const run = vi.spyOn(f.engine.agents, 'run').mockResolvedValue({});
+    const served = actionFor(await messages(office, store), job);
     const reply = office.get(store.project.id).conversations.enqueue({
         id: crypto.randomUUID(), ticket: job.key, actionId: 'ticket-job:' + job.id, role: 'pm',
-        body: 'What can be done about the stop?',
+        body: 'What can be done about the stop?', deliveryVisit: served?.delivery?.visit,
     });
     const before = structuredClone(store.state);
-    const served = actionFor(await messages(office, store), job);
     expect(served).toMatchObject({
         title: expect.stringContaining('ordinary restart window open'),
         detail: expect.stringContaining('The current session inventory shows a competing owner.'),

@@ -2,7 +2,7 @@ import { snapshotProjectId } from '../../office/snapshot-project';
 import type { OfficeSnapshot, TicketJob } from '../../shared';
 import type { TicketProgress } from '../../contracts/ticket-progress';
 import { ROLE_NAMES } from '../../shared';
-import { deliveryRoles } from '../../contracts/ticket-progress';
+import { compareDeliveryJobs, deliveryRoles } from '../../contracts/ticket-progress';
 import { deliveryRepairProjection } from '../delivery-repair-projection';
 import { failedCheckDetail } from '../failed-check-link';
 import { ownerCompletionDetail } from '../owner-completion-detail';
@@ -25,7 +25,7 @@ const following: Record<TicketJob['stage'], string> = {
 
 export function currentJob(jobs: TicketJob[], key: string) {
     return jobs.filter(j => j.key === key && j.status !== 'cancelled')
-        .sort((a,b) => (b.requestedAt || '').localeCompare(a.requestedAt || ''))[0];
+        .sort((a,b) => compareDeliveryJobs(b, a))[0];
 }
 
 export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: string, row?: PMQueueItem): TicketProgress {
@@ -40,8 +40,14 @@ export function ticketProgress(snapshot: OfficeSnapshot, project: string, key: s
     }
     if (ticket && snapshot.project?.provider !== 'github' && (ticket.stage !== 'mailbox' || ticket.activity === 'blocked'))
         return jiraProgress(ticket);
-    const jobs = snapshot.teamQueue?.filter(r => r.project === project).map(r => r.job) || [];
-    const job = currentJob(jobs, key) ?? (local ? currentJob(snapshot.coordination?.jobs || [], key) : undefined);
+    const queue = snapshot.teamQueue?.filter(r => r.project === project) || [];
+    const jobs = queue.map(r => r.job);
+    const deliveryRow = row?.project === project && row.key === key && row.id.startsWith('delivery:') ? row : undefined;
+    const rowJob = deliveryRow && jobs.find(job => job.status !== 'cancelled' && job.key === key && deliveryRow.id === 'delivery:' + job.id);
+    const job = rowJob ?? currentJob(jobs, key) ?? (local ? currentJob(snapshot.coordination?.jobs || [], key) : undefined);
+    if (row?.id.startsWith('delivery:') && (!deliveryRow || deliveryRow.id !== 'delivery:' + job?.id)) row = undefined;
+    const projection = job && queue.find(item => item.job.id === job.id)?.progress;
+    if (projection) return row?.detail ? { ...projection, cause: row.detail } : projection;
     const visit = job ? [job.id, job.stage, job.status, job.steps?.length || 0, job.repairCycle?.phase].join('/') : row?.id || key;
     if (job?.status === 'completed') return {phase: 'Delivery complete', owner: '', next: '', state: 'passed', visit};
     if (job?.mergeApprovalRequired)

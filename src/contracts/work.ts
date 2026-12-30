@@ -258,6 +258,12 @@ export interface SchedulerState {
 }
 export type ExecutionLane = 'delivery' | 'cto' | 'it' | 'operations' | 'knowledge';
 export interface WorkClaim {
+    /** Presentation evidence retained when startWorking clears the original stop. */
+    deliveryVisit?: string;
+    deliveryStop?: string;
+    deliveryStopEpisode?: string;
+    /** Prior step history while the harness records and verifies one result under this claim. */
+    deliverySteps?: string;
     dependabotAdmissionOnly?: DependabotWriterBinding & {
         claimId: string;
         decidedAt: string;
@@ -328,6 +334,8 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    /** Presentation only. Recovery must still validate its own original evidence. */
+    deliveryVisit?: { visit: string; id: string; action: string; head: string; boardPreflightId?: string };
     markerReview?: { selected: { job: string; episode: string; commit: string; target: string }; binding: string };
     /** One verified pre-dispatch ownership stop on an already preserved wiki decision. */
     wikiOwnershipReturn?: { episode: string; stop: string; binding: string; at: string };

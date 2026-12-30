@@ -15,7 +15,7 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { checkpointSuperseded } from '../maintenance/superseded';
 import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
-import { parkedProviderWait, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
+import { mergeApprovalActionable, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
 import { stoppedDeliveryTitle } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
@@ -78,6 +78,7 @@ type ReservationReads = {
     activeWork: () => readonly WorkRef[];
     /** Optional incident-only source for the delivery stop visibility used to fold the adoption. */
     deliveryStops?: { reads: FreezeReads; retries: RetryReads } | null;
+    keepAdoptionSeparate?: (deliveryId: string) => boolean;
 };
 
 // Reconcile a durable tray against observable work, never against an acknowledgement.
@@ -94,7 +95,11 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     function item(id: string, title: string, detail: string, role: Role, ticket = '', url = '', ownerSteps?: HumanAction['ownerSteps'], nextAction?: string) {
         current.add(id);
         const old = outbox.find(a => a.id === id);
-        if (old && old.detail === detail && old.title === title && old.status === 'open' &&
+        if (old) {
+            delete old.adoptionDecision;
+            delete old.reservationDetail;
+        }
+        if (old && old.detail === detail && old.title === title && old.ticket === ticket && old.status === 'open' &&
             old.nextAction === nextAction && sameOwnerSteps(old.ownerSteps, ownerSteps)) return;
         // Reads can surface checkable items before any save. Bind the revision to the projected evidence
         // and the saved version it came from so independent reads produce the same revision.
@@ -181,19 +186,20 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         }
     }
     for (const j of state.coordination?.jobs || [])
-        if (j.mergeApprovalRequired)
+        if (mergeApprovalActionable(j))
             item(`merge-approval:${j.id}`, `Approve PR #${j.pr} merge`, `${j.key}: Sam’s review passed for ${j.head}. Approve this specific head to queue the merge; the Office will recheck live GitHub requirements first.`, 'pm', j.key, j.prUrl);
     for (const j of state.coordination?.jobs || []) {
         const stop = deliveryStopKind(state, j, at, freezeReads, retries);
         if (stop?.kind === 'metadata')
             item(`ticket-job:${j.id}`, j.parked!.published ? stoppedDeliveryTitle(j) : stop.park.title, stop.park.detail, 'pm', j.key, j.prUrl);
         else if (stop?.kind === 'published') {
-            const { reason, instruction, stage } = j.parked!;
+            const { reason, instruction } = j.parked!;
             // The lane a model park resumes from (`resume.ts`); without a project or a saved setting it is not known.
             const pickup = state.coordination?.pickup ?? (state.project ? { enabled: true, status: defaultPickupStatus(state.project) } : undefined);
+            const next = publishedParkAction(j, pickup);
             const detail = instruction
                 ? [reason, !reason.includes(instruction) && instruction].filter(Boolean).join('\n\n')
-                : `${reason}${pickup?.enabled ? `\nMove the card back to ${pickup.status} to resume ${stage}.` : ''}`;
+                : [reason, next].filter(Boolean).join('\n');
             item(`ticket-job:${j.id}`, stoppedDeliveryTitle(j), detail, 'pm', j.key, j.prUrl);
         }
         // A stop the Office retries by itself is not Joe's, from the moment it happens; retries are not planned while paused.
@@ -246,12 +252,13 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         a.status === 'adopting' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS) &&
         !state.coordination?.jobs?.some(job => job.pr === a.pr && job.key === 'GH-' + a.issue && linkRepairEpisode(state, job)));
     const deliveryStops = reservationReads?.deliveryStops;
-    reservationOutbox(state, outbox, current, now, adoptionStops, a =>
-        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '', a.url),
+    reservationOutbox(state, outbox, current, now, adoptionStops, (a, ticket) =>
+        item(`dependabot:${a.pr}`, `${a.bot || 'Dependabot'} PR #${a.pr} was not adopted`, a.detail, 'pm',
+            ticket ?? (a.issue ? `GH-${a.issue}` : ''), a.url),
         reads?.unsettled, reservationReads?.activeWork, deliveryStops === undefined ? undefined :
             job => !!deliveryStops && decidedFor(deliveryStops.retries(job), job) &&
                 (!!deliveryStopKind(state, job, at, deliveryStops.reads, deliveryStops.retries) ||
-                    readinessFollowupVisible(state, job, at, deliveryStops.retries)));
+                    readinessFollowupVisible(state, job, at, deliveryStops.retries)), reservationReads?.keepAdoptionSeparate);
     for (const old of outbox) {
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';

@@ -1,8 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Conversations } from '../../../server/conversations/conversations';
+import { actionableCount } from '../../../src/conversations/outbox-summary';
+import { writerOutbox } from '../../../server/conversations/writer-outbox';
+import { githubFollowupPrompt } from '../../../server/github/github-context';
+import { deliveryTeamQueue } from '../../../server/scheduling/delivery-team-queue';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { projectOutbox } from '../../../server/conversations/outbox';
 import { trackerClosureDetail } from '../../../server/delivery/intake/dependency-bots/major-reservation';
@@ -61,27 +66,125 @@ function majorAdoption(store: Store, status: 'adopted' | 'blocked', issue = 42):
         } }) };
 }
 
-test('a major adoption stop can be answered while the matching delivery waits for repair', () => {
+test.each(['major', 'ordinary'])('a %s adoption stop stays separate during a repair or a matching prerequisite wait', kind => {
     const { store, state, chat } = fixture();
     const record = majorAdoption(store, 'blocked', 12);
     const job = state.coordination!.jobs![0];
     Object.assign(job, { pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true,
         stop: { kind: 'unclassified', at: MARKED_AT } });
+    if (kind === 'ordinary') delete record.majorBranch;
     state.coordination!.adoptions = [record];
     store.clock = { ...store.clock, now: () => new Date(MARKED_AT) };
     markAwaitingRepair(state, store.project.id, { kind: 'delivery', id: job.id }, job.stage);
     expect(projectOutbox(state).some(item => item.id === 'ticket-job:stopped' && item.status === 'open')).toBe(true);
-    const served = currentOutbox(store).find(item => item.id === 'dependabot:41')!;
+    let scheduled: Parameters<typeof deliveryTeamQueue>[1] = [];
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, scheduled));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const served = outbox().find(item => item.id === 'dependabot:41')!;
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toEqual([served]);
+    expect(actionableCount({ ...state, outbox: outbox().filter(item => item.url === record.url) })).toBe(1);
     expect(served).toMatchObject({ ticket: 'GH-12', status: 'open' });
-    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false }).actionId).toBe(served.id);
+    const input = { ...request(served.id, served.ticket), role: served.role, recheck: false };
+    const question = chat.enqueue(input);
+    expect(question.actionId).toBe(served.id);
+    const ledger = () => {
+        const [observation] = observeProjects([{ store }], (_entry, lane) => lane === 'delivery' ? scheduled : [], store.clock.now()).observations;
+        const adoptions = (items: ReturnType<typeof outboxItems>) => items.filter(item => item.subject.id === served.id);
+        const direct = adoptions(outboxItems(observation));
+        const withTray = { ...observation, readWriterOutbox: outbox };
+        expect(adoptions(outboxItems(withTray))).toEqual(direct);
+        return direct;
+    };
+    expect(ledger()).toHaveLength(1);
+    delete state.coordination!.repairWaits!['delivery/stopped'];
+    const parent = { ...job, id: 'parent', key: 'GH-13', pr: 0, prUrl: '', existingPR: false, status: 'queued' } as const;
+    state.coordination!.jobs!.push(parent);
+    job.prerequisites = [{ target: { kind: 'delivery', projectId: store.project.id, id: parent.id },
+        condition: 'job-completed', evidence: '', observedAt: '' }];
+    const wait = { work: { kind: 'delivery', projectId: store.project.id, id: job.id }, stage: job.stage,
+        eligibility: { state: 'waiting', owner: 'Morgan', reason: 'Waiting for a prerequisite', nextCheckAt: MARKED_AT } } as const;
+    scheduled = [{ ...wait, stage: 'validate' }, { ...wait, work: { ...wait.work, projectId: 'another-project' } },
+        { ...wait, work: { ...wait.work, id: 'other-job' } }];
+    expect(ledger()).toHaveLength(0);
+    scheduled = [wait];
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url).map(item => item.id)).toEqual([served.id]);
+    expect(ledger()).toHaveLength(1);
+    scheduled = [];
+    // A prior reply can survive without the projected row in the stored tray.
+    state.outbox = state.outbox.filter(item => item.id !== served.id);
+    expect(outbox().filter(item => item.status === 'open' && item.url === record.url)).toMatchObject([
+        { id: 'ticket-job:stopped', adoptionDecision: true },
+    ]);
+    expect(ledger()).toHaveLength(0);
+    expect(outbox().filter(item => item.id === served.id)).toMatchObject([{ ticket: served.ticket, status: 'resolved' }]);
+    expect(actionableCount({ ...state, outbox: outbox().filter(item => item.url === record.url) })).toBe(1);
+    expect(state.messages.filter(message => message.actionId === served.id)).toEqual([question]);
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('already resolved');
+    expect(state.messages).toEqual([question]);
+    if (kind === 'ordinary') {
+        const independent = () => {
+            expect(outbox().some(item => item.id === served.id && item.status === 'open')).toBe(true);
+            expect(ledger()).toHaveLength(1);
+        };
+        record.issue = 19;
+        independent();
+        record.issue = 12;
+        job.prUrl += '/different';
+        independent();
+        job.prUrl = record.url;
+        state.coordination!.jobs!.push({ ...job, id: 'ambiguous' });
+        independent();
+    }
+});
+
+test('a bound QA recovery keeps its major adoption decision in the live tray and incident ledger', () => {
+    const { store, state } = fixture();
+    const record = majorAdoption(store, 'blocked', 12);
+    const job = state.coordination!.jobs![0];
+    Object.assign(job, { stage: 'validate', head: 'abc1234', pr: record.pr, prUrl: record.url,
+        branch: record.majorBranch, existingPR: true, stop: { kind: 'unclassified', at: MARKED_AT } });
+    state.coordination!.adoptions = [record];
+    state.workLog = [{ id: 'original-qa', requestId: job.id, ticket: job.key, role: 'qa',
+        stage: 'github-validate', status: 'failed' } as NonNullable<typeof state.workLog>[number]];
+    const recovery = enqueueRequest(store, 'reconcile-validation', job.key, 'original-qa');
+    expect(recovery.deliveryVisit).toBeDefined();
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
     const ledger = () => {
         const [observation] = observeProjects([{ store }], () => [], store.clock.now()).observations;
-        return outboxItems(observation).map(item => item.subject.id);
+        const withTray = { ...observation, readWriterOutbox: outbox };
+        return outboxItems(withTray).filter(item => item.subject.id === 'dependabot:41');
     };
-    expect(ledger()).toContain(served.id);
-    delete state.coordination!.repairWaits!['delivery/stopped'];
-    expect(currentOutbox(store).filter(item => item.status === 'open').map(item => item.id)).toContain('ticket-job:stopped');
-    expect(ledger()).not.toContain(served.id);
+    expect(outbox().find(item => item.id === 'ticket-job:stopped')).toMatchObject({
+        status: 'watching', delivery: { state: 'queued', request: recovery.id },
+    });
+    const open = () => outbox().filter(item => item.url === record.url && item.status === 'open');
+    expect(open()).toMatchObject([{ id: 'dependabot:41' }]);
+    expect(ledger()).toHaveLength(1);
+
+    recovery.status = 'blocked';
+    expect(open()).toMatchObject([{ id: 'ticket-job:stopped', adoptionDecision: true }]);
+    expect(actionableCount({ ...state, outbox: open() })).toBe(1);
+    expect(ledger()).toEqual([]);
+});
+
+test('a queued major upgrade keeps its earlier question when the scheduler requests one decision', () => {
+    const { store, state, chat } = fixture();
+    const record = majorAdoption(store, 'blocked', 12), job = state.coordination!.jobs![0];
+    Object.assign(job, { pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true, status: 'queued' });
+    state.coordination!.adoptions = [record];
+    let scheduled: Parameters<typeof deliveryTeamQueue>[1] = [];
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, scheduled));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const id = 'dependabot:41', input = { ...request(id, job.key), recheck: false };
+    expect(outbox().find(item => item.id === id)?.status).toBe('open');
+    const question = chat.enqueue(input);
+    scheduled = [{ work: { kind: 'delivery', projectId: store.project.id, id: job.id }, stage: job.stage,
+        eligibility: { state: 'blocked', owner: 'You', cause: 'needs-decision', reason: 'Choose a release.', nextCheckAt: null } }];
+    expect(outbox().filter(item => item.id === id)).toMatchObject([{ status: 'resolved', ticket: job.key }]);
+    expect(outbox().filter(item => item.url === record.url && item.status === 'open'))
+        .toMatchObject([{ id: 'ticket-job:stopped', adoptionDecision: true }]);
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('already resolved');
+    expect(state.messages).toEqual([question]);
 });
 
 test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answered before its tracker exists locally', status => {
@@ -92,7 +195,9 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
         key: 'GH-42', pr: record.pr, prUrl: record.url, branch: record.majorBranch, existingPR: true,
     });
     const id = status === 'adopted' ? 'major-reservation:41' : status === 'blocked' ? 'dependabot:41' : 'ticket-job:stopped';
-    const action = () => currentOutbox(store).find(item => item.id === id)!;
+    const outbox = () => writerOutbox(store, state, deliveryTeamQueue(store, []));
+    chat.engine.agents.readWriterOutbox = outbox;
+    const action = () => outbox().find(item => item.id === id)!;
     const served = action();
     expect(served).toMatchObject({ ticket: '', status: 'open', detail: expect.stringContaining('Tracker #42'),
         role: 'pm', url: record.url });
@@ -100,11 +205,45 @@ test.each(['adopted', 'blocked', 'coalesced'] as const)('a %s major can be answe
     if (status === 'coalesced') expect(served.detail).toContain('Missing access');
     expect(() => chat.enqueue({ ...request(id, 'GH-12'), recheck: false })).toThrow('Outbox item does not match');
     expect(() => chat.enqueue(request(id))).toThrow('No check is available');
-    expect(chat.enqueue({ ...request(served.id, served.ticket), role: served.role, recheck: false })).toMatchObject({ actionId: id, ticket: '' });
+    const answer = (ticket: string) => chat.enqueue({ ...request(id, ticket), role: served.role,
+        recheck: false, deliveryVisit: action().delivery?.visit });
+    const cli = (messageId: string = crypto.randomUUID(), shown = outbox()) => {
+        const snapshot = { outbox: shown, messages: state.messages };
+        const preload = 'data:text/javascript,' + encodeURIComponent(`
+            globalThis.fetch = async (_url, init) => init ? Response.json(JSON.parse(init.body)) : Response.json(${JSON.stringify(snapshot)});
+        `);
+        const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', preload, 'server/cli.ts', 'reply', id,
+            '--project', store.project.id, '--id', messageId], { encoding: 'utf8', input: 'What happened?', timeout: 20000 });
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout);
+    };
+    const original = status === 'coalesced' ? answer('') : chat.enqueue(cli());
+    expect(original).toMatchObject({ actionId: id, ticket: '' });
+    expect(original.deliveryVisit).toBe(served.delivery?.visit);
     state.tickets.push({ ...state.tickets[0], key: 'GH-42' });
     expect(action().ticket).toBe('GH-42');
-    expect(() => chat.enqueue({ ...request(id), recheck: false })).toThrow('Outbox item does not match');
-    expect(chat.enqueue({ ...request(id, 'GH-42'), recheck: false })).toMatchObject({ actionId: id, ticket: 'GH-42' });
+    expect(() => answer('')).toThrow('Outbox item does not match');
+    if (status !== 'coalesced') {
+        const retry = cli(original.id);
+        expect(retry.ticket).toBe('');
+        expect(chat.enqueue(retry)).toBe(original);
+        const removed = cli(original.id, []);
+        expect(removed).toMatchObject({ ticket: '', actionId: id, role: original.to });
+        expect(removed).not.toHaveProperty('deliveryVisit');
+        expect(chat.enqueue(removed)).toBe(original);
+        expect(state.messages).toEqual([original]);
+    }
+    const tracked = status === 'coalesced' ? answer('GH-42') : chat.enqueue(cli());
+    expect(tracked).toMatchObject({ actionId: id, ticket: 'GH-42' });
+    expect(tracked.deliveryVisit).toBe(served.delivery?.visit);
+    if (status === 'coalesced') {
+        expect(served.delivery?.visit).toBeTruthy();
+        const context = () => githubFollowupPrompt(store, 'pm', original, '', outbox);
+        expect(context()).toContain(record.detail);
+        expect(context()).not.toContain('This question concerns an earlier delivery stop.');
+        state.coordination!.jobs![0].stop = { kind: 'unclassified', at: MARKED_AT };
+        expect(context()).toContain('This question concerns an earlier delivery stop.');
+    }
 });
 
 test('a delivery claim or an unbound legacy merge invalidates a saved reservation reply', () => {

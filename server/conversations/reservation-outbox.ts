@@ -11,17 +11,24 @@ import {
 import type { FreezeReads } from '../incidents/repair/freeze-reads';
 
 // A recorded check can move without adding evidence. JSON omits an absent instruction.
-function material({ updatedAt: _updatedAt, ...action }: HumanAction) {
+function material({ updatedAt: _updatedAt, reservationDetail: _reservationDetail, ...action }: HumanAction) {
     return { ...action, nextAction: action.nextAction,
         detail: action.detail.replace(/ (?:The listener scheduled a project check for|Next project check on) [^\n]*\.$/, '') };
 }
 
 const checkOnNextPoll = 'The Office will check the original pull request and tracker on the next poll.';
 
+export function matchingAdoptionDelivery(record: DependabotAdoption, jobs: readonly TicketJob[]): TicketJob | undefined {
+    const matches = jobs.filter(job => job.status !== 'cancelled' && job.existingPR &&
+        job.pr === record.pr && job.prUrl === record.url && job.key === 'GH-' + record.issue);
+    return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** Keep the existing stop's reply target and instructions. A wait on its own is informational. */
 export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], current: Set<string>, now: string,
-    adoptionStops: DependabotAdoption[], addAdoptionStop: (record: DependabotAdoption) => void,
-    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean) {
+    adoptionStops: DependabotAdoption[], addAdoptionStop: (record: DependabotAdoption, ticket?: string) => void,
+    readUnsettled?: FreezeReads['unsettled'], activeWork?: () => readonly WorkRef[], deliveryStop?: (job: TicketJob) => boolean,
+    keepAdoptionSeparate?: (deliveryId: string) => boolean) {
     const reservations = new Map<number, { record: DependabotAdoption; reservation: MajorReservation; delivery?: string }>();
     for (const record of state.coordination?.adoptions ?? []) {
         const reservation = majorReservation(state, record);
@@ -46,8 +53,13 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         if (!reservations.has(record.pr) || delivery && !reservations.get(record.pr)?.delivery)
             reservations.set(record.pr, { record, reservation, delivery });
     }
-    for (const record of adoptionStops)
-        if (!reservations.get(record.pr)?.delivery) addAdoptionStop(record);
+    const foldsAdoption = (delivery: string | undefined) => delivery && !keepAdoptionSeparate?.(delivery);
+    const localTicket = (key: string) => state.tickets.some(t => t.key === key) ? key : '';
+    for (const record of adoptionStops) {
+        const match = reservations.get(record.pr);
+        if (!foldsAdoption(match?.delivery))
+            addAdoptionStop(record, match && localTicket(match.reservation.key));
+    }
 
     if (!reservations.size) return;
     const unsettled = readUnsettled?.();
@@ -66,11 +78,6 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         // The incident collector may establish that a delivery stop owns this reservation even if its
         // unfiltered ledger projection did not render that stop. Stopped work already reads the job.
         if (delivery && !current.has(delivery)) continue;
-        const stop = delivery || (current.has(adoption) ? adoption : undefined);
-        const id = stop || `major-reservation:${record.pr}`;
-        const index = outbox.findIndex(a => a.id === id);
-        const item = outbox[index];
-        const original = state.outbox?.find(a => a.id === id);
         let explanation: Pick<ReservationObservation, 'reason' | 'detail' | 'next'> | undefined = observation;
         if (!conflict) {
             const factConflict = observation ? reservationFactConflict(observation, reservation) : '';
@@ -96,6 +103,12 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
                         next: 'The Office will check the tracker as delivery progresses.' };
             }
         }
+        const separateDecision = !!delivery && !!keepAdoptionSeparate?.(delivery) && explanation?.reason === 'decision';
+        const stop = (!separateDecision && delivery) || (current.has(adoption) ? adoption : undefined);
+        const id = stop || `major-reservation:${record.pr}`;
+        const index = outbox.findIndex(a => a.id === id);
+        const item = outbox[index];
+        const original = state.outbox?.find(a => a.id === id);
         const liveJob = !conflict && job && ['queued', 'working', 'watching'].includes(job.status);
         const next = explanation?.next || (liveJob ? 'The Office will check its progress on the next poll.'
             : 'Morgan needs to check the original pull request and tracker.');
@@ -106,8 +119,9 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
             : !job && !conflict ? 'There is no delivery job.' : '';
         const title = `PR #${record.pr} holds the major upgrade slot`;
         const stopItem = stop ? item : undefined;
-        const stopDetails = new Set([stopItem?.detail, ...(delivery ? adoptionStops.filter(a => a.pr === record.pr).map(a => a.detail) : [])]);
-        const ticket = state.tickets.some(t => t.key === key) ? key : '';
+        const foldedAdoptions = foldsAdoption(delivery) ? adoptionStops.filter(a => a.pr === record.pr) : [];
+        const stopDetails = new Set([stopItem?.detail, ...foldedAdoptions.map(a => a.detail)]);
+        const ticket = localTicket(key);
         const tracker = !ticket && key ? `Tracker #${evidence.issue}.` : '';
         const reservationDetail = [stopItem && title + '.', tracker, context, record.majorFollowup !== reason && record.majorFollowup, reason,
             'Later major upgrades in this project wait until it clears.',
@@ -116,14 +130,17 @@ export function reservationOutbox(state: OfficeSnapshot, outbox: HumanAction[], 
         const stopDetail = [...stopDetails].filter(Boolean).join('\n');
         const detail = [stopDetail, reservationDetail].filter(Boolean).join('\n');
         const savedAt = original?.updatedAt || stopItem?.updatedAt || observation?.at || record.at;
-        const updatedAt = original && observation && Date.parse(observation.at) > Date.parse(savedAt) ? observation.at : savedAt;
-        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt } : {
+        const updatedAt = separateDecision ? observation?.at ?? record.at :
+            original && observation && Date.parse(observation.at) > Date.parse(savedAt) ? observation.at : savedAt;
+        const action: HumanAction = stopItem ? { ...stopItem, ticket, detail, updatedAt, reservationDetail,
+            ...(separateDecision && { nextAction: next }),
+            ...((foldedAdoptions.length > 0 || explanation?.reason === 'decision') && { adoptionDecision: true }) } : {
             id, title, detail, ticket, url: conflict ? '' : url, role: 'pm', nextAction: next,
             status: explanation?.reason === 'decision' ? 'open' : 'watching',
             createdAt: item?.createdAt || observation?.at || record.at, updatedAt,
         };
         if (action.nextAction === undefined) delete action.nextAction;
-        if (original && !isDeepStrictEqual(material(action), material(original))) {
+        if (!separateDecision && original && !isDeepStrictEqual(material(action), material(original))) {
             if (!stopItem || !observation) {
                 action.updatedAt = observation?.at ?? now;
             } else {

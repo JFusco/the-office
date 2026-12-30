@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { currentOutbox } from '../../../../../server/conversations/current-outbox';
 import { projectOutbox } from '../../../../../server/conversations/outbox';
+import { writerOutbox } from '../../../../../server/conversations/writer-outbox';
 import { deliveryRetryDecision } from '../../../../../server/delivery/attempts/delivery-retry';
 import { majorTurn } from '../../../../../server/delivery/intake/dependency-bots/major-lane';
 import { majorReservation } from '../../../../../server/delivery/intake/dependency-bots/major-reservation';
@@ -9,9 +10,11 @@ import { adoptDependencyBot } from '../../../../../server/delivery/intake/depend
 import { pinCourier } from '../../../../../server/delivery/intake/dependency-bots/pin-courier';
 import { HOLDS } from '../../../../../server/office/config';
 import { outboxAction } from '../../../../../src/conversations/outbox-action';
+import { outboxSummary } from '../../../../../src/conversations/outbox-summary';
 import { officeTime } from '../../../../../src/contracts/office-time';
 import type { AssignmentReview, DependabotAdoption, TicketJob, WorkTime } from '../../../../../src/shared';
 import type { Store } from '../../../../../server/store/store';
+import { deliveryTeamQueue } from '../../../../../server/scheduling/delivery-team-queue';
 import { markAwaitingRepair, unmark } from '../../../incidents/repair/mark-fixture';
 import { BASE, cleanupFakes, fakeGitHub, HEAD, REPOSITORY } from '../../support/fake-github';
 
@@ -222,13 +225,27 @@ test('a rejected read of a PR missing from the open inventory replaces the saved
     expect(actions()).toStrictEqual(missing);
 });
 
-test.each(['reservation', 'delivery stop'] as const)('a new open PR head advances the %s time with identical text', async kind => {
+test.each(['reservation', 'delivery stop', 'delivery wait'] as const)('a new open PR head advances the %s time with identical text', async kind => {
     const { store, record, job, openPull, observe, actions, recoverOutbox } = fixture();
-    const delivery = kind === 'delivery stop' ? job({ status: 'blocked', detail: 'Delivery stopped.' }) : undefined;
+    const delivery = kind === 'reservation' ? undefined : job({
+        status: kind === 'delivery stop' ? 'blocked' : 'queued', detail: 'Delivery stopped.',
+        updatedAt: '2026-01-01T00:00:00Z', stop: { kind: 'unclassified', at: start },
+    });
+    const served = (source: Store) => {
+        const team = deliveryTeamQueue(source, kind === 'delivery wait' && delivery ? [{
+            stage: delivery.stage, work: { kind: 'delivery', projectId: source.project.id, id: delivery.id },
+            eligibility: { state: 'waiting', owner: 'Morgan', reason: 'Waiting for a prerequisite', cause: 'dependency', nextCheckAt: null },
+        }] : []);
+        return writerOutbox(source, source.state, team).filter(item => item.status !== 'resolved');
+    };
     const open = openPull();
     await observe([open]);
     const first = actions();
-    expect(first).toMatchObject([{ id: delivery ? 'ticket-job:' + delivery.id : 'major-reservation:3',
+    const savedId = kind === 'delivery stop' ? 'ticket-job:' + delivery!.id : 'major-reservation:3';
+    const servedId = delivery ? 'ticket-job:' + delivery.id : savedId;
+    expect(first).toMatchObject([{ id: savedId, updatedAt: new Date(start).toISOString() }]);
+    const shown = served(store);
+    expect(shown).toMatchObject([{ id: servedId, status: kind === 'delivery stop' ? 'open' : 'watching',
         updatedAt: new Date(start).toISOString() }]);
 
     clockAt(store, later);
@@ -238,14 +255,19 @@ test.each(['reservation', 'delivery stop'] as const)('a new open PR head advance
     expect(record.reservationObservation).toMatchObject({ head: BASE, pull: 'open', at });
     const updated = [{ ...first[0], updatedAt: at }];
     expect(actions()).toStrictEqual(updated);
+    const shownUpdated = [{ ...shown[0], updatedAt: at }];
+    expect(served(store)).toStrictEqual(shownUpdated);
 
     const after = '2026-01-02T12:04:00Z';
     clockAt(store, after);
     await observe([open]);
     expect(record.reservationObservation?.at).toBe(at);
     expect(actions()).toStrictEqual(updated);
+    expect(served(store)).toStrictEqual(shownUpdated);
     const saved = currentOutbox(store);
-    expect(currentOutbox(recoverOutbox(after))).toStrictEqual(saved);
+    const reopened = recoverOutbox(after);
+    expect(currentOutbox(reopened)).toStrictEqual(saved);
+    expect(served(reopened)).toStrictEqual(shownUpdated);
 });
 
 test.each(['delivery', 'adoption'] as const)('a coalesced %s stop survives startup recovery byte for byte', async kind => {
@@ -260,6 +282,27 @@ test.each(['delivery', 'adoption'] as const)('a coalesced %s stop survives start
     expect(active[0]).not.toHaveProperty('nextAction');
     const reopened = recoverOutbox();
     expect(currentOutbox(reopened)).toStrictEqual(original);
+});
+
+test('moving the listener check keeps the timestamp of an unobserved reservation stop', () => {
+    const { store, job, record } = fixture();
+    const stopped = job({ status: 'blocked', detail: 'Delivery stopped.' });
+    const listener = store.state.coordination!.listener;
+    listener.nextCheckAt = '2026-01-02T12:01:00Z';
+    const id = 'ticket-job:' + stopped.id;
+    const saveStop = () => saveOutbox(store).find(item => item.id === id)!;
+    const original = saveStop();
+    expect(record.reservationObservation).toBeUndefined();
+    expect(original.updatedAt).toBe(new Date(start).toISOString());
+
+    clockAt(store, later);
+    listener.nextCheckAt = '2026-01-02T12:05:00Z';
+    const schedule = 'The listener scheduled a project check for ' + officeTime(listener.nextCheckAt) + '.';
+    expect(saveStop()).toMatchObject({ updatedAt: original.updatedAt, detail: expect.stringContaining(schedule),
+        reservationDetail: expect.stringContaining(schedule) });
+
+    stopped.detail = 'The tracker now needs a decision.';
+    expect(saveStop()).toMatchObject({ updatedAt: new Date(later).toISOString(), detail: expect.stringContaining(stopped.detail) });
 });
 
 test('a replacement owns the reservation and keeps its first stop time through recovery', async () => {
@@ -883,22 +926,31 @@ test('a combined stop keeps its original time after a temporary assignment clear
     const { store, tracker, pull, job, observe, actions } = fixture();
     Object.assign(pull, { merged: false, merged_at: null });
     tracker.state = 'open';
-    const delivery = job({ status: 'blocked', detail: 'The test run stopped.' });
+    const delivery = job({ status: 'blocked', detail: 'The test run stopped.', stop: { kind: 'unclassified', at: start } });
+    const decisionCount = () => {
+        const teamQueue = deliveryTeamQueue(store, []);
+        const outbox = writerOutbox(store, store.state, teamQueue);
+        return outboxSummary({ ...store.state, teamQueue, outbox }).count;
+    };
     await observe();
     const [original] = saveOutbox(store);
     expect(original).toMatchObject({ id: 'ticket-job:' + delivery.id, updatedAt: new Date(start).toISOString() });
+    expect(decisionCount()).toBe(1);
     const review: AssignmentReview = { id: 'intake', key: delivery.key, summary: 'Intake review', url: tracker.html_url,
         queuedAt: start, startedAt: '', endedAt: '', status: 'queued', detail: '', owner: 'Morgan' };
     store.state.coordination!.listener.reviews = [review];
     clockAt(store, later);
     expect(saveOutbox(store)[0].detail).toContain('Another assignment');
+    expect(decisionCount()).toBe(0);
     review.status = 'cancelled';
     for (const time of ['2026-01-02T12:03:00Z', '2026-01-02T12:04:00Z']) {
         clockAt(store, time);
         expect(actions()).toStrictEqual([original]);
+        expect(decisionCount()).toBe(1);
     }
     tracker.state = 'closed';
     await observe();
+    expect(decisionCount()).toBe(0);
     expect(actions()[0].updatedAt).toBe(store.clock.now().toISOString());
     clockAt(store, '2026-01-02T12:05:00Z');
     delivery.detail = 'The test could not read its input.';

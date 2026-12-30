@@ -6,7 +6,7 @@ import { parkPickup } from '../work/park-pickup';
 import { recordedAction } from '../work/readable-blocker';
 import { deliveryAction } from '../work/recorded-action';
 
-type ActionItem = Pick<HumanAction, 'id' | 'status' | 'nextAction' | 'detail'>;
+type ActionItem = Pick<HumanAction, 'id' | 'status' | 'delivery' | 'nextAction' | 'detail'>;
 type ActionSnapshot = Pick<OfficeSnapshot, 'coordination' | 'teamQueue' | 'project'>;
 
 /** A labelled next step the Office wrote on its own line of a delivery item's detail; a park names its pickup lane. */
@@ -16,6 +16,7 @@ export const outboxStop = (item: Pick<HumanAction, 'id'>) => item.id.startsWith(
 
 /** Current writer actions carry the writer's owner independently of the Outbox sender; a card move is Joe's. */
 export function outboxAction(snapshot: ActionSnapshot, item: ActionItem) {
+    if (item.delivery) return { recorded: recordedAction(item.delivery.next || item.nextAction), owner: item.delivery.owner };
     const writer = item.status === 'resolved' ? undefined : snapshot.teamQueue?.find(row =>
         row.project === snapshotProjectId(snapshot) && item.id === `ticket-job:${row.job.id}`)?.writerRecovery;
     const recorded = recordedAction(savedAction(snapshot, item, writer));

@@ -1,6 +1,7 @@
 import { discoveryFeature } from './feature-fixture';
 import { test, expect, type APIRequestContext, type Page } from './fixture-test';
 import { setPreferences } from './support';
+import type { TeamMessage } from '../../src/shared';
 
 test.beforeEach(async ({ page, request }) => { await setPreferences(request, { reducedMotion: true }); await page.addInitScript(() => localStorage.setItem('office.floor', 'delivery')); });
 
@@ -115,3 +116,324 @@ test('Close dismisses the outbox drawer when the open item is removed', async ({
     await drawer.getByRole('button',{name:'Close details',exact:true}).click();
     await expect(drawer).toHaveCount(0);
 });
+
+test('a changed head turns an open approval into readable history', async ({ page, request }) => {
+    const project = 'brain', key = 'GH-255', head = 'a'.repeat(40);
+    const snapshot = await (await request.get('/api/office?project=brain')).json();
+    const job = { id: 'review', key, stage: 'lead-pr', status: 'watching', head, pr: 42,
+        prUrl: 'https://example.test/pr/42', mergeApprovalRequired: true };
+    const item = { ...reply, id: 'merge-approval:' + job.id, role: 'pm', ticket: key,
+        title: 'Approve PR #42 merge', detail: 'Sam’s review passed for the original head. Approve this specific head to queue the merge.',
+        status: 'open' };
+    const message = { id: 'saved-question', requestId: 'saved-question', actionId: item.id, ticket: key,
+        from: 'human', to: 'pm', body: 'Which head did Sam review?', status: 'answered',
+        createdAt: '2026-12-03T03:00:00.000Z', recipients: [], receipts: [] };
+    const publish = async () => {
+        const response = await request.post('/__fixture/snapshot?project=brain', { data: {
+            outbox: [item], messages: [message], coordination: { ...snapshot.coordination, jobs: [job] },
+        } });
+        expect(response.ok()).toBe(true);
+    };
+    await publish();
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption(project);
+    await page.getByRole('button', { name: 'Open your outbox, 1 needs you', exact: true }).click();
+    await page.getByRole('button', { name: 'Awaiting approval 1', exact: true }).click();
+    const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
+    await card.click();
+    const detail = page.locator('[data-outbox-detail]');
+    const approve = detail.getByRole('button', { name: 'Approve merge of PR #42', exact: true });
+    const composer = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
+    await expect(approve).toBeVisible();
+    await expect(composer).toBeVisible();
+    await composer.focus();
+    job.head = 'b'.repeat(40);
+    item.status = 'resolved';
+    await publish();
+    await expect(detail.getByText('Resolved', { exact: true })).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    await expect(composer).toHaveCount(0);
+    await expect(detail.getByText('Original approval request', { exact: true })).toBeVisible();
+    await expect(detail.getByText(/Sam’s review passed for the original head/)).toBeVisible();
+    await expect(detail.getByText(message.body, { exact: true })).toBeVisible();
+    await expect(detail).not.toContainText('This item requests merge approval');
+    await expect(detail.getByRole('heading', { name: 'Merge approval', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Awaiting approval', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toBeFocused();
+    await expect(card).toContainText('Resolved');
+    await expect(card).not.toContainText(/Approve PR #42 merge|This item requests merge approval/);
+});
+
+for (const action of ['superseded delivery', 'folded adoption'] as const) {
+test(`a ${action} keeps the saved conversation and restores focus`, async ({ page, request }) => {
+    const project = 'brain', ticket = 'GH-255', at = '2026-12-03T03:00:00.000Z';
+    const adoption = action === 'folded adoption';
+    const item = { ...reply, id: adoption ? 'dependabot:41' : 'ticket-job:old-delivery', role: 'pm', ticket, status: 'open',
+        createdAt: at, updatedAt: at };
+    const message = { id: 'saved-delivery-question', requestId: 'saved-delivery-question', actionId: item.id, ticket,
+        from: 'human', to: 'pm', body: 'Which browser test failed?', status: 'answered',
+        createdAt: at, recipients: [], receipts: [] };
+    const decision = { state: 'blocked', decision: true, phase: 'Needs your decision', visit: 'original', owner: 'You', next: '' };
+    const publish = async (outbox: object[]) => expect((await request.post('/__fixture/snapshot?project=brain', {
+        data: { outbox, messages: [message] },
+    })).ok()).toBe(true);
+    await publish([adoption ? item : { ...item, delivery: decision }]);
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption(project);
+    await page.getByRole('button', { name: 'Open your outbox, 1 needs you', exact: true }).click();
+    const group = adoption ? 'Needs your reply' : 'Needs your decision';
+    await page.getByRole('button', { name: group + ' 1', exact: true }).click();
+    const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
+    await card.click();
+    const detail = page.locator('[data-outbox-detail]');
+    const composer = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
+    const send = detail.getByRole('button', { name: 'Send reply', exact: true });
+    await composer.fill('I can check the test setup.');
+    await expect(send).toBeEnabled();
+    await composer.focus();
+
+    const resolved = { ...item, status: 'resolved' };
+    await publish(adoption ? [resolved, { ...item, id: 'ticket-job:current-delivery',
+        title: 'Review the delivery and adoption', delivery: decision, adoptionDecision: true }] : [resolved]);
+    await expect(detail.getByText(message.body, { exact: true })).toBeVisible();
+    await expect(composer).toHaveCount(0);
+    await expect(send).toHaveCount(0);
+    if (adoption) {
+        await expect(detail).toContainText('Reply received');
+        await expect(detail).not.toContainText(/Handled|Help resolve the blocker/);
+    }
+    await expect(detail.getByRole('heading', { name: item.title, exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Back to ' + group, exact: true }).click();
+    await expect(card).toBeFocused();
+    await expect(card).toContainText('Resolved');
+});
+}
+
+test('a QA reply stays with the original stop across interruption, a second stop and replacement of the candidate', async ({ page, request }) => {
+    const project = 'brain', ticket = 'GH-255', id = 'qa', at = '2026-12-03T03:00:00.000Z';
+    const job = { id, key: ticket, stage: 'validate', status: 'blocked', requestedAt: at, steps: [], head: 'a'.repeat(40),
+        stop: { at, kind: 'unclassified' }, detail: 'Verification stopped at the browser test.', pr: 0, prUrl: '' };
+    const delivery = { visit: 'first', phase: 'Stopped · verification', state: 'blocked', owner: '', next: '', operation: '' };
+    const item = { id: 'ticket-job:' + id, role: 'pm', status: 'open', ticket, title: 'Verify the changes', detail: job.detail,
+        createdAt: at, updatedAt: at, url: '', delivery };
+    const messages: Record<string, unknown>[] = [];
+    async function publish() {
+        const response = await request.post('/__fixture/snapshot?project=brain', { data: { outbox: [item], messages,
+            teamQueue: [{ project, projectName: 'Brain', job, progress: delivery }], pmQueue: [], progression: [] } });
+        expect(response.ok()).toBe(true);
+    }
+    await publish();
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.route('**/api/messages?project=brain', async route => {
+        const message = route.request().postDataJSON();
+        messages.push({ ...message, requestId: message.id, from: 'human', to: 'pm', status: 'queued', createdAt: at,
+            sessionId: '', error: '', recipients: [], receipts: [] });
+        await publish();
+        await route.fulfill({ status: 202, json: { accepted: true, id: message.id } });
+    });
+    await page.goto('/');
+    await page.getByLabel('Office project').selectOption(project);
+    const dock = page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true });
+    await dock.click();
+    await page.getByRole('button', { name: 'Stopped 1', exact: true }).click();
+    const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
+    await expect(card).toContainText(delivery.phase);
+    await card.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS('outline-style', 'solid');
+    await expect(card).toHaveCSS('outline-width', '3px');
+    const groupOperation = 'Original verification evidence recovered.';
+    const groupAnnouncements = await watchAnnouncements(page, groupOperation);
+    delivery.operation = groupOperation;
+    await publish();
+    await expect.poll(groupAnnouncements).toEqual([{ page: 'drawer', text: ticket + ' · ' + delivery.phase + ' · ' + groupOperation }]);
+    await expect(card).toBeFocused();
+    await publish();
+    item.title = 'Verify the saved changes';
+    await publish();
+    await expect(card).toContainText(item.title);
+    expect(await groupAnnouncements()).toHaveLength(1);
+    await expect(card).toBeFocused();
+    await page.keyboard.press('Enter');
+    const detail = page.locator('[data-outbox-detail]');
+    const reply = detail.getByRole('textbox', { name: 'Your reply to Morgan' });
+    delivery.operation = '';
+    await reply.fill('What happened during verification?');
+    await detail.getByRole('button', { name: 'Send reply', exact: true }).dblclick();
+    await expect(detail).toContainText('Queued ·');
+    expect(messages).toMatchObject([{ deliveryVisit: 'first', actionId: item.id, recheck: false }]);
+    messages[0].status = 'interrupted';
+    await publish();
+    await expect(detail).toContainText('Interrupted ·');
+    messages[0].status = 'answered';
+    await publish();
+    const log = detail.getByRole('log', { name: 'Team conversation' });
+    await expect(log).toContainText('Reply received');
+    const phase = 'Needs your decision · verification';
+    await page.evaluate(phase => {
+        const inspector = document.querySelector('[data-inspector-scroll]')!;
+        const announcements: string[] = [];
+        const observer = new MutationObserver(records => {
+            const regions = new Set(records.map(record => (record.target instanceof Element ? record.target : record.target.parentElement)
+                ?.closest('[role="status"], [role="log"]')).filter(Boolean));
+            for (const region of regions)
+                if (region?.textContent?.includes(phase)) announcements.push(region.getAttribute('role') + ': ' + region.textContent);
+        });
+        observer.observe(inspector, { subtree: true, childList: true, characterData: true });
+        Object.assign(window, { deliveryAnnouncements: announcements });
+    }, phase);
+    Object.assign(delivery, { phase, decision: true });
+    await publish();
+    const announcements = () => page.evaluate(() => (window as Window & { deliveryAnnouncements?: string[] }).deliveryAnnouncements);
+    const phaseAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement]);
+    await expect(log).not.toContainText(phase);
+    await reply.focus();
+    const next = 'Confirm the changed retry time at 4:30 AM.';
+    delivery.next = next;
+    await publish();
+    const nextAnnouncement = 'status: ' + ticket + ' · ' + phase + ' · ' + next + ' · Reply received';
+    await expect.poll(announcements).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
+    await expect(log).not.toContainText(next);
+    await publish();
+    item.title = 'Verify the current changes';
+    await publish();
+    await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
+    expect(await announcements()).toEqual([phaseAnnouncement, nextAnnouncement]);
+    await expect(reply).toBeFocused();
+    messages.push({ ...messages[0], id: 'reply-from-morgan', from: 'pm', to: 'pm', body: 'Morgan confirmed the original QA stop.' });
+    await publish();
+    await expect(log).toContainText('Morgan confirmed the original QA stop.');
+    await expect(log).toHaveAttribute('aria-live', 'polite');
+    await expect(log).toHaveAttribute('aria-relevant', /additions/);
+    Reflect.deleteProperty(delivery, 'decision');
+    delivery.phase = 'Stopped · verification';
+    await reply.fill('Unsent draft about the first stop');
+    job.stop.at = '2026-12-03T04:00:00.000Z';
+    delivery.visit = 'next-stop';
+    delivery.operation = 'Board move verified. The delivery stage still needs verification.';
+    messages[0].status = 'answered';
+    await publish();
+    await expect(reply).toHaveValue('');
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await expect(detail).toContainText('Board move verified');
+    await expect(detail).toContainText('Stopped · verification');
+    await expect(detail).not.toContainText(/Handled|Finished/);
+    await reply.fill('Unsent draft about the second stop');
+    job.head = 'b'.repeat(40);
+    Object.assign(delivery, { visit: 'new-head', operation: '' });
+    await publish();
+    await expect(reply).toHaveValue('');
+    await reply.focus();
+    await expect(reply).toBeFocused();
+    item.status = 'watching';
+    Object.assign(delivery, { phase: 'Waiting · automatic retry of verification', state: 'waiting', owner: 'Office', next: 'Retry at the scheduled time.' });
+    await publish();
+    await expect(detail).toContainText(delivery.phase);
+    await expect(reply).toHaveCount(0);
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await expect(detail.getByRole('heading', { name: item.title })).toBeFocused();
+    const back = page.getByRole('button', { name: 'Back to Stopped', exact: true });
+    await back.focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toBeFocused();
+    expect(await groupAnnouncements()).toHaveLength(1);
+    expect(await card.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0 &&
+        getComputedStyle(el).outlineStyle !== 'none')).toBe(true);
+    await expect(card).toContainText(delivery.phase);
+    await expect(card).not.toContainText('Reply received');
+    expect(messages.filter(message => message.from === 'human')).toHaveLength(1);
+    await page.reload();
+    await page.getByLabel('Office project').selectOption(project);
+    await expect(dock).toBeVisible();
+    await page.getByRole('button', { name: /^PM queue \d+:/ }).click();
+    const queue = page.getByRole('complementary', { name: 'PM queue', exact: true });
+    await queue.getByRole('button', { name: 'Brain 1', exact: true }).click();
+    await queue.getByRole('button', { name: /^Waiting for the next step/ }).click();
+    await expect(queue.getByRole('region', { name: 'Waiting for the next step' })).toContainText(delivery.phase);
+    await dock.click();
+    await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
+    await expect(card).toContainText(delivery.phase);
+    await card.click();
+    await expect(detail).toContainText('Reply received · earlier delivery stop');
+    await expect(reply).toHaveCount(0);
+});
+
+async function watchAnnouncements(page: Page, phrase: string) {
+    await page.evaluate(phrase => {
+        const entries: { page: string; text: string }[] = [];
+        const selector = '[role="status"]';
+        const observer = new MutationObserver(records => {
+            const regions = new Set<Element>();
+            for (const record of records) {
+                const region = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(selector);
+                if (region) regions.add(region);
+                for (const node of record.addedNodes) if (node instanceof Element) {
+                    if (node.matches(selector)) regions.add(node);
+                    node.querySelectorAll(selector).forEach(element => regions.add(element));
+                }
+            }
+            for (const region of regions) if (region.isConnected && !region.closest('[aria-hidden="true"]')) {
+                const text = region.textContent ?? '';
+                if (text.toLowerCase().includes(phrase.toLowerCase())) {
+                    entries.push({ page: region.closest('[data-inspector-scroll]') ? 'drawer' : 'office', text });
+                }
+            }
+        });
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+        Object.assign(window, { observedDeliveryStatuses: entries });
+    }, phrase);
+    return () => page.evaluate(() => (window as Window & { observedDeliveryStatuses?: { page: string; text: string }[] }).observedDeliveryStatuses);
+}
+
+for (const deliveryToasts of [true, false]) {
+    test(`verified closeout is announced once with delivery toasts ${deliveryToasts ? 'enabled' : 'disabled'}`, async ({ page, request }) => {
+        await setPreferences(request, { deliveryToasts });
+        const project = 'brain', ticket = 'GH-255', id = 'closeout', at = '2026-12-03T03:00:00.000Z';
+        const snapshot = await (await request.get('/api/office?project=brain')).json();
+        const job = { id, key: ticket, stage: 'closeout', status: 'working', requestedAt: at, steps: [],
+            head: 'a'.repeat(40), detail: 'Verifying issue and board closeout.', pr: 176, prUrl: '' };
+        const delivery = { visit: 'closeout', phase: 'Working · closeout', state: 'working', owner: 'Morgan', next: '' };
+        const item = { id: 'ticket-job:' + id, role: 'pm', ticket, status: 'watching', title: 'Verify closeout',
+            detail: job.detail, createdAt: at, updatedAt: at, url: '', delivery };
+        const messages: TeamMessage[] = [{ id: 'original-closeout-question', requestId: 'original-closeout-question',
+            from: 'human', to: 'pm', status: 'answered', sessionId: '', recheck: false, error: '', recipients: [], receipts: [],
+            ticket, actionId: item.id, deliveryVisit: delivery.visit, body: 'Has this closed?', createdAt: at }];
+        async function publish() {
+            const response = await request.post('/__fixture/snapshot?project=brain', { data: {
+                coordination: { ...snapshot.coordination, jobs: [job] }, outbox: [item], messages,
+                teamQueue: [{ project, projectName: 'Brain', job, progress: delivery }], pmQueue: [], progression: [],
+            } });
+            expect(response.ok()).toBe(true);
+        }
+        await publish();
+        await page.goto('/');
+        await page.getByLabel('Office project').selectOption(project);
+        await page.getByRole('button', { name: 'Open your outbox, 0 needs you', exact: true }).click();
+        await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
+        await page.locator('[data-inspector-scroll] [data-outbox-item]').click();
+        const detail = page.locator('[data-outbox-detail]');
+        await expect(detail).toContainText(delivery.phase);
+        const announcements = await watchAnnouncements(page, 'closeout verified');
+
+        job.status = 'completed';
+        item.status = 'resolved';
+        Object.assign(delivery, { state: 'passed', phase: 'Finished · closeout verified', owner: '' });
+        await publish();
+        await expect(detail).toContainText(delivery.phase);
+        await expect.poll(announcements).toEqual([{
+            page: deliveryToasts ? 'office' : 'drawer',
+            text: expect.stringContaining(deliveryToasts ? 'issue and board closeout verified' : delivery.phase),
+        }]);
+        await publish();
+        item.title = 'Verified closeout';
+        await publish();
+        await expect(detail.getByRole('heading', { name: item.title })).toBeVisible();
+        expect(await announcements()).toHaveLength(1);
+    });
+}

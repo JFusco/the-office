@@ -513,6 +513,7 @@
   --color-line: var(--palette-stone-923);
   --color-paper: var(--palette-stone-983);
   --color-focus: var(--palette-clay-583);
+  --color-focus-system: Highlight;
   --color-focus-inverse: var(--palette-olive-963);
   --color-focus-scene: var(--palette-clay-417);
   --color-link: var(--palette-sage-488);

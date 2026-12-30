@@ -1,7 +1,7 @@
 import { LESSON_DIGEST } from '../conversations/lesson-digest';
 import { withoutIdentifiers } from '../office/without-identifiers';
 import { deliveryRepairProjection } from './delivery-repair-projection';
-import type { OfficeSnapshot, TicketJob, MaintenanceRun } from '../shared';
+import type { OfficeSnapshot, PickupPolicy, TicketJob, MaintenanceRun } from '../shared';
 // A URL may hold balanced parentheses; it never swallows wrapping quotes, backticks, brackets or trailing punctuation.
 const URL_BODY = String.raw`https?:\/\/(?:\([^\s()]*\)|[^\s()<>"'\x60\[\]])*(?:\([^\s()]*\)|[^\s()<>"'\x60\[\].,;:!?])`;
 const MD_LINK = new RegExp(String.raw`!?\[([^\]]+)\]\(\s*<?` + URL_BODY + String.raw`>?(?:\s+"[^"]*")?\s*\)`, 'g');
@@ -57,8 +57,12 @@ export function mailboxWork(state: OfficeSnapshot) {
 }
 /** A GitHub delivery stage as a person names it. */
 export const DELIVERY_STAGE_NAMES: Record<TicketJob['stage'], string> = { 'scope-repair': 'saved candidate repair', 'ci-recovery': 'CI failure recovery', implement: 'development', 'update-base': 'candidate base update', review: 'code review', validate: 'verification', draft: 'draft PR', 'lead-pr': 'Sam’s PR review', 'prepare-pr': 'PR dependency preparation', merge: 'Sam’s merge', closeout: 'Morgan’s closeout' };
+export function waitingForCIRepair(job: TicketJob) {
+    return job.stage === 'ci-recovery' && job.status === 'watching' ? job.ciFollowupKey : undefined;
+}
+
 export function deliveryLabel(job: TicketJob) {
-    if (job.ciFollowupKey)
+    if (waitingForCIRepair(job))
         return `Waiting for CI repair ${job.ciFollowupKey}`;
     if (job.dependsOnPR)
         return `Waiting for parent PR #${job.dependsOnPR}`;
@@ -78,8 +82,22 @@ export function parkedProviderWait(job: TicketJob): boolean {
     return job.status === 'blocked' && !!job.parked?.published &&
         job.steps?.filter(step => step.stage === job.parked!.stage).at(-1)?.result.resolution?.kind === 'provider-wait';
 }
+export function publishedParkAction(job: TicketJob, pickup?: PickupPolicy): string {
+    const park = job.parked;
+    if (!park?.published) return '';
+    return park.instruction || (pickup?.enabled && pickup.status ? `Move the card back to ${pickup.status} to resume ${park.stage}.` : '');
+}
+export function mergeApprovalActionable(job: TicketJob) {
+    if (!job.mergeApprovalRequired || job.status !== 'watching' || job.stage !== 'lead-pr' ||
+        !job.pr || !job.head || job.reviewContext?.head !== job.head) return false;
+    const step = job.steps.at(-1);
+    return step?.stage === 'lead-pr' && step.result.outcome === 'passed' && step.result.commit === job.head;
+}
+export function presentDeliveryJob(job: TicketJob): TicketJob {
+    return job.mergeApprovalRequired && !mergeApprovalActionable(job) ? { ...job, mergeApprovalRequired: false } : job;
+}
 export function readinessNeedsFollowup(job: TicketJob) {
-    if (job.status !== 'watching' || job.mergeCommit || job.mergeApprovalRequired || job.dependsOnPR)
+    if (job.status !== 'watching' || job.mergeCommit || mergeApprovalActionable(job) || job.dependsOnPR)
         return false;
     const result = job.steps?.filter(s => s.stage === 'lead-pr').at(-1)?.result;
     if (!result || !['blocked', 'failed'].includes(result.outcome))
@@ -93,8 +111,9 @@ export function readinessWait(job: TicketJob) {
     const open = result?.findings.filter(f => f.status === 'open') || [];
     const conflict = open.some(f => f.id === 'merge-conflicts');
     const draft = open.some(f => f.id === 'draft-blocks-merge');
+    const approval = mergeApprovalActionable(job);
     const blocked = readinessNeedsFollowup(job), permission = blocked && /(?:permission|403|not accessible by integration)/i.test(`${result?.blocker} ${open.map(f => f.summary).join(' ')}`);
-    return { blocked, phase: job.mergeApprovalRequired ? 'Awaiting merge approval' : conflict ? 'Blocked · PR conflicts' : permission ? 'Blocked · GitHub policy inspection' : blocked ? 'Blocked · PR review needs follow-up' : draft ? 'Waiting · draft PR' : 'Waiting for PR readiness', summary: shortSummary(result?.blocker || result?.summary || job.detail, 240), next: job.mergeApprovalRequired ? 'You: approve this exact reviewed head.' : conflict ? 'Next needed: Alex resolves the branch conflicts; the team applies its selected checks to the changed head; Morgan then marks the PR ready.' : permission ? 'Next needed: Morgan and Ellis resolve GitHub policy visibility using permitted reads, then assign Sam to recheck this PR. No merge approval is being requested.' : blocked ? 'Next needed: Morgan assigns the unresolved review findings to the team. Sam is not currently reviewing this PR.' : draft ? 'Next needed: Morgan verifies the saved review and checks, then marks the PR ready. No reviewer is currently assigned.' : 'Next needed: Morgan reads the current PR requirements and assigns the remaining work.' };
+    return { blocked, phase: approval ? 'Awaiting merge approval' : conflict ? 'Blocked · PR conflicts' : permission ? 'Blocked · GitHub policy inspection' : blocked ? 'Blocked · PR review needs follow-up' : draft ? 'Waiting · draft PR' : 'Waiting for PR readiness', summary: shortSummary(result?.blocker || result?.summary || job.detail, 240), next: approval ? 'You: approve this exact reviewed head.' : conflict ? 'Next needed: Alex resolves the branch conflicts; the team applies its selected checks to the changed head; Morgan then marks the PR ready.' : permission ? 'Next needed: Morgan and Ellis resolve GitHub policy visibility using permitted reads, then assign Sam to recheck this PR. No merge approval is being requested.' : blocked ? 'Next needed: Morgan assigns the unresolved review findings to the team. Sam is not currently reviewing this PR.' : draft ? 'Next needed: Morgan verifies the saved review and checks, then marks the PR ready. No reviewer is currently assigned.' : 'Next needed: Morgan reads the current PR requirements and assigns the remaining work.' };
 }
 export function maintenanceIssue(run: MaintenanceRun, repository: string) {
     // Earlier successful closeout receipts do not identify the owner of a later

@@ -31,19 +31,24 @@ const commands:Record<string,string>={intake:'check-mail',pause:'pause',resume:'
 const base=`http://127.0.0.1:${PORT}`;
 try{
   if(cmd==='projects'){console.log(JSON.stringify(await(await fetch(`${base}/api/projects`)).json(),null,2));}
-  else if(cmd==='outbox'){const r=await fetch(`${base}${scoped("/api/office")}`);const s=await r.json();console.log(JSON.stringify(s.outbox.filter((a:any)=>a.status==='open'),null,2));}
+  else if(cmd==='outbox'){const r=await fetch(`${base}${scoped("/api/office")}`);const s=await r.json();console.log(JSON.stringify(s.outbox.filter((a:any)=>a.status==='open'||a.status==='watching'&&a.delivery),null,2));}
   else if(cmd==='chat'||cmd==='reply'){
     const option=(flag:string)=>{const index=args.indexOf(flag);return index<0?'':args[index+1]||'';};
     const s=await (await fetch(`${base}${scoped("/api/office")}`)).json();
-    const action=cmd==='reply'?s.outbox.find((a:any)=>a.id===args[0]):null;
-    if(cmd==='reply'&&!action)throw new Error('Outbox item not found; use pnpm office outbox for item IDs');
+    const actionId=cmd==='reply'?args[0]||'':'';
+    const action=actionId?s.outbox.find((a:any)=>a.id===actionId):null;
+    const suppliedId=option('--id');
+    const prior=suppliedId?s.messages?.find((message:any)=>message.id===suppliedId&&message.from==='human'&&message.actionId===actionId):undefined;
+    if(cmd==='reply'&&(!actionId||!action&&!prior))throw new Error('Outbox item not found; use pnpm office outbox for item IDs');
     const file=option('--file');const body=file?await readFile(file,'utf8'):await new Response(Readable.toWeb(process.stdin) as ReadableStream).text();
-    const id=option('--id')||crypto.randomUUID();
+    const id=suppliedId||crypto.randomUUID();
     const recheck=args.includes('--recheck');
-    const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
-    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket:action?.ticket||option('--ticket'),actionId:action?.id||''};
+    const delivery=actionId.startsWith('ticket-job:');
+    const ticket=cmd==='chat'?option('--ticket'):prior?prior.ticket:delivery?action.ticket:action?.ticket||option('--ticket');
+    const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId};
+    const deliveryVisit=prior?prior.deliveryVisit:delivery?action.delivery?.visit:undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
-    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision})});
+    const r=await fetch(`${base}${scoped("/api/messages")}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...topic,body,recheck,recheckRevision,deliveryVisit})});
     console.log(JSON.stringify(await r.json(),null,2));if(!r.ok)process.exitCode=1;
     else if(args.includes('--wait')){
       const deadline=Date.now()+45*60*1000;const seen=new Set<string>();let complete=false;
