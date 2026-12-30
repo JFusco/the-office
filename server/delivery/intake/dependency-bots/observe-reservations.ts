@@ -55,7 +55,7 @@ async function readReservationRecord(store: Store, execute: Execute, path: strin
     }
 }
 
-function sameReservation<T extends Pick<ReservationObservation, keyof MajorReservation['evidence']>>(
+export function sameReservation<T extends Pick<ReservationObservation, keyof MajorReservation['evidence']>>(
     prior: T | undefined, { job, dependentPull, ...identity }: MajorReservation['evidence'],
 ): prior is T {
     return !!prior && Object.entries(identity).every(([key, value]) => prior[key as keyof typeof identity] === value);
@@ -109,7 +109,7 @@ async function readFacts(store: Store, execute: Execute, pulls: any[], subject: 
     return facts;
 }
 
-function retainIntegrationConflict(facts: Facts, prior?: ReservationObservation) {
+export function retainIntegrationConflict(facts: Facts, prior?: ReservationObservation) {
     const proof = facts.landing?.proof;
     if (proof?.integration.conflict === true) {
         facts.integrationConflict = proof;

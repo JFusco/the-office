@@ -521,6 +521,9 @@ export interface DependabotAdoption { bot?: 'pin-courier' | 'wiki-sync'; id: str
     majorBranch?: string;
     /** Last material observation only. Never grants admission or merge authority. */
     reservationObservation?: import('./contracts/major-reservation').ReservationObservation;
+    majorAdmission?: { order: number; head?: string };
+    majorSettlement?: import('./contracts/major-settlement').MajorSettlement;
+    majorFollowup?: string;
     /** Each conflicted head of this PR and its bot-owned redo (`server/delivery/repairs/bot-redo/`). */
     redos?: BotRedo[] }
 /** The bot-owned way one conflicted head is recovered: a Dependabot command or Renovate's own rebase control. */

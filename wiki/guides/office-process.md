@@ -261,7 +261,19 @@ commit cannot stand in for passing push checks on the merge itself. The
 Office keeps the first failed result when checks run again. A changed head
 does not inherit earlier QA. The Office compares a clean integration when
 the historical inputs are available and reports a conflicting tree.
-This evidence alone neither runs closeout nor releases a place in the queue.
+The Office then checks the original assignment and other projects for work
+that still depends on it. It confirms the evidence again before recording
+an owner merge and releasing that upgrade's place. It keeps prior QA,
+notices, time records, checkout cleanup and board history intact.
+
+When the project owner closes the PR without merging it and the matching
+tracker is closed, the Office records **Declined**. It checks the latest
+close event and any reopening. An unmerged PR needs no push checks. Neither
+owner outcome grants Office QA, merge or closeout credit. A changed head
+or later refusal keeps the original place until the outcome is verified.
+The Office checks the receipt before admitting one successor, including
+when an earlier refusal qualifies again. A later conflicting observation
+needs a follow-up and never cancels work already admitted.
 
 After hosted checks, QA compares the live target against GitHub's test
 merge with the exact target and PR head as parents. QA selects a
@@ -406,8 +418,9 @@ missing, and moves the PR's card only when there is one. A closed tracking issue
 blocks adoption until it is reopened.
 A card add whose result was not confirmed (a lost response, or a restart mid-write) stays
 uncertain, and a later pass that finds the card on the board takes it without returning to that
-add. Once the adoption is `adopted` or `withdrawn`, or an alert record (below) is `tracked` or
-`resolved`, each full assignment poll reads the board the add targeted, under the add's saved
+add. Each full assignment poll reads the board for an `adopted` or `withdrawn` adoption,
+a `blocked` or `refused` major with a saved admission, or a `tracked` or `resolved` alert.
+The read targets the original board and uses the add's saved
 writer, after alert tracking and before discovery (`server/delivery/intake/settle-card-adds.ts`).
 Exactly one card for the issue settles the add as verified; nothing is sent again. A missing card,
 more than one, or a failed read leaves it uncertain, and that add is read again 15 minutes later
