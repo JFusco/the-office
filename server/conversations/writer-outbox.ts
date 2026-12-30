@@ -1,5 +1,5 @@
 import { activeImplementRefusal, refusalDetail } from '../../src/work/implement-refusal';
-import { parkedProviderWait } from '../../src/work/work-summary';
+import { mergeApprovalActionable, parkedProviderWait } from '../../src/work/work-summary';
 import type { HumanAction, OfficeSnapshot } from '../../src/shared';
 import { majorReservation } from '../delivery/intake/dependency-bots/major-reservation';
 import type { Store } from '../store/store';
@@ -9,7 +9,7 @@ import { currentOutbox } from './current-outbox';
 export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: NonNullable<OfficeSnapshot['teamQueue']>): HumanAction[] {
     const items = teamQueue.filter(row => row.project === store.project.id);
     const views = new Map(items.map(({ job, writerRecovery }) => [job.id + ':' + job.stage, writerRecovery]));
-    const waits = new Set(items.filter(({ job, writerRecovery, progress }) => !job.mergeApprovalRequired &&
+    const waits = new Set(items.filter(({ job, writerRecovery, progress }) => !mergeApprovalActionable(job) &&
         (writerRecovery?.queuedWait || progress && progress.state !== 'blocked')).map(({ job }) => 'ticket-job:' + job.id));
     const outbox = currentOutbox(store, state, job => views.get(job.id + ':' + job.stage),
         { keepAdoptionSeparate: id => waits.has(id) });
@@ -22,7 +22,7 @@ export function writerOutbox(store: Store, state: OfficeSnapshot, teamQueue: Non
         if (undated.has(job.key) && candidates.some(row => row.job.key === job.key && row.job.id !== job.id)) continue;
         const id = 'ticket-job:' + job.id;
         const existing = outbox.find(item => item.id === id);
-        if (latest.get(job.key) !== job.id || job.mergeApprovalRequired) {
+        if (latest.get(job.key) !== job.id || mergeApprovalActionable(job)) {
             if (existing) existing.status = 'resolved';
             continue;
         }

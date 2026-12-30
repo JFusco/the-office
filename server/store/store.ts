@@ -99,12 +99,12 @@ export class Store {
         this.save();
     }
     /** Writes the top-level keys of the state that changed since the last save (`state-parts.ts`). */
-    save(): void {
+    save(candidateSetup?: { jobId: string; previousBase: string }): void {
         this.requireActiveTransaction();
-        this.recordDeliverySetupVisits();
+        this.recordDeliverySetupVisits(candidateSetup);
         this.savedChars = this.parts.save(this.state, this.transactionDepth > 0);
     }
-    private recordDeliverySetupVisits(): void {
+    private recordDeliverySetupVisits(candidateSetup?: { jobId: string; previousBase: string }): void {
         const coordination = this.state.coordination;
         if (!coordination) return;
         const jobs = (coordination.jobs ?? []).filter(job => job.status === 'working' &&
@@ -122,7 +122,11 @@ export class Store {
             const job = jobs.find(job => job.id === claim.work.id && job.stage === claim.stage);
             if (!job || this.state.workLog?.some(work => work.claimId === claim.id)) continue;
             const stop = job.stop?.at ?? claim.deliveryStop;
-            const sameSetup = ['', undefined].some(candidateBase =>
+            const previousBases: (string | undefined)[] = ['', undefined];
+            if (candidateSetup?.jobId === job.id && job.stage === 'implement' && !job.head &&
+                candidateSetup.previousBase !== job.candidateBase)
+                previousBases.push(candidateSetup.previousBase);
+            const sameSetup = previousBases.some(candidateBase =>
                 claim.deliveryVisit === deliveryVisit(this.project.id, { ...job, head: '', candidateBase }, stop));
             if (sameSetup) visits[claim.id] = deliveryVisit(this.project.id, job, stop);
         }

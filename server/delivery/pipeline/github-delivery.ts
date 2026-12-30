@@ -219,7 +219,7 @@ export class GitHubDelivery {
             if(job.savedPrerequisiteHandoff&&!await requireSavedPrerequisites(this,job)){
                 job.status='queued';job.detail='Independent review waits for fresh verified prerequisite merge';return;
             }
-            if (await routeAutomationMerge(this, job)) return;
+            if (await routeAutomationMerge(this, job, stores)) return;
             await inspectMetadataPark(this, job);
             if (recoveredBoard) await recoveredBoard.verify();
             await new ProjectProgress(this.store, this.execute).reconcile(job);

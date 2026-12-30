@@ -10,13 +10,18 @@ import type { EffectIntent, StageResult } from '../../../../../src/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes } from '../../support/fake-github';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
-import { majorFixture } from './fixture';
+import { observeAutomationMerge, routeAutomationMerge } from '../../../../../server/delivery/readiness/automation-merge';
+import { CurrentChecksWait } from '../../../../../server/delivery/readiness/github-check-selection';
+import * as policy from '../../../../../server/office/project-policy';
+import { majorFixture, supplementalFixture } from './fixture';
 
 vi.mock('../../../../../server/delivery/readiness/publisher-wait', () => ({ publisherWait: async () => undefined }));
 afterEach(cleanupFakes);
 
-async function scheduledMajor() {
-    const f = majorFixture(), { job, delivery, store, pr } = f;
+async function scheduledMajor(supplemental = false) {
+    const f = supplemental ? await supplementalFixture() : majorFixture();
+    const { job, delivery, store, pr } = f;
+    let checksPending = false;
     const bot = { id: 351979519, login: 'pin-courier[bot]' };
     job.mergeAuthorization = { head: job.head, at: store.clock.now().toISOString() } as typeof job.mergeAuthorization;
     Object.assign(pr, { user: bot });
@@ -24,20 +29,20 @@ async function scheduledMajor() {
     const execute = delivery.execute, api = delivery.api;
     delivery.execute = async (program, args, opts) => {
         if (program === 'gh' && args[1].includes('/pulls/200/commits')) return JSON.stringify([[{
-            sha: job.head, author: bot, committer: { login: 'web-flow' },
+            sha: pr.head.sha, author: bot, committer: { login: 'web-flow' },
             commit: { message: 'bump vite\n\nOffice-Update-Type: major', verification: { verified: true } },
         }]]);
         return execute(program, args, opts);
     };
     delivery.api = async path => {
         if (path.includes('/check-runs')) return { total_count: 1, check_runs: [
-            { id: 1, head_sha: job.head, status: 'completed', conclusion: 'success' }] };
+            { id: 1, head_sha: pr.head.sha, status: checksPending ? 'queued' : 'completed', conclusion: checksPending ? null : 'success' }] };
         if (path.endsWith('/status')) return { sha: job.head, state: 'pending', total_count: 0, statuses: [] };
         return api(path);
     };
-    await claimedDelivery(store, job, () => delivery.merge(job));
+    if (!supplemental) await claimedDelivery(store, job, () => delivery.merge(job));
     expect(job.stage).toBe('validate');
-    return f;
+    return { ...f, setChecksPending(value: boolean) { checksPending = value; } };
 }
 
 test('a signed green major visits QA and Lead via the scheduled stages before any merge write', async () => {
@@ -48,6 +53,70 @@ test('a signed green major visits QA and Lead via the scheduled stages before an
     expect(job.stage, job.detail).toBe('merge');
     expect(job.steps.map(s => s.stage)).toEqual(['major-checks', 'major-review']);
     expect(job.mergeAttempt).toBeUndefined();
+});
+
+test.each(['merge policy', 'existing PR'])('withdrawing %s blocks validate before QA dispatch', async authority => {
+    const { job, store, delivery, engine } = await scheduledMajor(true);
+    const steps = structuredClone(job.steps);
+    const worker = vi.spyOn(engine.agents, 'run');
+    const projectPolicy = authority === 'merge policy' ? vi.spyOn(policy, 'projectPolicy')
+        .mockReturnValue(policy.resolveProjectPolicy(store.project, { merge: 'human', handsOff: true })) : undefined;
+    if (authority === 'existing PR') job.existingPR = false;
+    try {
+        await claimedDelivery(store, job, () => delivery.step(job));
+        expect(job).toMatchObject({ stage: 'validate', status: 'blocked', detail: expect.stringContaining('major delivery authority') });
+        expect(job.steps).toEqual(steps);
+        expect(worker).not.toHaveBeenCalled();
+        job.steps = [];
+        job.branch = 'ordinary-branch';
+        job.pr = 201;
+        expect(await routeAutomationMerge(delivery, job)).toBe(false);
+    } finally { projectPolicy?.mockRestore(); }
+});
+
+test('a replacement between claims waits for signed qualification and hosted checks before QA', async () => {
+    const { job, store, delivery, engine, live, pr, setChecksPending } = await scheduledMajor(true);
+    const head = job.head, step = () => claimedDelivery(store, job, () => delivery.step(job));
+    const previous = structuredClone(job.steps[0]);
+    const worker = vi.spyOn(engine.agents, 'run');
+    store.state.coordination!.merges = { enabled: true, authorizedAt: store.clock.now().toISOString() };
+    delete job.mergeAuthorization;
+    pr.head.sha = 'f'.repeat(40);
+    setChecksPending(true);
+    await step();
+    expect(job).toMatchObject({ head, stage: 'merge', status: 'watching' });
+    expect(job.steps).toEqual([previous]);
+    expect(worker).not.toHaveBeenCalled();
+    await expect(observeAutomationMerge(delivery, job, pr)).rejects.toBeInstanceOf(CurrentChecksWait);
+    expect(job).toMatchObject({ head: pr.head.sha, stage: 'merge', status: 'watching' });
+    expect(worker).not.toHaveBeenCalled();
+    setChecksPending(false);
+    expect(await observeAutomationMerge(delivery, job, pr)).toBe(true);
+    expect(job).toMatchObject({ stage: 'merge', status: 'queued' });
+    await claimedDelivery(store, job, () => delivery.merge(job));
+    expect(job.stage).toBe('validate');
+    live.refuse = true;
+    await step();
+    expect(worker).toHaveBeenCalledTimes(1);
+    expect(worker.mock.calls[0][1]).toContain('Use existing tests');
+    expect(job.steps[0]).toEqual(previous);
+    expect(job.steps[1].supplementalQA).toMatchObject({ number: 1,
+        candidate: expect.not.stringContaining(previous.supplementalQA!.candidate) });
+});
+
+test('a signed replacement uses existing cases when the supplemental capability is withdrawn', async () => {
+    const { job, store, delivery, engine, pr } = await scheduledMajor(true);
+    const previous = structuredClone(job.steps[0]);
+    const worker = vi.spyOn(engine.agents, 'run');
+    vi.stubEnv('OFFICE_MAJOR_SUPPLEMENTAL_QA', 'false');
+    pr.head.sha = 'f'.repeat(40);
+    await claimedDelivery(store, job, () => delivery.step(job));
+    expect(job).toMatchObject({ head: pr.head.sha, stage: 'lead-pr', status: 'queued' });
+    expect(job.steps[0]).toEqual(previous);
+    expect(job.steps[1]).toMatchObject({ stage: 'major-checks', result: { commit: pr.head.sha } });
+    expect(worker).toHaveBeenCalledTimes(1);
+    expect(worker.mock.calls[0][1]).toContain('Use existing tests');
+    expect(worker.mock.calls[0][1]).not.toContain('fresh supplemental QA proposal');
 });
 
 test.each([

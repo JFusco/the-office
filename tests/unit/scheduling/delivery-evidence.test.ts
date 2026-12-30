@@ -114,6 +114,7 @@ test('an existing candidate base cannot change under an implement claim', () => 
     const job = candidate({ status: 'working', stage: 'implement', head: '', candidateBase: BASE });
     store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage);
     job.candidateBase = HEAD;
+    store.save();
     expect(deliveryEvidence(store)(job).claimed).toBeFalsy();
 });
 

@@ -293,6 +293,46 @@ Version 2 receipts bind both observations to their runner, test hashes,
 candidate, side and revision. Merge preflight reopens the pair and its
 seal. Existing unversioned pairs keep their original seal calculation.
 
+Existing tests come first. Supplemental QA defaults to off. Enabling
+`OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
+A read-only QA worker can return one `missing-coverage` check with its
+specific gap repeated as the blocker. The Office keeps the blocked
+result and reserves at most two proposals per job and candidate on the
+validate lane. Each new assignment gets its own claim. The Office
+rechecks ownership, holds, prerequisites, pending writes and the
+candidate before dispatch and acceptance.
+
+A restart verifies a saved coverage refusal, proposal or completed pair
+before assigning more work. The harness also recovers a verified installation
+or test failure and uses the same disposition as the live run. This includes
+an interrupted checkpoint when the saved diagnostic matches the command and
+its process group has stopped.
+An authorized requeue can reuse the same reservation after an environment
+stop or confirmed termination of an
+incomplete run. An invalid proposal, failed or incomplete baseline test,
+or another explicit gap can spend the second attempt. QA receives bounded
+validation feedback or the previous proposal and a pointer to private
+diagnostics. Redrafting cannot reset the allowance. IT sees an environment
+follow-up with the saved diagnostic while that stop is current. An
+after-side regression goes to the PM for an authorized writer. An
+incomplete after-side result also needs PM assessment. A failed QA verdict
+with completion proof ends the attempt before execution and keeps the
+worker's reason. An ineligible passing verdict also ends the attempt and
+records the reported concern or the eligibility rule it failed. Exhaustion
+leaves one decision for the PM.
+
+QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
+JSON or text fixtures. The proposal is limited to 32 KiB. After each
+frozen installation the harness creates a fresh `office-qa`
+directory in the isolated copy, verifies identical bytes and runs the tests
+without network access. It keeps the proposal, expected behavior, file
+hashes, runtime and both observations with the job. The harness records
+receipt and failure-diagnostic hashes as it writes them. The merge check
+reopens the original refusal, any failed baseline, the worker proofs and
+the paired results. Independent review must check that both cases exercise
+the affected behavior. Proposals grant no rights to change the project or
+its PR.
+
 A separate read-only Lead checks release notes, breaking changes, migration work,
 affected callers and paired results. Missing evidence or a needed migration
 stops delivery. The merge stage and its final preflight reopen the worker

@@ -42,7 +42,9 @@ try{
     const recheck=args.includes('--recheck');
     const prior=s.messages?.find((message:any)=>message.id===id&&message.from==='human');
     const delivery=action?.id.startsWith('ticket-job:');
-    const ticket=delivery?(prior?.ticket??action.ticket):(action?.ticket||option('--ticket'));
+    const reservation=action&&/^(dependabot|major-reservation):/.test(action.id);
+    const ticket=delivery?(prior?.ticket??action.ticket):
+      ((reservation&&prior?.actionId===action.id?prior.ticket:undefined)??(action?.ticket||option('--ticket')));
     const topic={role:prior?.to??(recheck&&action?action.role:'pm'),ticket,actionId:action?.id||''};
     const deliveryVisit=delivery?(prior?prior.deliveryVisit:action.delivery?.visit):undefined;
     const recheckRevision=recheck?(prior?prior.recheckTarget?.requestedRevision:(await import('../src/conversations/recheck')).conversationRecheck(s,topic)?.revision):undefined;
