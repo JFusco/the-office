@@ -126,6 +126,17 @@ test.each(['unclassified', 'authority'] as const)('project totals count a bound 
     expect(counts()).toMatchObject({ working: before.working, queued: before.queued + 1 });
     expect(action()).toMatchObject({ status: 'watching', delivery: { state: 'queued' } });
     assertDecisions(0);
+    store.state.paused = true;
+    const paused = snapshot();
+    const blocked = { state: 'blocked', request: request.id, phase: expect.stringMatching(/^Stopped/),
+        owner: 'Morgan', next: 'Project is paused' };
+    expect(paused.teamQueue!.find(row => row.job.id === job.id)?.progress).toMatchObject(blocked);
+    expect(pmQueueItems(paused).find(row => row.id === 'delivery:' + job.id)).toMatchObject({ group: 'stopped', next: blocked.next });
+    expect(action()?.delivery).toMatchObject(blocked);
+    expect(action()?.delivery?.decision).toBeUndefined();
+    expect(counts()).toMatchObject({ working: 0, queued: 0 });
+    assertDecisions(0);
+    store.state.paused = false;
     enqueueRequest(store, 'check-it');
     const other = counts().queued;
     expect(other).toBe(before.queued + 2);

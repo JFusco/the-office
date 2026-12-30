@@ -89,6 +89,17 @@ test('unbounded ownership and startup inventory waits count the delivery only on
     expect(queue()).toMatchObject({ state: 'queued', request: savedResult.id });
     expect(read().projects[0]).toMatchObject({ working: 0, queued: 1 });
 
+    const blocked = { state: 'blocked', cause: 'needs-decision', owner: 'You',
+        reason: 'Confirm the original preparation result.', nextCheckAt: null } as const;
+    projection.mockReturnValue([{ ...recoveryItem, eligibility: blocked }]);
+    const decision = { state: 'blocked', request: savedResult.id, decision: true, owner: blocked.owner,
+        next: blocked.reason, phase: expect.stringMatching(/^Needs your decision/) };
+    expect(queue()).toMatchObject(decision);
+    const snapshot = read();
+    expect(actionFor(snapshot.outbox, job)).toMatchObject({ status: 'open', delivery: decision });
+    expect(pmQueueItems(snapshot).find(row => row.id === 'delivery:' + job.id)).toMatchObject({ group: 'stopped', next: blocked.reason });
+    expect(snapshot.projects[0]).toMatchObject({ working: 0, queued: 0 });
+
     savedResult.status = 'blocked';
     const original = { id: 'original-preparation', requestId: job.id, ticket: job.key, stage: 'github-prepare-pr', status: 'completed' } as WorkTime;
     store.state.workLog = [original];

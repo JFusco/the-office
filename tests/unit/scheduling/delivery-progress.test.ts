@@ -62,6 +62,32 @@ test('a question and its single answer cannot own delivery, bind another stop or
     expect(f.state.calls).toEqual([]);
 });
 
+test('a bot redo episode distinguishes stops recorded at the same time', () => {
+    const { store, engine, candidate, root } = fakeGitHub();
+    const job = candidate({ status: 'blocked', stage: 'validate', stop: { kind: 'authority', at: STOPPED } });
+    const read = () => views(store);
+    const chat = new Conversations(store, engine, root);
+    engine.agents.readWriterOutbox = () => writerOutbox(store, store.state, deliveryTeamQueue(store, []));
+    const historicalVisit = read().progress!.visit;
+    const redo = { job: job.id, head: HEAD, redoHead: BASE, cause: 'QA stopped' };
+    job.stop = { kind: 'authority', at: STOPPED, botRedo: redo };
+    expect(read().progress!.visit).toBe(historicalVisit);
+    job.stop.botRedo = { ...redo, episode: 'first' };
+    const { action } = read();
+    const input = { id: crypto.randomUUID(), ticket: job.key, actionId: action.id, role: 'pm',
+        body: 'What did QA find?', deliveryVisit: action.delivery!.visit };
+    const question = chat.enqueue(input);
+    question.status = 'answered';
+    job.stop = { ...job.stop, botRedo: { ...redo, episode: 'first' } };
+    expect(read()).toMatchObject({ progress: { visit: input.deliveryVisit }, message: 'Reply received' });
+    job.stop.botRedo = { ...redo, episode: 'second' };
+    expect(read().progress!.visit).not.toBe(input.deliveryVisit);
+    expect(read().message).toBe('');
+    expect(() => chat.enqueue({ ...input, id: crypto.randomUUID() })).toThrow('Delivery changed');
+    expect(chat.enqueue(input)).toBe(question);
+    expect(store.state.messages).toEqual([question]);
+});
+
 test('automatic recovery stays visible without decisions after restart, through a failed assignment and exhaustion', () => {
     const { f, job } = transientDraft(fakeGitHub(5, { onDisk: true }));
     f.store.state.paused = false;
