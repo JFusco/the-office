@@ -23,6 +23,8 @@ export function pinCourierCommitsMatchHead(pull: any, commits: any[]): boolean {
     return !!pull.head?.sha && commits.at(-1)?.sha === pull.head.sha;
 }
 
+export class PinCourierCommitHeadMismatch extends Error {}
+
 /** The installed GitHub App's numeric author identity and GitHub-verified commits are both required. */
 export const pinCourier: DependencyBot = {
     id: 'pin-courier', label: 'pin-courier',
@@ -42,7 +44,7 @@ export const pinCourier: DependencyBot = {
             return 'commits are not exclusively pin-courier authored and GitHub verified';
         // A mixed snapshot cannot authorize a write or establish that the PR lost qualification.
         if (replacesOpenRedo && !pinCourierCommitsMatchHead(pull, commits))
-            throw new Error('PR and commits do not agree on a current revision');
+            throw new PinCourierCommitHeadMismatch('PR and commits do not agree on a current revision');
         return majorIdentityRefusal(pull, commits);
     },
 };

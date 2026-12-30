@@ -19,6 +19,10 @@ function stopCommentIdentity(store: Store, job: TicketJob, card: StoppedCard) {
     return { key, id: activeEffectId(store, `harness:${job.id}:${key}`), issuePath, target: `https://github.com/${issuePath}` };
 }
 
+export function stopCommentDispatched(store: Store, job: TicketJob, card: StoppedCard) {
+    return !!store.getEffect(stopCommentIdentity(store, job, card).id)?.dispatchedAt;
+}
+
 /** Retire the exact unsent comment for a card whose missing-link stop has been resolved. */
 export function retirePreparedStopComment(store: Store, job: TicketJob, card: StoppedCard) {
     if (job.stoppedCard !== card || card.repository !== store.project.repository) return;
