@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { planningFixture } from '../support/planning-fixture';
+import { refusalFixture } from '../support/refusal-fixture';
 import { deliveryRetryDecision } from '../../../../server/delivery/attempts/delivery-retry';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import { checkCompetingCheckout, CompetingCheckout } from '../../../../server/delivery/candidate/competing-checkout';
@@ -136,6 +137,60 @@ test.each([false, true])('the final Git read is followed by a job-scoped session
     } else {
         expect(f.run).toHaveBeenCalledOnce();
     }
+});
+
+test.each(['before pickup claim', 'during pickup claim'])('a competing session %s preserves the returned refusal', async timing => {
+    const x = refusalFixture();
+    try {
+        await x.perform();
+        x.reopen();
+        x.closed(x.proposed);
+        const { job, store, delivery } = x, card = x.f.state.cards[0];
+        card.status = 'ready';
+        card.editedAt = '2026-11-01T12:00:00Z';
+        expect((await x.poll()).error).toBe('');
+        expect(job.status).toBe('queued');
+        const step = job.refusalPickup!.step, originalRefusal = structuredClone(job.steps[step]);
+        const effectId = 'harness:' + job.id + ':refusal-pickup:' + step + ':lane:' + card.id;
+        const bridge = new SessionBridge(() => [store]);
+        bridge.current = { observedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            complete: true, sources: [], sessions: [] };
+        delivery.sessionBridge = bridge;
+        const other: LiveSession = { id: 'other', provider: 'office', status: 'active', cwd: store.project.repo,
+            project: store.project.id, requestId: 'other-job', ticket: job.key, title: 'Competing writer', branch: '', source: 'fixture' };
+        const execute = delivery.execute;
+        let move: ReturnType<typeof store.getEffect>, moveOwnerReads = 0;
+        delivery.execute = async (program, args, options) => {
+            const result = await execute(program, args, options);
+            if (program === 'git' && args[0] === 'for-each-ref' && args[1].includes('worktreepath')) {
+                move = store.getEffect(effectId);
+                if (timing === 'before pickup claim') bridge.current.sessions.push(other);
+            } else if (move && options?.input?.includes('assignees(first:100)')) {
+                moveOwnerReads++;
+                if (timing === 'during pickup claim') bridge.current.sessions.push(other);
+            }
+            return result;
+        };
+        expect(bridge.forProject(store, job.key, job.id).ownership.status).toBe('clear');
+        const writes = x.f.state.mutations.length;
+        await x.perform();
+        expect(moveOwnerReads).toBe(timing === 'during pickup claim' ? 1 : 0);
+        expect(move).toMatchObject({ status: 'verified', receipt: { item: card.id, option: 'progress' } });
+        expect(store.getEffect(effectId)).toEqual(move);
+        expect(x.run).toHaveBeenCalledTimes(1);
+        expect(job).toMatchObject({ status: 'blocked', detail: expect.stringContaining('Another checkout is reserved for GH-5'),
+            stop: { implementRefusalStep: step } });
+        expect(job.refusalPickup).toBeUndefined();
+        expect(job.steps[step]).toEqual(originalRefusal);
+
+        bridge.current.sessions = [];
+        expect(bridge.forProject(store, job.key, job.id).ownership.status).toBe('clear');
+        await scheduleStoppedCards(store, delivery);
+        expect(job.stoppedCard).toBeUndefined();
+        expect(store.state.coordination?.requests?.some(request => request.action === 'reconcile-stopped-card')).toBeFalsy();
+        expect(card.status).toBe('progress');
+        expect(x.f.state.mutations).toHaveLength(writes + 1);
+    } finally { x.upstream.close(); }
 });
 
 test('a checkout read timeout before a developer run leaves the stop eligible for its read retry', async () => {

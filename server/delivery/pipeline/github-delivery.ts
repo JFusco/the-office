@@ -1,4 +1,4 @@
-import { checkCompetingCheckout } from '../candidate/competing-checkout';
+import { checkCompetingCheckout, CompetingCheckout } from '../candidate/competing-checkout';
 import { assertNoCompetingCheckoutSession } from '../candidate/checkout-ownership';
 import { retainWikiWait } from '../recovery/wiki-base/ownership';
 import { createWikiChecks } from '../recovery/wiki-base/checks';
@@ -416,6 +416,7 @@ export class GitHubDelivery {
                 if (job.stage === 'implement' && ordinaryWriter(this.store, job)) {
                     await checkCompetingCheckout(this.execute, project.repo, job);
                     preflight.guard();
+                    assertNoCompetingCheckoutSession(this, job);
                 }
                 if (role === 'developer') recordWait = accountQuotaWait(this.store, job,
                     pickupWriter && (wait => pickupWriter.retainQuotaMove(wait, beforeWorkers)));
@@ -512,8 +513,9 @@ export class GitHubDelivery {
             job.detail = error instanceof CurrentChecksFailed ? selectedFailureSummary(error, this.store.project.repository) : String(error);
             // Only a job kept watching is labelled a provider wait; the same read anywhere else is a stop like any other.
             job.stop = stopReason(waiting && error instanceof CheckStillFinishing ? new CurrentChecksWait(error.message) : error, this.store.state.paused, this.store.clock.now());
-            if (job.refusalPickup && !job.refusalPickup.dispatched && job.stage === 'implement' &&
-                job.refusalPickup.step === job.steps.length - 1) {
+            if (job.refusalPickup && job.stage === 'implement' && job.refusalPickup.step === job.steps.length - 1 &&
+                (!job.refusalPickup.dispatched || error instanceof CompetingCheckout && !workerDispatched &&
+                    job.refusalPickup === pickup && pickupClaim && job.refusalPickup.claim === pickupClaim.id)) {
                 job.stop.implementRefusalStep = job.refusalPickup.step;
                 delete job.refusalPickup;
             }
