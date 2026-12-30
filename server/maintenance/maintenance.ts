@@ -1,3 +1,6 @@
+import { captureFollowUpFailure, missingFollowUpReport } from './follow-up-evidence';
+import { readFollowUpOperations } from './follow-up-readback';
+import { sanitize } from '../office/security';
 import { readbackHandoff } from './readback-handoff';
 import { vendorReadbackDetail, strictVendorRejectionHint } from '../../src/contracts/vendor-review-readback';
 import { ORDINARY_VENDOR_WORKER_UNAVAILABLE, vendorReadbackRoute } from './vendor-readback-action';
@@ -70,6 +73,7 @@ export class GitHubMaintenance {
         const run = this.store.state.maintenance?.runs.find(r => r.id === id);
         if (!run || run.retirement || !['blocked', 'interrupted'].includes(run.status))
             throw new Error('No interrupted maintenance run matches this request');
+        if (missingFollowUpReport(run)) return readFollowUpOperations(this.store, run, this.execute);
         const vendorRoute = vendorReadbackRoute(this.store.state, run);
         if (vendorRoute?.mode === 'scoped')
             throw new Error('This maintenance run requires a human read-back submitted on its original Morgan outbox action.');
@@ -228,14 +232,15 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                 return;
             }
             run.status = this.store.state.paused ? 'interrupted' : 'blocked';
-            run.error = String(e);
+            run.error = run.stage === 'follow-up' ? sanitize(String(e)) : String(e);
             const detail = run.stage === 'vendor-review' && this.store.project.id === 'cms-field-vocabulary' && strictVendorRejectionHint(run.error)
                 ? vendorReadbackDetail(run) : run.error;
             this.store.emit('maintenance-blocked', detail, 'pm');
         }
         finally {
-            if (run.status !== 'queued')
-                run.endedAt = new Date().toISOString();
+            if (run.status !== 'queued') run.endedAt = new Date().toISOString();
+            if (run.stage === 'follow-up' && ['blocked', 'interrupted'].includes(run.status))
+                captureFollowUpFailure(this.store, run);
             this.store.save();
         }
     }

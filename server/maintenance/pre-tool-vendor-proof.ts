@@ -42,22 +42,27 @@ export function bindOriginalMaintenanceWorkers(store: Store, run: MaintenanceRun
         const claim = JSON.parse(row.body) as WorkClaim;
         must(claim.id === row.id && claim.status === row.status && claim.lane === 'delivery' && claim.stage === 'follow-up' && isDeepStrictEqual(claim.work, scope));
         must(inOrder(Date.parse(claim.claimedAt), Date.parse(worker.startedAt), Date.parse(worker.endedAt), Date.parse(claim.endedAt)));
-        const dir = resolve(store.dataRoot, 'sessions', worker.id);
-        const json = (name: string) => files.json(store.dataRoot, resolve(dir, name));
-        const a = json('assignment.json').value, identity = json('assignment-identity.json').value, provider = json('provider.json').value;
-        const profile = workerProfile(worker.stage, readOnly);
-        must(a.id === worker.id && a.claimId === claim.id && a.lane === worker.lane && a.stage === worker.stage && a.role === worker.role &&
-            isDeepStrictEqual(a.work, scope) && a.scope?.repository === store.project.repository && a.scope?.worktree === store.project.repo &&
-            a.scope?.artifacts === dir && a.profile === profile.name);
-        must(identity.attemptId === worker.id && identity.requestId === run.id && identity.projectId === store.project.id &&
-            identity.repository === store.project.repository && identity.threadId === worker.sessionId && identity.role === worker.role);
-        must(provider.project === store.project.id && provider.repository === store.project.repository && provider.provider === 'codex' &&
-            provider.role === worker.role && provider.readOnly === readOnly && isDeepStrictEqual(json('capabilities.json').value, profile));
-        const schema = json('schema.json');
-        must(schema.value?.type === 'object' && !!schema.value.properties);
-        return { worker, claim, dir, json, schema };
+        return originalMaintenanceAssignment(store, run, worker, claim, files, readOnly);
     }
     return { followUp: assignment(followUp, false), rejected: assignment(rejected, true), assertWorkers };
+}
+
+export function originalMaintenanceAssignment(store: Store, run: MaintenanceRun, worker: WorkTime, claim: WorkClaim, files: VendorReadbackFiles, readOnly: boolean) {
+    const scope = { projectId: store.project.id, kind: 'maintenance', id: run.id };
+    const dir = resolve(store.dataRoot, 'sessions', worker.id);
+    const json = (name: string) => files.json(store.dataRoot, resolve(dir, name));
+    const a = json('assignment.json').value, identity = json('assignment-identity.json').value, provider = json('provider.json').value;
+    const profile = workerProfile(worker.stage, readOnly);
+    must(a.id === worker.id && a.claimId === claim.id && a.lane === worker.lane && a.stage === worker.stage && a.role === worker.role &&
+        isDeepStrictEqual(a.work, scope) && a.scope?.repository === store.project.repository && a.scope?.worktree === store.project.repo &&
+        a.scope?.artifacts === dir && a.profile === profile.name);
+    must(identity.attemptId === worker.id && identity.requestId === run.id && identity.projectId === store.project.id &&
+        identity.repository === store.project.repository && identity.threadId === worker.sessionId && identity.role === worker.role);
+    must(provider.project === store.project.id && provider.repository === store.project.repository && provider.provider === 'codex' &&
+        provider.role === worker.role && provider.readOnly === readOnly && isDeepStrictEqual(json('capabilities.json').value, profile));
+    const schema = json('schema.json');
+    must(schema.value?.type === 'object' && !!schema.value.properties);
+    return { worker, claim, dir, json, schema };
 }
 
 export type OriginalMaintenanceWorker = ReturnType<typeof bindOriginalMaintenanceWorkers>['rejected'];

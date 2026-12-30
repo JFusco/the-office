@@ -16,9 +16,10 @@ import type { WorkRef } from '../../src/contracts/work';
 import { defaultPickupStatus } from '../delivery/intake/default-pickup';
 import { supersedingDelivery, slackRequestSettled } from './slack/supersession-proof';
 import { deferredPickup } from '../../src/work/pickup-state';
-import { checkpointSuperseded } from '../maintenance/superseded';
+import { checkpointSuperseded, maintenanceSuperseded } from '../maintenance/superseded';
 import { sourceRechecked } from '../maintenance/source-recheck';
 import { checkpointHasMaintenanceAlert, maintenanceNeedsHumanFollowup } from '../maintenance/follow-up-alerts';
+import { stoppedFollowUpWithoutReport } from '../maintenance/follow-up-evidence';
 import { mergeApprovalActionable, parkedProviderWait, publishedParkAction, readinessNeedsFollowup, readinessWait } from '../../src/work/work-summary';
 import { stoppedDeliveryTitle, stopInstruction } from './stopped-delivery-title';
 import { holdReason, topLevelHold } from '../office/project-holds';
@@ -191,8 +192,9 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         else outbox.unshift(observation);
     }
     for (const run of state.maintenance?.runs || [])
-        if (maintenanceNeedsHumanFollowup(state, run, at) && (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
-            item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
+        if ((maintenanceNeedsHumanFollowup(state, run, at) || maintenanceSuperseded(state, run) && stoppedFollowUpWithoutReport(state, run)) &&
+            (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
+            item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : run.followUpReadback?.summary ?? `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);

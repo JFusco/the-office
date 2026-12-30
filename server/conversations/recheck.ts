@@ -65,6 +65,7 @@ function target(chat: Conversations, input: Topic, outbox: HumanAction[], self?:
         const vendor = vendorReadbackRoute(state, run);
         if (vendor?.mode === 'ordinary-unowned' || store.activeClaims().some(claim => claim.work.id === run.id || claim.work.id === run.checkpointId)) return;
         facts.push(run.requestedAt, run.checkpointId, run.error, vendor);
+        if (run.followUpEvidence || run.followUpReadback) facts.push(run.followUpEvidence, run.followUpReadback);
     }
     if (kind === 'pilot') facts.push(pilotResumes?.[ticket], subject?.blocker, subject?.stop);
     return { kind, revision, proof: digest(facts), requestedRevision: input.recheckRevision };

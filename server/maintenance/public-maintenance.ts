@@ -4,7 +4,7 @@ import type { CmsSourceHandoffView } from '../../src/contracts/cms-source-covera
 
 export function publicMaintenanceRun(run: MaintenanceRun): MaintenanceRun {
     if (!run || typeof run !== 'object' || Array.isArray(run)) return run;
-    const { cmsSourceCoverageMode: _privateMode, ...view } = run;
+    const { cmsSourceCoverageMode: _privateMode, followUpEvidence: _privateEvidence, ...view } = run;
     if (!Array.isArray(view.steps)) return view;
     return { ...view, steps: view.steps.map(step => {
         if (!step?.result || typeof step.result !== 'object' || Array.isArray(step.result)) return step;

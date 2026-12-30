@@ -1731,6 +1731,30 @@ and records verified outcomes for future lessons. Only the relevant harness oper
 with its own evidence and ownership checks, can resume a delivery or reconcile a write.
 See [the incident ledger](#incident-ledger) for repair waits and resume decisions.
 
+### Checking a follow-up without a report
+
+The native GitHub follow-up keeps its existing operator and approval boundaries.
+The worker log records each command and its result independently of the final
+report. On failure the Office binds the log digest from worker accounting to the
+original project, claim, assignment, worker and session. It saves the tool and
+payload digests and any independently identifiable GitHub object on that run.
+A historical run needs the same evidence before the Office can recover the
+inventory. Private command text and provider output stay out of the projection.
+
+Morgan's [original run check](operations.md#check-an-unfinished-github-follow-up)
+requires a stopped worker and a current scheduler claim. It reads only the exact
+GitHub objects supported by the original commands and receipts. A comment must
+match its issue, author, text and creation time without edits. A board observation
+must match the recorded project, issue, card, Status field, option and revision.
+A failed observation leaves that change unconfirmed while the other objects can
+still be checked. Changed local evidence invalidates the observation. Missing
+receipts, conflicting identities and other tool calls remain unresolved.
+
+The check records observations separately from accepted steps. It never runs the
+saved command or a model, submits a replacement write, settles a separate Effect,
+accepts the missing report, advances a checkpoint or changes the original failure.
+Follow-ups with an accepted report keep their existing recovery route.
+
 ### Inspecting one stopped delivery after an external closure
 
 For a local explanation, send `explain-closed-job` with the exact issue

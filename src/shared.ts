@@ -738,6 +738,9 @@ export interface MaintenanceResult {
     }[];
 }
 export interface MaintenanceRun {
+    /** Evidence from the failed follow-up's own tool log, never an accepted stage or dispatch authority. */
+    followUpEvidence?: import('./contracts/follow-up-operations').FollowUpEvidence;
+    followUpReadback?: import('./contracts/follow-up-operations').FollowUpReadback;
     sourceTriageReleases?: Record<string, { node: string; marker: string; card: string }>;
     cmsSourceCoverageMode?: import('./contracts/cms-source-coverage').CmsSourceCoverageMode;
     vendorReadback?: import('./contracts/vendor-review-readback').VendorReadbackDisposition;
