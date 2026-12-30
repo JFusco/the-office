@@ -8,6 +8,7 @@ import { readObservation, type ReadAttempt } from './read-observation';
 import { rememberProviderRecoverySuccess } from '../conversations/provider-refresh';
 import { reconcileQACase } from '../delivery/recovery/qa-case/reconcile';
 import { currentAssignment } from '../workers/assignment-context';
+import { completedReviewCitation } from '../delivery/recovery/review-citation/reconcile';
 import { completedTechnicalReviewRecovery } from '../delivery/recovery/technical-review/reconcile';
 import { reconcileDiagnosis } from '../delivery/recovery/repair-diagnosis/reconcile-diagnosis';
 import { retireIncompleteHistory } from '../operations/retire-history';
@@ -60,7 +61,8 @@ export function enqueueRequest(store: Store, action: string, key = '', head = ''
         throw new Error('Unknown harness operation');
     if (deterministicActions.has(action))
         lane = 'operations';
-    const recoveredReview = action === 'reconcile-review' && head && completedTechnicalReviewRecovery(store, key, head);
+    const recoveredReview = action === 'reconcile-review' && head &&
+        (completedTechnicalReviewRecovery(store, key, head) || completedReviewCitation(store, key, head));
     if (recoveredReview) return recoveredReview;
     const requests = store.state.coordination!.requests ??= [];
     const job = action === 'reconcile-base-update' && /^[a-f0-9]{40}$/.test(head)
@@ -315,7 +317,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
             default: throw new Error('Operation has no registered handler');
         }
         const completedReviewRecovery = request.action === 'reconcile-review' && request.head &&
-            completedTechnicalReviewRecovery(store, request.key, request.head) === request;
+            (completedTechnicalReviewRecovery(store, request.key, request.head) === request ||
+                completedReviewCitation(store, request.key, request.head) === request);
         if (!completedReviewRecovery && (request.action !== 'reconcile-base-update' || request.status === 'working')) {
             request.status = 'completed';
             request.detail = deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';

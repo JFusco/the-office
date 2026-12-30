@@ -6,6 +6,7 @@ import { supersedingDelivery } from '../../conversations/slack/supersession-proo
 import { slackMessageUrl } from '../../../src/shared';
 import type { ITInvestigation } from '../../../src/contracts/it-investigations';
 import { completedExecution } from '../../workers/worker-completion';
+import { APPROVED_REFUSAL, approvedRefusalResolution } from './approved-refusal-resolution';
 import { investigationCandidates, investigationId } from './candidates';
 import { notifyHelperResolution } from './notify-helper-survivor';
 import { retriedReadResolution } from './retried-read';
@@ -21,6 +22,10 @@ import { MOVED_ON_HANDOFF, movedOnHandoffResolution } from './moved-on-handoff-r
 
 /** These saved receipts are populated by existing read-back contracts, never by Ellis's verdict. */
 export function investigationResolution(store: Store, entry: ITInvestigation) {
+    const refusal = approvedRefusalResolution(store, entry);
+    if (refusal) return refusal;
+    if (entry.resolution?.receipt.startsWith(APPROVED_REFUSAL) ||
+        store.state.it?.approvedRefusalReceipts?.[entry.id] !== undefined) return finishedSubjectResolution(store, entry);
     if (entry.source.kind === 'slack') {
         const delivery = store.state.slackDeliveries?.find(delivery => delivery.id === entry.source.id && delivery.requestId === entry.source.requestId && delivery.status === 'confirmed' && slackMessageUrl(delivery.permalink, delivery.channelId, delivery.messageTs));
         if (delivery) return { sourceId: delivery.id, receipt: delivery.permalink, kind: 'confirmed' as const };
@@ -54,15 +59,23 @@ export function syncInvestigations(store: Store, now = store.clock.now()): void 
     }
     for (const entry of entries) {
         if (entry.retirement) continue;
+        const previous = entry.resolution;
+        if (entry.status === 'resolved' && previous?.kind === 'confirmed' && previous.receipt.startsWith(APPROVED_REFUSAL))
+            (it.approvedRefusalReceipts ??= {})[entry.id] ??= previous.receipt;
         requeueInvestigationEvidence(store, entry);
         // Neither a provider's refusal at its usage limit nor a failed follow-up about another investigation says anything about the Office.
-        const resolution = investigationResolution(store, entry), movedOn = !!resolution?.receipt.startsWith(MOVED_ON_HANDOFF), nothingToLearn = investigatesLimitRefusal(store, entry) || investigatesFollowUp(store, entry) || movedOn;
+        const resolution = investigationResolution(store, entry), movedOn = !!resolution?.receipt.startsWith(MOVED_ON_HANDOFF);
+        const approved = resolution?.receipt.startsWith(APPROVED_REFUSAL);
+        const hasRefusalHistory = it.approvedRefusalReceipts?.[entry.id] !== undefined;
+        const nothingToLearn = approved || hasRefusalHistory ||
+            investigatesLimitRefusal(store, entry) || investigatesFollowUp(store, entry) || movedOn;
         if (resolution) {
             // What was queued to be learned from such a refusal is dropped, on every pass and whichever rule closed it,
             // before the resolution is saved.
             if (nothingToLearn) dropPendingLessons(store, { kind: 'investigation', id: entry.id });
+            if (approved) (it.approvedRefusalReceipts ??= {})[entry.id] ??= resolution.receipt;
             // A changed receipt replaces only the proof. The same resolution is not another recovery.
-            if (entry.status === 'resolved' && retrospectiveAttempt(store, entry) &&
+            if (entry.status === 'resolved' && (retrospectiveAttempt(store, entry) || hasRefusalHistory || approved) &&
                 (entry.resolution?.receipt !== resolution.receipt || entry.resolution.sourceId !== resolution.sourceId)) {
                 entry.resolution = { ...resolution, at: now.toISOString() };
                 entry.updatedAt = now.toISOString();

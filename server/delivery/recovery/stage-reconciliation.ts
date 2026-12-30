@@ -5,6 +5,7 @@ import { handsOff } from '../harness/scope';
 import { findingsBlock } from '../findings/advisory';
 import { unownedFinding } from '../findings/unowned-findings';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { reconcileReviewCitation } from './review-citation/reconcile';
 import { reconcileTechnicalReviewRepair } from './technical-review/reconcile';
 import { resolve } from 'node:path';
 import { recordJobApproach, acceptConflictRepair } from '../pipeline/approach';
@@ -65,9 +66,14 @@ export async function reconcileReview(this: GitHubDelivery, key: string,original
     if(originalWorkId&&this.jobs.some(job=>job.key===key&&job.implementationContinuation&&job.stage!=='lead-pr'))return reconcileContinuationReview(this,key,originalWorkId);
     const candidate = originalWorkId && this.jobs.find(j => j.key === key && j.stage === 'review' && j.technicalReviewWriter && j.status !== 'cancelled');
     if (candidate) return reconcileTechnicalReviewRepair(this, candidate, originalWorkId);
+    const citation = originalWorkId && this.jobs.find(j => j.key === key && j.stage === 'lead-pr' && j.status === 'blocked' &&
+        j.stop?.kind === 'uncertain-effect' && j.steps.at(-1)?.stage === 'lead-pr');
+    if (citation) return reconcileReviewCitation(this, citation, originalWorkId);
     if (originalWorkId) throw new Error('No saved review recovery matches the original worker and current stage');
     const job = this.jobs.find(j => j.key === key && j.stage === 'lead-pr' && ['blocked', 'interrupted'].includes(j.status));
     const work = job && this.store.state.workLog?.filter(w => w.requestId === job.id && w.stage === 'github-lead-pr').at(-1);
+    if (job?.steps.some(step => hasUncertainEffects(step.stage, step.result)))
+        throw new Error('Saved review has an uncertain receipt requiring its original operation read-back');
     if (!job || !work || work.status !== 'completed' || !work.sessionId || this.store.state.workLog?.some(w => w.requestId === job.id && w.status === 'running'))
         throw new Error('A completed independent PR review is required');
     const root = resolve(this.store.dataRoot, 'sessions', work.id), providerPath = resolve(root, 'provider.json'), resultPath = resolve(root, 'result.json');

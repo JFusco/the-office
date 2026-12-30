@@ -1,18 +1,15 @@
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, WorkTime } from '../../../../src/shared';
 import { freezeReads } from '../../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../../incidents/repair/repair-freeze';
 import { reviewedImplementer } from './reviewed-implementer';
-import { originalQuotaReceipts } from './original-receipts';
-import { ownedPath, terminationObservation } from '../../../store/readback-evidence';
+import { originalQuotaReceipts, requireEmptyWriterSession } from './original-receipts';
+import { terminationObservation } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { retiredStageClaim } from '../../harness/retired-stage-claim';
 import { writerRestarted } from '../restart-writer';
 
-const outputs = ['result.json','unaccepted-result.json','completed-output.json','execution-completion.json','output-error.json'];
 const writer = (row: WorkTime) => ['github-implement','github-update-base','github-scope-repair'].includes(row.stage);
 
 /** Establish the exact retired subject and its read authority before considering any replay. */
@@ -61,11 +58,7 @@ export function requireEmptyWriter(store: Store, job: TicketJob, work: WorkTime)
         !/^[a-f0-9]{40}$/.test(job.head || job.candidateBase || '') || job.steps.some(s => s.result.receipts.some(r => !r.verified || r.uncertain)) ||
         job.writerRestartDeclined?.workId === work.id || Object.values(job.releaseMarkerReturns ?? {}).some(r => r.status === 'pending'))
         throw new Error('Original writer has unresolved work, authority, or completion evidence');
-    const dir = resolve(store.dataRoot,'sessions',work.id);
-    ownedPath(store,dir);
-    const files = readdirSync(dir);
-    if (!files.includes('provider-completion.json') || files.some(file => outputs.includes(file)))
-        throw new Error('Original provider evidence is incomplete or a saved result needs acceptance');
+    requireEmptyWriterSession(store, work);
 }
 
 export function sameQuotaOriginal(store: Store, job: TicketJob, work: WorkTime, before: ReturnType<typeof quotaOriginal>) {

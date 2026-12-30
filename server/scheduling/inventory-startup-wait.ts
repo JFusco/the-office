@@ -19,6 +19,9 @@ export const STARTUP_WAIT_REASON = 'Waiting for the first complete session inven
 function readsInventory(store: Store, request: Pick<HarnessRequest, 'action' | 'key' | 'head' | 'boardPreflightId'>): boolean {
     if (ALWAYS.has(request.action)) return true;
     if (HEADED.has(request.action)) return !!request.head;
+    if (request.action === 'reconcile-review' && request.head)
+        return !!store.state.coordination?.jobs?.some(job => job.key === request.key && job.stage === 'lead-pr' &&
+            job.status === 'blocked' && job.stop?.kind === 'uncertain-effect' && job.steps.at(-1)?.stage === 'lead-pr');
     if (request.action === 'reconcile-stopped-card') {
         const job = store.state.coordination?.jobs?.find(j => j.key === request.key && j.status === 'queued' &&
             j.stage === 'update-base' && j.stoppedCard?.id === request.head);

@@ -45,6 +45,27 @@ test.each(ALWAYS)('a queued %s waits, unclaimed, until the inventory has been co
     expect(selectWork(w.items(), 0)?.work.id).toBe(request.id);
 });
 
+test('a review citation waits for the first inventory and keeps the same request', () => {
+    const bridge = { firstCompleteAt: '' }, w = world(bridge);
+    w.store.state.coordination!.jobs = [{ ...baseJob('GH-300'), stage: 'lead-pr',
+        stop: { kind: 'uncertain-effect' }, steps: [{ stage: 'lead-pr', result: { receipts: [] } }] }];
+    const request = enqueueRequest(w.store, 'reconcile-review', 'GH-300', 'reviewer');
+    expect(w.item(request.id).eligibility).toEqual(WAIT);
+    expect(selectWork(w.items(), 0)).toBeUndefined();
+    bridge.firstCompleteAt = '2026-11-26T05:00:00.000Z';
+    expect(selectWork(w.items(), 0)?.work.id).toBe(request.id);
+});
+
+test('a saved review without a worker and an unrelated review do not wait for session inventory', () => {
+    const w = world({ firstCompleteAt: '' });
+    w.store.state.coordination!.jobs = [{ ...baseJob('GH-300'), stage: 'lead-pr',
+        stop: { kind: 'uncertain-effect' }, steps: [{ stage: 'lead-pr', result: { receipts: [] } }] }];
+    const saved = enqueueRequest(w.store, 'reconcile-review', 'GH-300', '');
+    const unrelated = enqueueRequest(w.store, 'reconcile-review', 'GH-301', 'reviewer');
+    expect(w.item(saved.id).eligibility.state).toBe('runnable');
+    expect(w.item(unrelated.id).eligibility.state).toBe('runnable');
+});
+
 test.each(['reconcile-preparation', 'reconcile-closeout'])('a headed %s waits while cold; its saved-result form without a head runs', action => {
     const w = world({ firstCompleteAt: '' });
     const headed = enqueueRequest(w.store, action, 'GH-100', 'worker-1'), saved = enqueueRequest(w.store, action, 'GH-101', '');

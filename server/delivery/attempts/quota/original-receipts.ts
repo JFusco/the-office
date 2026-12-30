@@ -1,5 +1,8 @@
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob, WorkClaim, WorkTime } from '../../../../src/shared';
+import { ownedPath } from '../../../store/readback-evidence';
 import { readOwnedSessionArtifact } from '../../../store/owned-artifact';
 import type { Store } from '../../../store/store';
 
@@ -39,4 +42,15 @@ export function originalQuotaReceipts(store: Store, job: TicketJob, work: WorkTi
     const packet = readWriterReceipts(store, job, work, claim);
     requireAssignedCandidate(job, packet.assignment.candidate);
     return packet.hashes;
+}
+
+const outputs = ['result.json','unaccepted-result.json','completed-output.json','execution-completion.json','output-error.json'];
+
+/** A later review may cite this refusal. A new output in its original session still needs read-back. */
+export function requireEmptyWriterSession(store: Store, work: WorkTime) {
+    const dir = resolve(store.dataRoot,'sessions',work.id);
+    ownedPath(store,dir);
+    const files = readdirSync(dir);
+    if (!files.includes('provider-completion.json') || files.some(file => outputs.includes(file)))
+        throw new Error('Original provider evidence is incomplete or a saved result needs acceptance');
 }

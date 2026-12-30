@@ -38,9 +38,10 @@ missing Slack message or an unavailable health probe.
 
 Diagnosis is advisory. Its report and recommendation remain visible to Morgan and do
 not authorize sends, write retries, login changes, source edits or a repair deployment.
-Original effect and failure records remain unchanged. The source is resolved only by
-a confirmed, structurally valid receipt on that exact Slack delivery, or a successful
-worker explicitly bound through `originalId` with a saved execution-completion receipt.
+Original effect and failure records remain unchanged. Direct confirmation requires
+a structurally valid receipt on that exact Slack delivery or a successful worker
+explicitly bound through `originalId` with a saved execution-completion receipt.
+The harness also recognizes the specific historical dispositions below.
 A different, newly authorized Slack follow-up does not prove the original send landed.
 Lost or reactivated resolution evidence returns the investigation to blocked status.
 
@@ -52,6 +53,26 @@ being mistaken for an attempted mutation; uncertain receipts never settle delive
 Tests inject model runners and use isolated stores; they never send Slack or call a
 live model/provider. Implementation and tests live in `server/it/investigations/` and
 `tests/unit/it/investigations/`.
+
+## Approved refusal before a writer used tools
+
+After an operator approves an expired quota restart for a published conflict, IT can
+confirm that the original writer stopped before doing any work. The next IT pass
+matches the original investigation ID, project, job, ticket, worker, native session
+and retired claim against the consumed `writerRestarts[].quotaDecision`. It checks
+the original candidate, assignment, provider completion, account, refusal time and
+the exact native transcript digest again. Any tool use, partial output, conflicting
+session, active diagnosis or proposed Office fix prevents this confirmation.
+
+Look for a confirmed `approved-quota-refusal:` receipt on the original investigation.
+It preserves the failed worker and diagnosis, spends no attempt and records no recovery
+lesson, even when Harper checks first. Loss of the evidence withdraws the
+confirmation and reopens the investigation for active work. Completed or cancelled
+work stays in history without crediting the unavailable proof. The first confirmed receipt stays on record, and confirmation can return
+only when the evidence matches that receipt again. Never edit a receipt or rerun
+the writer to clear a later review. Follow the
+[review citation procedure](./office-process.md#review-citations-of-settled-operations)
+if an independent reviewer cited this history.
 
 ## Verified replacement closeout
 
