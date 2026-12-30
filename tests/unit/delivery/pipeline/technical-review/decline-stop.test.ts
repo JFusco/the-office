@@ -20,7 +20,7 @@ const DECLINED = 'Technical review declined (github-instruction-readback-unavail
 /** A triage-admitted job whose technical review the harness just declined, as `decide-review.ts` leaves it. */
 async function declinedReview() {
     const x = githubTriageFixture({ accessibility: true });
-    const bridge = { refresh: async () => {}, forProject: () => ({ ownership: { status: 'clear' } }) } as unknown as typeof x.office.sessionBridge;
+    const bridge = x.clearBridge;
     x.office.sessionBridge = bridge;
     await x.office.poll();
     x.moveBacklog();

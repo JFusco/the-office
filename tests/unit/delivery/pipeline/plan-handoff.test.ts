@@ -65,10 +65,22 @@ test('an unrelated zero-finding reroute retains its existing route', async () =>
     expect(f.job).toMatchObject({ status: 'queued', stage: 'implement', steps: [{ stage: 'implement', result: f.proposal }] });
 });
 
+test('an owner present before dispatch prevents a proposal from being sealed', async () => {
+    const f = planningFixture();
+    f.ownership.ownership.status = 'owned';
+    await f.step();
+    f.reopen();
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.job).toMatchObject({ status: 'blocked', stage: 'implement', steps: [] });
+    expect(f.job.detail).toContain('Another checkout is reserved');
+    expect(f.job.stop?.planningReroute).toBeUndefined();
+});
+
 test.each(['ownership', 'checkout'])('a sealed proposal retains bounded counts when the %s check fails', async guard => {
     const f = planningFixture();
     f.proposal.findings[0].summary = 'Private detail';
-    if (guard === 'ownership') f.ownership.ownership.status = 'owned';
+    // A competing owner appears after the writer seals the proposal.
+    if (guard === 'ownership') f.refresh.mockImplementationOnce(async () => { f.ownership.ownership.status = 'owned'; });
     else f.refresh.mockImplementationOnce(async () => { f.state.local.dirty = true; });
     await f.step();
     f.reopen();

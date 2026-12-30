@@ -34,11 +34,16 @@ test('01 two schedulers contest one step while the first dispatch is pending', a
     expect(step.eligibility.state).toBe('runnable');
     let release!: () => void;
     const wait = new Promise<void>(resolve => { release = resolve; });
+    let dispatched!: () => void;
+    const started = new Promise<void>(resolve => { dispatched = resolve; });
     step.execute = async () => {
         owners.push(currentAssignment()!.claim.id);
+        dispatched();
         if (owners.length === 1) await wait;
     };
     const first = new Scheduler(officeCapacity(), store.clock).pump(items);
+    // The scheduler reserves a slot, then reads checkout ownership before claiming.
+    await Promise.race([started, first]);
     const [owner] = store.activeClaims();
     try {
         expect(owner.work.id).toBe(job.id);

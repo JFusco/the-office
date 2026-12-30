@@ -12,7 +12,7 @@ const STOPPED_AT = '2026-10-31T12:05:00Z', RETURNED_AT = '2026-10-31T12:30:00Z';
 /** A project under runtime-only triage with one triage-admitted job whose candidate review stopped. */
 async function stoppedReview() {
     const x = githubTriageFixture({ accessibility: true });
-    const bridge = { refresh: async () => {}, forProject: () => ({ ownership: { status: 'clear' } }) } as unknown as typeof x.office.sessionBridge;
+    const bridge = x.clearBridge;
     x.office.sessionBridge = bridge;
     await x.office.poll();
     x.moveBacklog();

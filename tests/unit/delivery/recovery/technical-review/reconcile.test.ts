@@ -371,7 +371,8 @@ test('a delivery claim cannot consume the review recovery', async () => {
 test('an otherwise exact request waits when another session owns the candidate', async () => {
     const world = await reviewFixture();
     try {
-        world.bridge.forProject = () => ({ fresh: true, complete: true, ownership: { status: 'owned' } });
+        const current = world.bridge.forProject();
+        world.bridge.forProject = () => ({ ...current, ownership: { status: 'owned' } });
         const request = submitReview(world);
         await runScheduledRequest(world, request);
         expect(request).toMatchObject({ status: 'blocked', detail: expect.stringContaining('session ownership') });

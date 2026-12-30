@@ -20,7 +20,7 @@ function blockAtImplement(job: TicketJob) {
 /** A project under runtime-only triage, its card resumes switched off, with one triage-admitted job stopped at `implement`. */
 async function stoppedTriageJob() {
     const x = githubTriageFixture({ accessibility: true });
-    const bridge = { refresh: async () => {}, forProject: () => ({ ownership: { status: 'clear' } }) } as unknown as typeof x.office.sessionBridge;
+    const bridge = x.clearBridge;
     x.office.sessionBridge = bridge;
     await x.office.poll();
     x.moveBacklog();

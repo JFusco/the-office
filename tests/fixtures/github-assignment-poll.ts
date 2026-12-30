@@ -53,8 +53,14 @@ export function githubTriageFixture(options: { accessibility?: boolean } = {}) {
         return active;
     };
     let office = coordinator(f.store, f.engine);
+    const clearBridge = {
+        refresh: async () => {},
+        forProject: (store: typeof f.store, key: string) => ({
+            project: store.project.id, key, fresh: true, complete: true, ownership: { status: 'clear' },
+        }),
+    } as unknown as typeof office.sessionBridge;
     return {
-        f, boardPage, inventoryReceipts, get office() { return office; },
+        f, boardPage, inventoryReceipts, clearBridge, get office() { return office; },
         reopen() { const { store, engine } = f.reopen(); office = coordinator(store, engine); },
         moveBacklog(eventLagSeconds = 0) {
             const at = '2026-10-31T12:00:10Z';
