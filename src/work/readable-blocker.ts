@@ -11,7 +11,7 @@ const NEXT_LABEL = /^(?:Next needed|Next owner|Next)\s*:\s*/i;
 const CUT = /\s*(?:…|\.\.\.)$/;
 const BOUNDARY = /(?<=[.!?…])\s+(?=\S)/;
 /** The sentence that carries the decision or the next step. */
-const DECISION = /^(?:verify|recheck|move (?:this|the) (?:issue )?card|read back)\b|\b(?:decides?|decision|approv\w*|reply|next|retr(?:y|ies)|nothing (?:was|is) (?:pushed|sent|resent))\b/i;
+const DECISION = /^(?:verify|recheck|review reduction refused|move (?:this|the) (?:issue )?card|read back)\b|\b(?:decides?|decision|approv\w*|reply|next|retr(?:y|ies)|nothing (?:was|is) (?:pushed|sent|resent))\b/i;
 
 function unlabelled(text: string) {
     let out = text.trim(), before = '';
@@ -79,8 +79,10 @@ export function readableCause(causes: (string | false | null | undefined)[], lim
  */
 export function readablePreview(text = '', limit = 240, action = '') {
     const later = text.split('\n').filter(line => line.trim()).slice(1);
-    const decision = later.flatMap(line => sentences(shortSummary(line, Number.POSITIVE_INFINITY))).filter(item => DECISION.test(item)).at(-1);
-    return readableCause([shortSummary(text, Number.POSITIVE_INFINITY), decision], limit, action);
+    const decisions = later.flatMap(line => sentences(shortSummary(line, Number.POSITIVE_INFINITY))).filter(item => DECISION.test(item));
+    // A board decision can follow the refusal. Show why the checks stayed in place alongside the latest action.
+    const refusal = decisions.find(item => item === 'Review reduction refused.');
+    return readableCause([shortSummary(text, Number.POSITIVE_INFINITY), refusal, decisions.at(-1)], limit, action);
 }
 
 /** What a saved text holds beyond the sentences already on screen, line by line and in its own wording. */

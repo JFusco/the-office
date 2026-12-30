@@ -13,12 +13,15 @@ import type { StageContext } from '../../../../server/delivery/pipeline/accept-s
 import { activeImplementRefusal } from '../../../../src/work/implement-refusal';
 import { stoppedCardEligible } from '../../../../server/delivery/stopped-card/eligible';
 import { observedRefusal, repeatRefusal, retainBlockedRefusal } from '../../../../server/delivery/pipeline/blocked-implement-refusal';
+import { readablePreview } from '../../../../src/work/readable-blocker';
 import { pmQueueItems } from '../../../../src/work/pm-queue';
 import { writerOutbox } from '../../../../server/conversations/writer-outbox';
 import { currentOutbox } from '../../../../server/conversations/current-outbox';
 import { scheduleStoppedCards } from '../../../../server/delivery/stopped-card/schedule';
 import type { OfficeSnapshot } from '../../../../src/shared';
 afterEach(cleanupFakes);
+
+const reviewNotice = 'The Office kept the required checks. Before reducing review or verification, check what failed, address the findings and confirm which changes went through';
 
 function views(x: ReturnType<typeof refusalFixture>, writer = false, progression?: OfficeSnapshot['progression']) {
     const job = x.job;
@@ -49,9 +52,12 @@ test('the ordinary pump parks a refused blocked writer once with all of its evid
         expect(step.workerId).toBe('writer-1');
         expect(decision.reason).toBe(APPROACH_GUARD_REJECTION);
         const { pm, outbox } = views(x);
-        for (const words of [x.raw.blocker, APPROACH_GUARD_REJECTION, 'brain issue 376']) {
+        for (const words of [x.raw.blocker, 'brain issue 376']) {
             expect(pm.detail).toContain(words); expect(outbox[0].detail).toContain(words);
         }
+        expect(outbox[0].detail).toContain(APPROACH_GUARD_REJECTION);
+        expect(pm.detail).toContain(reviewNotice);
+        expect(readablePreview(outbox[0].detail)).toContain('The Office kept the required checks.');
         expect(outbox).toHaveLength(1);
         expect(outbox[0]).toMatchObject({ status: 'watching', role: 'pm', nextAction: expect.stringContaining('pickup') });
         expect(currentOutbox(x.store).some(a => a.id === outbox[0].id && a.status === 'open')).toBe(false);
@@ -87,10 +93,13 @@ test.each(['nonqualifying', 'missing project', 'bad issue number', 'alias self-r
             scheduleStoppedCards(x.store);
             expect(x.job.stoppedCard).toBeUndefined();
             const { pm, outbox } = views(x, true);
-            for (const detail of [pm.detail, outbox[0].detail]) {
-                expect(detail).toContain(x.raw.blocker);
-                expect(detail).toContain(APPROACH_GUARD_REJECTION);
-            }
+            expect(outbox[0].detail).toContain(APPROACH_GUARD_REJECTION);
+            expect(pm.detail).toContain(x.raw.blocker);
+            expect(pm.detail).toContain(reviewNotice);
+            expect(readablePreview(outbox[0].detail)).toContain(x.raw.blocker);
+            expect(readablePreview(outbox[0].detail)).toContain('The Office kept the required checks.');
+            if (mode === 'nonqualifying')
+                expect(readablePreview(outbox[0].detail)).toContain('No eligible new board decision');
             expect(outbox[0].detail).toContain('Inspect the saved attempt');
             expect(x.f.state.comments).toHaveLength(0);
             expect(x.f.state.cards[0].status).toBe('progress');
@@ -165,8 +174,8 @@ test('a later implement stop supersedes a locally retained refusal without anoth
         const projection = () => views(x, true, [{ work: { projectId: x.store.project.id, kind: 'delivery', id: x.job.id },
             stage: 'implement', rank: 0, enqueuedAt: '', eligibility: { state: 'blocked', reason: 'Read back the upstream issue',
                 owner: 'Morgan', cause: 'dependency', nextCheckAt: null } }]);
-        for (const detail of [x.raw.blocker, APPROACH_GUARD_REJECTION, 'Inspect the saved attempt',
-            'Read back the upstream issue']) expect(projection().pm.detail).toContain(detail);
+        for (const detail of [x.raw.blocker, reviewNotice, 'Inspect the saved attempt',
+            'Check the upstream issue']) expect(projection().pm.detail).toContain(detail);
         expect(projection().pm.next).toBe('Read the writer evidence');
         expect(stoppedCardEligible(x.store, x.job)).toBe(false);
         x.job.status = 'queued';

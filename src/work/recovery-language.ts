@@ -5,6 +5,9 @@ export function recoveryLanguage(text = '') {
 
 function instruction(text: string) {
     return text
+        .replace(/Review reduction refused\./g, 'The Office kept the required checks.')
+        .replace(/Reconcile failed work, findings and uncertain effects before reducing review or verification/g,
+            'Before reducing review or verification, check what failed, address the findings and confirm which changes went through')
         .replace(/Hours correction dispatched\. Read-back could not confirm the exact provider receipt\. Joe must review the retained evidence\./g,
             'The Office sent a correction but couldn’t confirm the new hours. Check the total on the GitHub board before making another change.')
         .replace(/Hours correction dispatched\. The local hours measurement or ledger evidence changed\. Joe must review the retained evidence\./g,
@@ -19,6 +22,8 @@ function instruction(text: string) {
         .replace(/PR is not natively linked to this exact project issue/g, 'The pull request is missing its link to this issue in GitHub')
         .replace(/\bEffect unconfirmed; read back, never resent\b/g, 'The result is unconfirmed. Check the original attempt before continuing')
         .replace(/\bNot yet read back\b/g, 'Still unconfirmed')
+        .replace(/\bread back: not at target; not resent\b/gi, 'The card did not move to the expected column. The Office won’t send the move again')
+        .replace(/\b(be|been|being|am|is|are|was|were) read back\b/gi, '$1 checked')
         .replace(/\b[Rr]ead back\b/g, word => word[0] === 'R' ? 'Check' : 'check')
         .replace(/\breads back\b/g, 'checks')
         .replace(/\bread-?backs?\b/gi, word => (word[0] === 'R' ? 'Check' : 'check') + (word.endsWith('s') ? 's' : ''))
@@ -28,6 +33,8 @@ function instruction(text: string) {
             'Check the untracked source before copying the draft')
         .replace(/\beffects require reconciliation\b/g, 'any changes still need to be checked')
         .replace(/\bOriginal effects remain uncertain\b/g, 'The original changes are still unconfirmed')
+        .replace(/\boriginal effects reconciled only\b/gi, 'Only the original changes were checked')
+        .replace(/\bnested effect unknown\b/gi, 'It is still unclear whether a step within the original run made a change')
         .replace(/\b[Rr]econciliation\b/g, word => word[0] === 'R' ? 'Verification' : 'verification')
         .replace(/\b[Rr]econcile(s|d)?\b/g, word => word.endsWith('d') ? 'checked' :
             (word[0] === 'R' ? 'Check' : 'check') + (word.endsWith('s') ? 's' : ''))

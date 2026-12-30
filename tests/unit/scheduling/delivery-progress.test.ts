@@ -47,6 +47,19 @@ test('equally dated deliveries agree across the PM queue, ticket progress and Ou
     expect(ticketProgress(snapshot, store.project.id, current.key)).toEqual(action.delivery);
     expect(ticketProgress(snapshot, store.project.id, current.key, row)).toEqual({ ...action.delivery, cause: row.detail });
 
+    const update = (jobs: TicketJob[]) => ticketUpdates({
+        ...snapshot, coordination: { ...snapshot.coordination!, jobs },
+    }).find(item => item.key === current.key);
+    const currentUpdate = update([current]);
+    expect(currentUpdate).toMatchObject({ status: 'blocked', summary: current.detail });
+    expect(update([current, other])).toEqual(currentUpdate);
+    expect(update([other, current])).toEqual(currentUpdate);
+    expect(update([current, { ...other, status: 'completed' }])).toEqual(currentUpdate);
+    const parked: TicketJob = { ...other, parked: { stage: other.stage, reason: 'Old upstream wait.', at: STOPPED, published: true },
+        steps: [{ stage: other.stage, result: { resolution: { kind: 'provider-wait' } } as StageResult }] };
+    expect(update([current, parked])).toEqual(currentUpdate);
+    expect(update([{ ...current, requestedAt: '' }, other])?.summary).toBe(other.detail);
+
     const otherRow = { ...row, id: 'delivery:' + other.id, detail: other.detail };
     expect(ticketProgress(snapshot, store.project.id, current.key, otherRow)).toEqual({
         ...teamQueue[1].progress, cause: other.detail,
@@ -176,8 +189,11 @@ test('a parent PR cannot hide an unowned validation failure', () => {
     for (const progression of [[], [scheduled]])
         expect(views(store, progression)).toMatchObject({ progress: { state: 'blocked' }, row: { group: 'stopped' },
             action: { detail: job.detail } });
+    const row = () => ticketUpdates({ ...store.state, teamQueue: deliveryTeamQueue(store, []) }).find(row => row.key === job.key);
+    expect(row()).toMatchObject({ status: 'blocked', summary: job.detail, next: '' });
     job.status = 'queued';
     expect(views(store)).toMatchObject({ progress: { state: 'waiting' }, row: { group: 'waiting' } });
+    expect(row()).toMatchObject({ status: 'waiting', next: 'Waiting for parent PR #42.' });
 });
 
 test('a prerequisite wait keeps its reservation and leaves the adoption answerable', () => {
@@ -343,11 +359,14 @@ test('CI links outlive their wait and an unreleased stopped card gates queued wo
     const repaired: TicketJob = { ...job, id: 'repair', key: 'GH-6', stage: 'closeout', status: 'working' };
     store.state.coordination!.jobs!.push(repaired);
     const read = () => deliveryProgress(store, store.clock.now())(job);
+    const update = () => ticketUpdates({ ...store.state, teamQueue: deliveryTeamQueue(store, []) }).find(row => row.key === job.key);
     expect(read().state).toBe('waiting');
+    expect(update()).toMatchObject({ status: 'waiting', phase: 'Waiting for CI repair GH-6' });
     repaired.status = 'completed';
     job.stage = 'closeout';
     job.status = 'queued';
     expect(read().state).toBe('queued');
+    expect(update()).toMatchObject({ status: 'queued', phase: 'Closing out merged work' });
     const rows = () => pmQueueItems({ ...store.state, teamQueue: deliveryTeamQueue(store, []) });
     expect(rows().find(row => row.key === job.key)).toMatchObject({ group: 'queued', blockedBy: [] });
     job.status = 'blocked';

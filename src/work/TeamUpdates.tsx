@@ -1,10 +1,11 @@
 import {recoveryLanguage} from './recovery-language';
 import { officeTime } from '../contracts/office-time';
+import {compareDeliveryJobs} from '../contracts/ticket-progress';
 import {useLiveTiming} from '../timing/useLiveTiming';
 import {ROLE_NAMES} from '../shared';
 import {deliveryRepairProjection} from './delivery-repair-projection';
 import type {OfficeSnapshot,TicketJob} from '../shared';
-import {shortSummary,readinessWait,parkedProviderWait} from './work-summary';
+import {shortSummary,readinessWait,parkedProviderWait,waitingForCIRepair} from './work-summary';
 import {maintenanceUpdate} from './maintenance-update';
 import {joinSentences,nextLine,readableCause,readablePreview} from './readable-blocker';
 import {deliveryAction,intakeAction} from './recorded-action';
@@ -27,10 +28,9 @@ function deliveryUpdate(snapshot: OfficeSnapshot, job: TicketJob) {
  const retryAt = job.retry?.nextAt;
  const retrying = !!retryAt && (!progress || progress.retryAt === retryAt);
  const current = retryAt && !retrying ? { ...job, retry: undefined } : job;
- const useProjectedStop = progress && stopped(job) &&
-  (progress.cause || job.stop?.kind === 'local-qa' || retryAt || progress.state === 'working');
- const action = useProjectedStop ? progress.next : deliveryAction(current, writer, parkPickup(snapshot));
- const stopNext = useProjectedStop ? nextLine(progress.owner, action) : nextLine(writer?.owner || actionOwner(action, ROLE_NAMES.pm), action);
+ const projectedStop = stopped(job) ? progress : undefined;
+ const action = projectedStop?.next ?? deliveryAction(current, writer, parkPickup(snapshot));
+ const stopNext = projectedStop ? nextLine(projectedStop.owner, action) : nextLine(writer?.owner || actionOwner(action, ROLE_NAMES.pm), action);
  return { progress, writer, retrying, current, action, stopNext };
 }
 export function ticketUpdates(snapshot:OfficeSnapshot){
@@ -42,7 +42,12 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
   r.summary=agent?shortSummary(agent.task.split(' · ').slice(1).join(' · ')||agent.task,160):'Morgan is checking ownership and the next delivery step.';
   r.at=agent?.lastSeen||work?.lastHeartbeatAt||r.at;
  }
- for(const j of (snapshot.coordination?.jobs||[]).filter(j=>j.status!=='cancelled')){
+ const jobs = (snapshot.coordination?.jobs || []).filter(j => j.status !== 'cancelled');
+ const undated = new Set(jobs.filter(j => !j.requestedAt).map(j => j.key));
+ const deliveries = new Map([...jobs].sort(compareDeliveryJobs).map(j => [j.key, j]));
+ // With no reliable history for a ticket, keep its last saved array entry.
+ for (const job of jobs) if (undated.has(job.key)) deliveries.set(job.key, job);
+ for(const j of deliveries.values()){
   const { progress, writer, retrying, action, stopNext } = deliveryUpdate(snapshot,j);
   const projectedStop = stopped(j) ? progress : undefined;
   const work = snapshot.workLog?.filter(w => w.ticket === j.key && w.status === 'running' &&
@@ -57,13 +62,15 @@ export function ticketUpdates(snapshot:OfficeSnapshot){
   const repair=deliveryRepairProjection(j);
   const wait=j.status==='watching'&&!j.mergeCommit?readinessWait(j):undefined;
   const completion=unverifiedCompletion(snapshot,j);
-  const queuedWriter=j.status==='queued'&&!j.ciFollowupKey&&!retrying&&!j.dependsOnPR&&writer?.queuedWait?writer:undefined;
-  rows.set(j.key,{key:j.key,title:snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery',workerActive,status:j.ciFollowupKey?'waiting':wait?wait.blocked?'blocked':'waiting':retrying?'retrying':j.dependsOnPR?'waiting':j.status,phase:reconciling?`Delivery blocked · ${workerName} ${workerActive?'checks saved work':'last confirmed'}`:j.ciFollowupKey?`Waiting for CI repair ${j.ciFollowupKey}`:wait?wait.phase:j.status==='completed'?'Delivery complete':j.status==='watching'&&j.mergeCommit?'Watching merge Actions':queuedWriter?.phase||repair?.phase||phases[j.stage],
-   summary:queuedWriter?readablePreview(queuedWriter.detail,160,queuedWriter.next):agent?`${workerName}: ${activeTask}`:j.ciFollowupKey?readablePreview(j.detail,240):wait?readableCause([wait.summary],240,wait.next):active?j.status==='watching'?'Waiting for GitHub verification; this ticket is still with the team.':`${phases[j.stage]}${j.pr?` · PR #${j.pr}`:''}.`:projectedStop?.cause||readablePreview(j.detail,160,stopped(j)?action:''),
-   next:reconciling?`Delivery is waiting for ${workerName}’s check. Morgan coordinates the next stage.`:j.ciFollowupKey?`The team owns ${j.ciFollowupKey}; original failed runs remain recorded.`:wait?wait.next:retrying?recoveryLanguage(action):j.dependsOnPR?`Waiting for parent PR #${j.dependsOnPR}.`:j.status==='completed'?'Closed out; the next eligible ticket can start.':stopped(j)?stopNext:queuedWriter?nextLine(queuedWriter.owner,queuedWriter.next):repair?`Delivery owner: ${repair.owner}. ${repair.next||following[j.stage]}`:following[j.stage],at:work?.lastHeartbeatAt||snapshot.events?.filter(e=>e.ticket===j.key&&e.kind==='github-delivery-stage'&&e.message===`${j.key} · ${j.stage}`).map(e=>e.at).sort().at(-1)||j.updatedAt||j.requestedAt,
+  const ciWait=progress?(progress.state==='waiting'&&waitingForCIRepair(j)):j.ciFollowupKey;
+  const parentWait=j.dependsOnPR&&(!progress||progress.state==='waiting'&&!stopped(j));
+  const queuedWriter=j.status==='queued'&&!ciWait&&!retrying&&!parentWait&&writer?.queuedWait?writer:undefined;
+  rows.set(j.key,{key:j.key,title:snapshot.tickets.find(t=>t.key===j.key)?.summary||snapshot.github?.issues.find(t=>t.key===j.key)?.title||rows.get(j.key)?.title||'Issue delivery',workerActive,status:ciWait?'waiting':wait?wait.blocked?'blocked':'waiting':retrying?'retrying':parentWait?'waiting':j.status,phase:reconciling?`Delivery blocked · ${workerName} ${workerActive?'checks saved work':'last confirmed'}`:ciWait?`Waiting for CI repair ${ciWait}`:wait?wait.phase:j.status==='completed'?'Delivery complete':j.status==='watching'&&j.mergeCommit?'Watching merge Actions':queuedWriter?.phase||repair?.phase||phases[j.stage],
+   summary:queuedWriter?readablePreview(queuedWriter.detail,160,queuedWriter.next):agent?`${workerName}: ${activeTask}`:ciWait?readablePreview(j.detail,240):wait?readableCause([wait.summary],240,wait.next):active?j.status==='watching'?'Waiting for GitHub verification; this ticket is still with the team.':`${phases[j.stage]}${j.pr?` · PR #${j.pr}`:''}.`:projectedStop?.cause||readablePreview(j.detail,160,stopped(j)?action:''),
+   next:reconciling&&!projectedStop?`Delivery is waiting for ${workerName}’s check. Morgan coordinates the next stage.`:ciWait?`The team owns ${ciWait}; original failed runs remain recorded.`:wait?wait.next:retrying?recoveryLanguage(action):parentWait?`Waiting for parent PR #${j.dependsOnPR}.`:j.status==='completed'?'Closed out; the next eligible ticket can start.':stopped(j)?stopNext:queuedWriter?nextLine(queuedWriter.owner,queuedWriter.next):repair?`Delivery owner: ${repair.owner}. ${repair.next||following[j.stage]}`:following[j.stage],at:work?.lastHeartbeatAt||snapshot.events?.filter(e=>e.ticket===j.key&&e.kind==='github-delivery-stage'&&e.message===`${j.key} · ${j.stage}`).map(e=>e.at).sort().at(-1)||j.updatedAt||j.requestedAt,
    ...(completion&&{status:completion.state,phase:completion.phase,summary:completion.cause||completion.operation||'',next:nextLine(completion.owner,completion.next)})});
  }
- for(const j of snapshot.coordination?.jobs||[])if(parkedProviderWait(j)){
+ for(const j of deliveries.values())if(parkedProviderWait(j)){
   const row=rows.get(j.key);if(row){row.phase='Blocked on board · upstream wait';const action=deliveryAction(deliveryUpdate(snapshot,j).current,undefined,parkPickup(snapshot));row.summary=`Saved blocker (${officeTime(j.parked!.at, 'second')}): ${readablePreview(j.parked!.reason,160,action)}`;row.next=nextLine(actionOwner(action,ROLE_NAMES.pm),action);}
  }
  const maintenance=maintenanceUpdate(snapshot);

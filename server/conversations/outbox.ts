@@ -146,11 +146,15 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         // Tried again every poll; one that stays blocked past the stall time is worth a look.
         if (a.status === 'blocked' && at.getTime() - Date.parse(a.at) > ADOPTION_STALLED_MS)
             item(`dependabot-alert:${a.alert}`, `Dependabot alert #${a.alert} has no ticket yet`, a.detail, 'pm', a.issue ? `GH-${a.issue}` : '');
-    for (const run of state.maintenance?.runs || [])
-        if (run.blockerFollowup && ['blocked', 'interrupted'].includes(run.blockerFollowup.status))
-            item(`maintenance-blocker:${run.id}`, 'Check whether the source repair reached the team', recoveryLanguage(run.blockerFollowup.detail), 'pm', '', '', undefined,
-                run.blockerFollowup.issue ? 'Check repair issue #' + run.blockerFollowup.issue + ' before starting a second repair.' :
+    for (const run of state.maintenance?.runs || []) {
+        const followup = run.blockerFollowup;
+        if (followup && ['blocked', 'interrupted'].includes(followup.status)) {
+            const issue = followup.verifiedIssue || followup.issue;
+            item(`maintenance-blocker:${run.id}`, 'Check whether the source repair reached the team', recoveryLanguage(followup.detail), 'pm', '', '', undefined,
+                issue ? 'Check repair issue #' + issue + ' before starting a second repair.' :
                     'The repair has no confirmed issue yet. Check the original request before filing another.');
+        }
+    }
     const latest = latestReviews(state);
     for (const promotion of backlogPromotions ?? outbox.filter(action => action.id.startsWith(BACKLOG_PROMOTION) && action.status === 'open')
         .map(action => ({ id: action.id, key: action.ticket, detail: action.detail, url: action.url }))) {
