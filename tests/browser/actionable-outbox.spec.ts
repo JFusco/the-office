@@ -229,6 +229,11 @@ test('a QA reply stays with the original stop across interruption, a second stop
     const card = page.locator('[data-inspector-scroll] [data-outbox-item]');
     await expect(card).toContainText(delivery.phase);
     await card.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS('outline-style', 'solid');
+    await expect(card).toHaveCSS('outline-width', '3px');
     await page.keyboard.press('Enter');
     const detail = page.locator('[data-outbox-detail]');
     const reply = detail.getByRole('textbox', { name: 'Your reply to Morgan' });

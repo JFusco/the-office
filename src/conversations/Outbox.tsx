@@ -93,7 +93,7 @@ export function Outbox({snapshot,names=ROLE_NAMES,sendMessage,initialId,refresh,
           const stop=outboxStop(a);
           const action=checkpointHistory || (stop?nextLine(a.delivery?owner:owner||ownerName(a.role),recorded):recorded || (savedImplementationFollowup(snapshot,a.id)?'Review the saved draft and choose whether Office should continue.'
             :savedPlanFollowup(snapshot,a.id)?'Office must verify and link the original saved plan. No product answer is needed.':actionSummary(a.id)));
-          return <button type="button" key={a.id} data-outbox-item className={cx(cardButton,'forced-colors:focus-visible:outline-[Highlight]',chosen===a.id?cardButtonSelected:cardButtonIdle)} onFocus={event => remember({ id: a.id, group: status }, event.currentTarget)} onBlur={release} onClick={event => {
+          return <button type="button" key={a.id} data-outbox-item className={cx(cardButton,'forced-colors:focus-visible:outline-focus-system',chosen===a.id?cardButtonSelected:cardButtonIdle)} onFocus={event => remember({ id: a.id, group: status }, event.currentTarget)} onBlur={release} onClick={event => {
           if (onOpen) {
             remember({ id: a.id, group: status }, event.currentTarget);
             onOpen(a.id);

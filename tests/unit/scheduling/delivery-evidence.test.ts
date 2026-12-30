@@ -15,6 +15,15 @@ import { STOPPED, update } from '../delivery/attempts/retry-fixture';
 
 afterEach(cleanupFakes);
 
+test('a stop without a timestamp keeps the exact persisted running claim', () => {
+    const { store, candidate } = fakeGitHub();
+    const job = candidate({ stage: 'draft', status: 'working', stop: { kind: 'uncertain-effect', at: STOPPED } });
+    Reflect.deleteProperty(job.stop!, 'at');
+    const claim = store.claimWork({ projectId: store.project.id, kind: 'delivery', id: job.id }, 'scheduler', job.stage)!;
+    expect(claim).not.toHaveProperty('deliveryStop');
+    expect(store.activeClaims()).toStrictEqual([claim]);
+});
+
 test.each([undefined, 'redo-episode'])('one claim accepts one assignment and retains the stop episode %s', episode => {
     const f = fakeGitHub(), { store } = f;
     const job = f.candidate({ status: 'queued', stage: 'validate', stop: { kind: 'transient', at: STOPPED } });
