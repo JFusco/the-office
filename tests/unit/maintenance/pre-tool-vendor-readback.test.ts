@@ -57,6 +57,9 @@ test('the normal Morgan conversation settles both earlier comments once across r
         return new Conversations(f.store, engine, f.store.dataRoot);
     }
     const first = client();
+    expect(() => first.enqueue({ id: crypto.randomUUID(), role: 'lead', body: 'Check this maintenance run',
+        actionId: 'maintenance:' + f.currentRun().id })).toThrow('Ask Morgan to check this from the original maintenance item.');
+    expect(f.execute).not.toHaveBeenCalled();
     const message = f.request('queued');
     await f.owned(message, () => first.pump(message.id));
     expect(f.execute.mock.calls.map(([bin, args]) => [bin, ...(bin === 'gh' ? args.slice(3) : [])])).toEqual([

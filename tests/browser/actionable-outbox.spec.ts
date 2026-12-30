@@ -268,9 +268,12 @@ test('a QA reply stays with the original stop across interruption, a second stop
     await reply.focus();
     await expect(reply).toBeFocused();
     item.status = 'watching';
-    Object.assign(delivery, { phase: 'Waiting · automatic retry of verification', state: 'waiting', owner: 'Office', next: 'Retry at the scheduled time.' });
+    Object.assign(delivery, { phase: 'Waiting · stopped issue card', state: 'waiting', owner: 'Office', next: 'Reconcile the stopped issue card.' });
     await publish();
     await expect(detail).toContainText(delivery.phase);
+    const outboxAnnouncement = page.locator('[data-inspector-scroll] span[role="status"][aria-atomic="true"]');
+    await expect(outboxAnnouncement).toContainText('Check the stopped issue card.');
+    await expect(outboxAnnouncement).not.toContainText('Reconcile');
     await expect(reply).toHaveCount(0);
     await expect(detail).toContainText('Reply received · earlier delivery stop');
     await expect(detail.getByRole('heading', { name: item.title })).toBeFocused();
@@ -290,11 +293,64 @@ test('a QA reply stays with the original stop across interruption, a second stop
     const queue = page.getByRole('complementary', { name: 'PM queue', exact: true });
     await queue.getByRole('button', { name: 'Brain 1', exact: true }).click();
     await queue.getByRole('button', { name: /^Waiting for the next step/ }).click();
-    await expect(queue.getByRole('region', { name: 'Waiting for the next step' })).toContainText(delivery.phase);
+    const waiting = queue.getByRole('region', { name: 'Waiting for the next step' });
+    await expect(waiting).toContainText(delivery.phase);
+    await expect(waiting).toContainText('Check the stopped issue card.');
+    const pmAnnouncement = queue.locator('span[role="status"][aria-atomic="true"]');
+    await pmAnnouncement.evaluate(region => {
+        region.setAttribute('data-announcements', '0');
+        new MutationObserver(() => {
+            if (region.textContent?.includes('Check the stopped issue card.'))
+                region.setAttribute('data-announcements', String(Number(region.getAttribute('data-announcements')) + 1));
+        }).observe(region, { childList: true, characterData: true, subtree: true });
+    });
+    delivery.phase = 'Waiting · stopped issue card check';
+    await publish();
+    await expect(pmAnnouncement).toContainText('Check the stopped issue card.');
+    await expect(pmAnnouncement).not.toContainText('Reconcile');
+    await expect(pmAnnouncement).toHaveAttribute('data-announcements', '1');
+    job.detail = 'Updated saved verification notes.';
+    await publish();
+    await expect(waiting).toContainText(job.detail);
+    await expect(pmAnnouncement).toHaveAttribute('data-announcements', '1');
     await dock.click();
     await page.getByRole('button', { name: 'With the team 1', exact: true }).click();
     await expect(card).toContainText(delivery.phase);
     await card.click();
     await expect(detail).toContainText('Reply received · earlier delivery stop');
     await expect(reply).toHaveCount(0);
+});
+
+test('saved work refusals explain what to check and keep continuation unavailable', async ({ page, request }) => {
+    const { tickets: [example] } = await (await request.get('/api/office?project=cec')).json();
+    const implementation = { ...example, key: 'CEC-154', pilot: true, stage: 'implement', activity: 'blocked',
+        commit: '', branch: '', worktree: '', prId: 0, blocker: 'Implementation stopped.',
+        results: { implement: { outcome: 'blocked', receipts: [{ action: 'implement', uncertain: true, verified: false }] } } };
+    const plan = { ...example, key: 'CEC-155', pilot: true, stage: 'plan', activity: 'blocked',
+        blocker: 'Saved implementation plan is required', results: { plan: { outcome: 'passed', summary: 'The plan.' } },
+        savedPlanRecoveryFailure: { detail: 'Office artifact reconciliation required; do not rerun the plan.' } };
+    const data = { tickets: [implementation, plan], deliveryQueue: [],
+        workLog: [{ id: 'saved-worker', ticket: implementation.key, stage: 'implement', status: 'failed', provider: 'claude',
+            failure: { category: 'uncertain-effect' } }],
+        outbox: [implementation, plan].map(ticket => ({ id: 'ticket:' + ticket.key + ':' + ticket.stage, role: 'developer',
+            ticket: ticket.key, title: ticket.key + ' needs follow-up', detail: ticket.blocker, status: 'open', url: '', createdAt: '', updatedAt: '' })) };
+    expect((await request.post('/__fixture/snapshot?project=cec', { data })).ok()).toBe(true);
+    await page.route('**/api/jira/saved-implementation?*', route => route.fulfill({
+        json: { available: false, reason: 'Untracked source must be reconciled before copying the draft' },
+    }));
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Open your outbox,/ }).click();
+    await page.getByRole('button', { name: /^Needs your reply/ }).click();
+    const item = (key: string) => page.locator('[data-outbox-item]').filter({ hasText: key });
+    await item(implementation.key).click();
+    const saved = page.locator('[data-saved-implementation-followup]');
+    await saved.getByRole('button', { name: 'Review saved work' }).click();
+    await expect(saved.getByRole('status')).toHaveText('Check the untracked source before copying the draft');
+    await expect(saved.getByRole('button', { name: 'Apply decision' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to Needs your reply' }).click();
+    await item(plan.key).click();
+    const savedPlan = page.locator('[data-saved-plan-followup]');
+    await expect(savedPlan.getByRole('status')).toHaveText('Check the saved plan files before continuing. Do not rerun the plan.');
+    await expect(savedPlan.getByRole('button', { name: 'Check saved plan' })).toBeDisabled();
+    expect(await (await request.get('/__fixture/writes')).json()).toEqual([]);
 });

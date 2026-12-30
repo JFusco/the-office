@@ -29,7 +29,7 @@ function fallbackRecord(state: OfficeSnapshot, projectId: string, itemId: string
 /**
  * Whatever else the Office is asking a person about: open outbox items no other collector reads
  * from their own record, so nothing put in front of Joe is missing from the ledger. Only the
- * item's title is kept. The title is the Office's own wording; the detail can quote a conversation.
+ * item's harness wording is used. The detail can quote a conversation.
  * An item has no stop marker of its own: it is one episode until it is resolved and comes back.
  *
  * A ticket's, an intake review's and the capability summary's items are kept only while stopped work
@@ -70,11 +70,14 @@ export const outboxItems: IncidentCollector = observation => {
         })
         .map(item => {
             const kind = item.id.split(':')[0], record = fallbackRecord(state, projectId, item.id);
+            // Keep the original cause keys when the display wording changes.
+            const causeTitle = kind === 'time' ? 'Reconcile ' + item.ticket + ' hours' :
+                kind === 'backlog-promotion' ? 'Read back ' + item.ticket + ' Ready promotion' : item.title;
             return {
                 // An hours item is in the outbox only while its write is unconfirmed.
                 subject: { projectId, kind: 'outbox', id: item.id, episode: '', stage: kind, stop: record?.stop ?? null, lastWorker: record?.lastWorker ?? '', head: record?.head ?? '', unsettledEffect: kind === 'time' || !!record && touchesUnsettled(unsettled, record.effects) },
                 // A ticket's or review's title is the same template for every one of them; what stopped it is in a detail of unrecorded origin.
-                cause: { source: 'outbox' as const, provider, stage: kind, kind, ...(['ticket', 'assignment'].includes(kind) ? { text: '', author: 'unknown' as const } : { text: normalizeCause(item.title), author: 'harness' as const }) },
+                cause: { source: 'outbox' as const, provider, stage: kind, kind, ...(['ticket', 'assignment'].includes(kind) ? { text: '', author: 'unknown' as const } : { text: normalizeCause(causeTitle), author: 'harness' as const }) },
                 expected: EXPECTED[kind] ?? null,
                 evidence: boundedEvidence(item.title),
                 ...(record ? { absorbs: record.covers.filter(([kind]) => kind === 'worker').map(([kind, id]) => `${projectId}/${kind}/${id}`) } : {}),

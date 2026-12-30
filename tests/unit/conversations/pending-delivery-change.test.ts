@@ -37,8 +37,28 @@ test('the Outbox and PM row name the original comment only for a pending dispatc
     }
     store.putEffect(comment);
     expect(action().title).toBe('GitHub hasn’t confirmed the comment on GH-5');
-    expect(row()).toMatchObject({ group: 'stopped', detail: action().title, next: action().nextAction });
+    expect(row()).toMatchObject({ group: 'stopped', detail: action().title + '. Original run stopped.', next: action().nextAction });
     expect(action().nextAction).toContain('won’t send it again');
+    store.putEffect({ ...comment, id: 'harness:' + job.id + ':issue-close', operation: 'github-issue-close', payload: { issue: 5 } });
+    expect(action().title).not.toContain('GitHub');
+    expect(calls).toEqual([]);
+});
+
+test('an active retry ID requires a settled predecessor and the original operation binding', () => {
+    const { store, job, comment, action, row, calls } = fixture();
+    const retry = { ...comment, id: comment.id + ':retry-1' };
+    store.putEffect(retry);
+    expect(action().title).not.toContain('GitHub');
+    store.putEffect({ ...comment, status: 'rejected' });
+    expect(action().title).not.toContain('GitHub');
+    store.putEffect({ ...comment, status: 'rejected', dispatchedAt: '' });
+    for (const patch of [{ attemptId: 'another' }, { target: comment.target + '0' }, { status: 'verified' }]) {
+        store.putEffect({ ...retry, ...patch } as EffectIntent);
+        expect(action().title).not.toContain('GitHub');
+    }
+    store.putEffect(retry);
+    expect(action().title).toBe('GitHub hasn’t confirmed the comment on GH-5');
+    expect(row().detail).toContain(action().title);
     store.putEffect({ ...comment, id: 'harness:' + job.id + ':issue-close', operation: 'github-issue-close', payload: { issue: 5 } });
     expect(action().title).not.toContain('GitHub');
     expect(calls).toEqual([]);
@@ -46,9 +66,10 @@ test('the Outbox and PM row name the original comment only for a pending dispatc
 
 test('a worker exit cannot imply a write, a scheduled check or an owner', () => {
     const { action, row, store, job, comment } = fixture('validate');
+    job.detail = 'Effect unconfirmed; read back, never resent: The worker stopped during verification.';
     store.putEffect(comment);
     expect(action().title).toBe('GH-5 · The Office couldn’t finish checking this change');
-    expect(row()).toMatchObject({ detail: action().title, next: 'No one is assigned to check where the run stopped.' });
+    expect(row()).toMatchObject({ detail: action().title + '. The worker stopped during verification.', next: 'No one is assigned to check where the run stopped.' });
     expect(row().next).not.toMatch(/GitHub|Morgan|retry|\d\d:/);
     job.stop!.kind = 'authority';
     expect(action().title).toBe('GH-5 needs your decision');
@@ -56,12 +77,13 @@ test('a worker exit cannot imply a write, a scheduled check or an owner', () => 
 
 test('a failed GitHub read names only a lookup for this exact job and revision', () => {
     const { job, action, row } = fixture('draft');
+    job.detail = 'Error: GitHub returned HTTP 503 while reading the issue.';
     job.stop = { at, kind: 'transient', githubFailure: {
         invocation: 'i', failedAt: at, job: job.id, head: job.head, stage: job.stage,
         family: 'read', declaredReadOnly: true, process: 'spawned', providerDispatch: 'unknown',
     } };
     expect(action().title).toBe('GitHub lookup failed for GH-5');
-    expect(row().detail).toBe(action().title);
+    expect(row().detail).toBe(action().title + '. GitHub returned HTTP 503 while reading the issue.');
     job.stop.githubFailure!.head = 'other';
     expect(action().title).toBe('GH-5 delivery stopped at draft PR');
 });

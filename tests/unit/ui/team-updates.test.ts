@@ -78,6 +78,34 @@ test('blocked delivery names its actual running reconciliation worker and shared
  const finished=ticketUpdates(liveTiming(s,100,45000,true,true))[0];expect(finished.summary).not.toContain('elapsed');expect(finished.workerActive).toBe(false);expect(finished.status).toBe('blocked');expect(finished.next).toBe('Next owner: Morgan');expect(s.workLog[0].elapsedMs).toBe(58000);
 });
 
+test('projected stops use the recorded owner and accepted worker only', () => {
+ const next = 'No one is assigned to check where the run stopped.';
+ const candidate = { ...job, stage: 'validate', status: 'blocked', stop: { kind: 'uncertain-effect' } };
+ const s = snapshot([candidate]);
+ const before = snapshot([{ ...candidate, status: 'working' }]);
+ const progress = { state: 'blocked', owner: '', cause: 'The Office couldn’t finish checking this change', next };
+ s.teamQueue = [{ project: 'brain', job: candidate, progress }];
+ expect(ticketUpdates(s)[0]).toMatchObject({ summary: progress.cause, next: 'Next: ' + next });
+ expect(deliveryChanges(before,s)[0]).toContain(next);
+ expect(deliveryChanges(before,s)[0]).not.toContain('Morgan');
+
+ candidate.stop.kind = 'local-qa';
+ candidate.detail = 'Dependency installation failed to start before the major upgrade.';
+ Object.assign(progress, { cause: undefined, next: '' });
+ s.agents = [{ id: 'lead', activity: 'working', ticket: job.key, task: 'GH-263 · Inspecting project files' }];
+ const audit = { id: 'audit', role: 'lead', ticket: job.key, stage: 'validation-readback', status: 'running', elapsedMs: 58000 };
+ s.workLog = [audit];
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: false, summary: candidate.detail, next: '' });
+ expect(deliveryChanges(before,s)[0]).toContain(candidate.detail);
+ expect(deliveryChanges(before,s)[0]).not.toMatch(/Morgan|Sam|test run/);
+
+ Object.assign(progress, { state: 'working', owner: 'Sam', next: 'Await the result of the accepted assignment.', workerId: audit.id });
+ s.workLog.push({ ...audit, id: 'unrelated', elapsedMs: 99000 });
+ expect(ticketUpdates(s)[0]).toMatchObject({ workerActive: true, phase: expect.stringContaining('Sam checks'),
+  summary: expect.stringContaining('58s elapsed') });
+ expect(deliveryChanges(before,s)[0]).toContain('Sam');
+});
+
 test('a completed maintenance run keeps its outcome on Team updates and outranks older finished deliveries',()=>{
  const s=snapshot([{...job,status:'completed',updatedAt:'2026-11-05T00:56:43Z'}]);s.project.repository='JFusco/brain';
  const step=(summary:string)=>({role:'pm',stage:'brain-maintenance',at:'',result:{outcome:'passed',summary,ledger:'',blocker:'',candidates:[],receipts:[{id:'i',action:'create issue',target:'https://github.com/JFusco/brain/issues/337',verified:true,uncertain:false,detail:''}]}});

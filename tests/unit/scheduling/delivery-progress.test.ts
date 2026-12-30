@@ -9,6 +9,7 @@ import type { Store } from '../../../server/store/store';
 import { outboxAction } from '../../../src/conversations/outbox-action';
 import { deliveryQuestion, outboxSummary } from '../../../src/conversations/outbox-summary';
 import type { StageResult, TicketJob, WorkTime } from '../../../src/shared';
+import { deliveryChanges, ticketUpdates } from '../../../src/work/TeamUpdates';
 import { pmQueueItems } from '../../../src/work/pm-queue';
 import { ticketProgress } from '../../../src/work/timeline/ticket-progress';
 import { STOPPED, transientDraft, update } from '../delivery/attempts/retry-fixture';
@@ -247,6 +248,23 @@ test('a published park offers its saved instruction or the current pickup lane a
     check('');
 });
 
+test('a queued pause uses current eligibility even when the previous stop is still saved', () => {
+    const f = fakeGitHub(), { store } = f;
+    const job = f.candidate({ status: 'queued', stage: 'validate', detail: 'Previous worker interrupted.',
+        stop: { kind: 'uncertain-effect', at: STOPPED } });
+    const scheduled: Parameters<typeof views>[1] = [{ work: { projectId: store.project.id, kind: 'delivery', id: job.id },
+        stage: job.stage, eligibility: { state: 'blocked', cause: 'paused', reason: 'Project is paused', owner: 'Morgan', nextCheckAt: null } }];
+    const queued = views(store, scheduled);
+    expect(queued).toMatchObject({ progress: { state: 'blocked', owner: 'Morgan', next: 'Project is paused' },
+        action: { status: 'watching', nextAction: 'Project is paused' }, count: 0 });
+    expect(queued.progress?.cause).toBeUndefined();
+    expect(queued.row.detail).not.toContain('The Office couldn’t finish checking this change');
+    job.status = 'blocked';
+    const stopped = deliveryProgress(store, store.clock.now())(job);
+    expect(stopped).toMatchObject({ owner: '', next: 'No one is assigned to check where the run stopped.' });
+    expect(stopped.cause).toContain('The Office couldn’t finish checking this change');
+});
+
 test('the exact missing remote boundary retry owns the release-marker wait and queue', () => {
     const stop: NonNullable<TicketJob['stop']> = { kind: 'release-marker', at: STOPPED, releaseMarker: {
         reason: 'indeterminate', disposition: 'refusal', paths: [], inventoryPaths: [],
@@ -267,8 +285,20 @@ test('the exact missing remote boundary retry owns the release-marker wait and q
     const chat = new Conversations(store, engine, f.root);
     expect(() => chat.enqueue({ id: crypto.randomUUID(), ticket: action.ticket, actionId: action.id,
         body: 'Can I retry?', deliveryVisit: action.delivery?.visit })).toThrow('The Office is tracking');
+    const nextAt = job.retry!.nextAt;
+    const before = { ...store.state, coordination: { ...store.state.coordination!, jobs: [{ ...job, status: 'working' as const }] } };
+    const update = () => {
+        const snapshot = { ...store.state, teamQueue: deliveryTeamQueue(store, []) };
+        return { row: ticketUpdates(snapshot).find(row => row.key === job.key), toast: deliveryChanges(before, snapshot).join(' ') };
+    };
+    expect(update().row).toMatchObject({ status: 'retrying', next: expect.stringContaining('publication retry') });
+    expect(update().toast).toContain('publication retry');
     job.retry!.binding!.stop = new Date(now.getTime() - 1000).toISOString();
     expect(views(store).progress).toMatchObject({ decision: true });
+    expect(job.retry!.nextAt).toBe(nextAt);
+    expect(update().row?.status).toBe('blocked');
+    expect(update().row?.next).not.toContain('publication retry');
+    expect(update().toast).not.toContain('publication retry');
     job.retry!.binding!.stop = STOPPED;
     now = new Date(Date.parse(job.retry!.nextAt) + 1000);
     reconcileReadRetries(store, now);

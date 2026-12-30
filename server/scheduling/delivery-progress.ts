@@ -44,7 +44,8 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
             ({ ...progress('blocked', 'Needs your decision · ' + stage, owner, next), decision: true });
         if (mergeApprovalActionable(job)) return decision('Review PR #' + job.pr);
         if (accepted && worker)
-            return progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' check' : ''), ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.');
+            return { ...progress('working', 'Working · ' + stage + (worker.stage.endsWith('-readback') ? ' check' : ''),
+                ROLE_NAMES[worker.role], 'Await the result of the accepted assignment.'), workerId: worker.id };
         const recovery = request?.status === 'queued' ? recoveryEligibility?.(request.id, request.action) : undefined;
         if (recovery?.state === 'waiting')
             return progress('waiting', 'Waiting · ' + stage, recovery.owner || 'Office', recovery.reason);
@@ -59,14 +60,15 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
         const binding = job.retry?.binding;
         const pending = deliveryRetryPending(job, now, retries) && !job.retry?.exhausted &&
             (!binding || binding.stop === job.stop?.at && !bindingChanged(job, binding));
-        const timedRetry = pending && Number.isFinite(Date.parse(job.retry?.nextAt || ''));
+        const retryAt = job.retry?.nextAt;
+        const timedRetry = pending && retryAt && Number.isFinite(Date.parse(retryAt));
         const markerRetry = !job.parked?.published && retryableMarkerStop(job.stop) && binding?.mode === 'draft' &&
             pending && (timedRetry || queuedRetry(job));
         const stopped = ['blocked', 'interrupted', 'watching'].includes(job.status);
         if (!provider && !markerRetry && (eligibility?.cause === 'needs-decision' || stopped && stopCause(job) === 'needs-decision'))
             return decision(publishedParkAction(job, parkPickup(store.state)) || (!stopped && eligibility?.reason || ''));
         if (timedRetry)
-            return progress('waiting', 'Waiting · automatic retry of ' + stage, 'Office', deliveryAction(job));
+            return { ...progress('waiting', 'Waiting · automatic retry of ' + stage, 'Office', deliveryAction(job)), retryAt };
         const frozen = repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, reads);
         if (frozen) return progress('waiting', 'Waiting · harness repair', 'Office', 'Monitor repair ' + frozen.issue.url);
         if (writer) return progress(writer.queuedWait ? 'waiting' : 'blocked', writer.phase, writer.owner, writer.next);
@@ -84,8 +86,9 @@ export function deliveryProgress(store: Store, now: Date, recoveryEligibility?: 
         if (job.status === 'queued' && (!queuedRetry(job) || pending) && eligibility?.state !== 'blocked')
             return progress('queued', 'Queued · ' + stage, 'Office', 'Await worker acceptance.');
         const queuedBlock = job.status === 'queued' && eligibility?.state === 'blocked' ? eligibility : undefined;
-        const change = pendingChange(job), instruction = stopInstruction(job, change);
-        return { ...progress('blocked', 'Stopped · ' + stage, queuedBlock?.owner || '', next || queuedBlock?.reason || instruction || ''),
+        const change = stopped ? pendingChange(job) : undefined;
+        const instruction = stopped ? stopInstruction(job, change) : undefined;
+        return { ...progress('blocked', 'Stopped · ' + stage, queuedBlock?.owner || '', queuedBlock?.reason || next || instruction || ''),
             ...(instruction && { cause: stoppedDeliveryTitle(job, change) }) };
     };
 }

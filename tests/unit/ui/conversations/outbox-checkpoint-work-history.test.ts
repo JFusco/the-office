@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import { projectOutbox } from '../../../../server/conversations/outbox';
 import { coordination } from '../../../../server/scheduling/coordination';
 import { initialSnapshot, Store } from '../../../../server/store/store';
 import { checkpointWorkHistory } from '../../../../src/conversations/checkpoint-work-history';
@@ -33,6 +34,26 @@ function render(snapshot: OfficeSnapshot, initialId?: string): string {
     snapshot, initialId, sendMessage: async () => { throw Error('No chat expected'); },
   }));
 }
+
+test('projected checkpoints keep exact work-history binding and show a plain instruction', () => {
+  const saved = checkpoint('catalog', '2026-12-01', 'Read back the saved catalog.');
+  for (const runId of ['', 'linked-run']) {
+    const entry = { ...saved, runId };
+    const snapshot = { ...initialSnapshot(), coordination: { ...coordination(), checkpoints: [entry] },
+      maintenance: { runs: runId ? [{ id: runId, status: 'completed', stage: 'review' } as MaintenanceRun] : [],
+        lastDaily: '', lastWeekly: '', ledger: '' } };
+    snapshot.outbox = projectOutbox(snapshot);
+    expect(snapshot.outbox.find(item => item.id === 'checkpoint:catalog')?.detail).toBe(saved.detail);
+    for (const id of [undefined, 'checkpoint:catalog']) {
+      const html = render(snapshot, id);
+      expect(html).toContain(runId ? 'The linked maintenance run is marked completed.' : held);
+      expect(html).toContain('Check the saved catalog.');
+      expect(html).not.toContain(retryGuidance);
+      expect(html).not.toContain(saved.detail);
+    }
+    expect(entry.detail).toBe(saved.detail);
+  }
+});
 
 test('the older exact checkpoint keeps the same Outbox guidance after its only worker record is lost to a cold restore', () => {
   const directory = mkdtempSync(join(tmpdir(), 'office-outbox-checkpoint-'));

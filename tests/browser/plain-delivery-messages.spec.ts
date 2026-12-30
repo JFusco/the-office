@@ -29,6 +29,7 @@ test('a stopped test, failed lookup and historical receipt stay distinct in the 
     await pm.getByRole('button', { name: /^Stopped · needs follow-up/ }).click();
     const stopped = pm.getByRole('region', { name: 'Stopped · needs follow-up' });
     await expect(stopped).toContainText(cause);
+    await expect(stopped).toContainText('The browser closed.');
     await expect(stopped).toContainText(progress.next);
     await expect(stopped).not.toContainText(/GitHub hasn’t confirmed|Morgan ·|retry at/);
     await page.getByRole('button', { name: /^Open your outbox,/ }).click();

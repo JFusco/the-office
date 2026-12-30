@@ -6,7 +6,7 @@ import { subjectLabel } from '../office/without-identifiers';
 import type { WriterRecoveryView } from '../contracts/writer-restart';
 import type { OfficeSnapshot, AssignmentReview, TicketJob } from '../shared';
 import { waitingForCIRepair, deliveryLabel, readinessWait, maintenanceIssue, parkedProviderWait } from './work-summary';
-import { readableBlocker, readableCause, readablePreview } from './readable-blocker';
+import { joinSentences, readableBlocker, readableCause, readablePreview } from './readable-blocker';
 import { deliveryAction, intakeAction, maintenanceAction } from './recorded-action';
 import { localJiraStop } from './jira-stop-announcement';
 import { parkPickup } from './park-pickup';
@@ -140,7 +140,9 @@ export function pmQueueItems(snapshot: OfficeSnapshot) {
             row.writerRecovery = delivery.writerRecovery;
         row.next = progress.next;
         const detail = delivery.job.status === 'working' && progress.state !== 'working' ? '' : row.detail;
-        row.detail = [progress.cause || detail, progress.operation].filter(Boolean).join(' ');
+        row.detail = progress.cause
+            ? joinSentences([readableCause([progress.cause, detail], Number.POSITIVE_INFINITY, progress.next), progress.operation])
+            : [detail, progress.operation].filter(Boolean).join(' ');
     }
     // Keep the originating blocker alongside the current dependency or read-back action.
     for (const row of rows) {
