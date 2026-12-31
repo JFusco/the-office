@@ -1,4 +1,5 @@
 import { observeAutomationMerge } from '../../../../../server/delivery/readiness/automation-merge';
+import { projectOutbox } from '../../../../../server/conversations/outbox';
 import { passingResult } from '../../support/marker-records';
 import { Coordinator } from '../../../../../server/scheduling/coordination';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
@@ -236,10 +237,8 @@ test.each([
     expect(current.status).toBe('blocked');
 });
 
-test('a proven stale parent goes to bot observation without granting validation or sending a write', async () => {
-    const { job, pr, live, delivery, state, observe } = validation();
+function staleParent({ job, pr, live, delivery }: ReturnType<typeof validation>) {
     live.first = BASE;
-    job.stoppedCard!.validation = { head: HEAD, merge: '0'.repeat(40), adoption: 'adopt', nextAt: '2000-01-01' };
     job.prUrl = 'https://github.com/' + delivery.store.project.repository + '/pull/200';
     Object.assign(pr, { html_url: job.prUrl, merged_at: null, updated_at: '2026-12-28T00:00:00Z',
         merged: false, mergeable_state: 'clean' });
@@ -251,6 +250,12 @@ test('a proven stale parent goes to bot observation without granting validation 
         if (path === 'pulls/200') return pr;
         return api(path);
     };
+}
+
+test('a proven stale parent goes to bot observation without granting validation or sending a write', async () => {
+    const f = validation(), { job, state, observe } = f;
+    staleParent(f);
+    job.stoppedCard!.validation = { head: HEAD, merge: '0'.repeat(40), adoption: 'adopt', nextAt: '2000-01-01' };
     await observe();
     expect(job.status, job.detail).toBe('watching');
     expect(job.stage).toBe('merge');
@@ -258,17 +263,78 @@ test('a proven stale parent goes to bot observation without granting validation 
     expect(state.mutations).toEqual([]);
 });
 
-test.each(['same', 'later human', 'offline'])('major merge rechecks the saved automatic return (%s)', async mode => {
-    const { job, store, delivery, pr, revision, state } = validation();
-    job.stage = 'merge';
+test.each(['same', 'later human', 'moves during refresh', 'review resumed', 'offline'])('major merge rechecks the saved automatic return (%s)', async mode => {
+    const f = validation(), { job, store, delivery, pr, revision, state } = f;
     const card = job.stoppedCard!;
-    Object.assign(card, { stage: 'merge', phase: 'released', stop: stoppedAt(job),
-        automationReturn: { event: 'bot', block: 'old', revision: 'auto' } });
+    card.phase = 'released';
+    card.automationReturn = { event: 'bot', block: 'old', revision: 'auto' };
+    if (mode === 'review resumed') card.humanMoved = true;
+    const originalStop = card.stop;
+    Object.assign(job, { stage: 'merge', status: 'watching' });
+    delete job.stop;
+    staleParent(f);
     revision.mockResolvedValue({ option: 's', revision: mode === 'same' ? 'auto' : 'later' });
+    if (mode === 'moves during refresh') revision.mockResolvedValueOnce({ option: 's', revision: 'auto' });
     if (mode === 'offline') revision.mockRejectedValue(Error('offline'));
     await observeAutomationMerge(delivery, job, pr);
-    expect(job.status).toBe(mode === 'same' ? 'queued' : 'blocked');
-    expect(!!card.humanMoved).toBe(mode === 'later human');
+    const moved = mode === 'review resumed' || mode === 'later human' || mode === 'moves during refresh';
+    expect(job.status).toBe(moved ? 'blocked' : mode === 'same' ? 'queued' : 'watching');
+    expect(revision).toHaveBeenCalledTimes(mode === 'review resumed' ? 0 : mode === 'same' || mode === 'moves during refresh' ? 2 : 1);
+    if (moved) {
+        expect(job.detail).toMatch(/A person changed.*Operator preparation is required/);
+        expect(job.stop).toMatchObject({ kind: 'unclassified', at: expect.any(String) });
+        expect(card.humanMoved).toBe(true);
+        expect(card.stop).toBe(stoppedAt(job));
+        expect(card.stop).not.toBe(originalStop);
+        expect(projectOutbox(store.state)).toContainEqual(expect.objectContaining({ id: 'ticket-job:' + job.id, status: 'open' }));
+    } else expect(card.humanMoved).toBeUndefined();
+    await scheduleStoppedCards(store);
+    expect(job.stoppedCard).toBe(card);
+    expect(card.phase).toBe('released');
+    expect(store.state.coordination!.adoptions![0].redos ?? []).toHaveLength(mode === 'same' ? 1 : 0);
     expect(store.state.coordination?.requests ?? []).toHaveLength(0);
+    expect(state.mutations).toEqual([]);
+    if (moved) {
+        const saved = f.reopen().delivery.jobs[0];
+        expect(saved.stoppedCard).toEqual(card);
+        expect(saved.stop).toEqual(job.stop);
+    }
+});
+
+test.each(['unchanged', 'moved', 'missing proof'])('prepared major stale refresh with %s return evidence', async mode => {
+    const f = validation(), { job, store, engine, execute, delivery, pr, revision, state } = f;
+    const card = job.stoppedCard!;
+    card.phase = 'released';
+    card.validation = { head: HEAD, merge: pr.merge_commit_sha, adoption: 'adopt' };
+    if (mode !== 'missing proof') card.automationReturn = { event: 'bot', block: 'old', revision: 'auto' };
+    const proof = card.automationReturn;
+    new Coordinator(store, engine, execute).preparePR(job.key);
+    expect(card.validation).toBeUndefined();
+    expect(card.automationReturn).toBe(proof);
+    Object.assign(job, { stage: 'merge', status: 'watching' });
+    staleParent(f);
+    revision.mockResolvedValue({ option: 's', revision: mode === 'moved' ? 'later' : 'auto' });
+    const observe = observeAutomationMerge(delivery, job, pr);
+    if (mode === 'missing proof') await expect(observe).rejects.toThrow('A verified original lane receipt is required');
+    else await observe;
+    expect(job.status).toBe(mode === 'unchanged' ? 'queued' : mode === 'moved' ? 'blocked' : 'watching');
+    expect(card.humanMoved).toBe(mode === 'moved' ? true : undefined);
+    expect(store.state.coordination!.adoptions![0].redos ?? []).toHaveLength(mode === 'unchanged' ? 1 : 0);
+    expect(store.state.coordination?.requests ?? []).toHaveLength(0);
+    expect(state.mutations).toEqual([]);
+});
+
+test('a later person move protects the card without replacing an interruption', async () => {
+    const { job, delivery, pr, revision, state } = validation();
+    job.stage = 'merge';
+    job.status = 'interrupted';
+    const prior = structuredClone(job.stop), detail = job.detail;
+    Object.assign(job.stoppedCard!, { phase: 'released', automationReturn: { event: 'bot', block: 'old', revision: 'auto' } });
+    revision.mockResolvedValue({ option: 's', revision: 'changed' });
+    await observeAutomationMerge(delivery, job, pr);
+    expect(job.stoppedCard?.humanMoved).toBe(true);
+    expect(job.status).toBe('interrupted');
+    expect(job.detail).toBe(detail);
+    expect(job.stop).toEqual(prior);
     expect(state.mutations).toEqual([]);
 });

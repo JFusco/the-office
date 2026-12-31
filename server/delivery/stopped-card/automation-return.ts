@@ -1,4 +1,5 @@
 import { assertDraftLane } from './lane-receipt';
+import { stoppedAt } from './eligible';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
@@ -55,19 +56,44 @@ export async function automationReturn(store: Store, execute: Execute, job: Tick
 }
 
 /** A later human move supersedes the automatic return, even if it ends in the same lane. */
-export async function currentAutomaticReturn(store: Store, execute: Execute, job: TicketJob) {
+export function observeAutomaticReturn(store: Store, execute: Execute, job: TicketJob) {
     const card = job.stoppedCard, saved = card?.automationReturn;
-    if (!card || !saved) return true;
-    if (card.humanMoved) return false;
-    try {
-        await assertDraftLane(store, job, execute, true);
-        return job.stoppedCard === card && card.automationReturn === saved && !card.humanMoved;
-    } catch (error) {
-        if (job.stoppedCard === card && card.automationReturn === saved &&
-            error instanceof Error && error.message === 'A person changed the stopped issue card') {
-            card.humanMoved = true;
-            store.save();
+    const { status } = job, stop = stoppedAt(job);
+    const current = () => job.stoppedCard === card && card?.automationReturn === saved &&
+        job.status === status && stoppedAt(job) === stop && store.state.coordination?.jobs?.includes(job);
+
+    function recordMove() {
+        if (!card || !saved || !current()) return;
+        if (job.status === 'watching') {
+            job.status = 'blocked';
+            job.stop = { kind: 'unclassified', at: store.clock.now().toISOString() };
+            job.detail = 'A person changed the stopped issue card. Operator preparation is required.';
         }
-        return false;
+        card.humanMoved = true;
+        card.stop = stoppedAt(job);
+        store.save();
     }
+
+    function stopOnMove(error: unknown) {
+        if (!card || !saved || !(error instanceof Error) || error.message !== 'A person changed the stopped issue card') return false;
+        recordMove();
+        return true;
+    }
+
+    async function recheck() {
+        if (!card || !saved) return true;
+        if (card.humanMoved) {
+            if (status === 'watching') recordMove();
+            return false;
+        }
+        try {
+            await assertDraftLane(store, job, execute, true);
+            return !!current() && !card.humanMoved;
+        } catch (error) {
+            stopOnMove(error);
+            return false;
+        }
+    }
+
+    return { recheck, stopOnMove };
 }

@@ -3,7 +3,8 @@ import { digest } from '../store/readback-evidence';
 import { lstatSync, readdirSync } from 'node:fs';
 import { codexHome } from '../telemetry/codex-rollout-file';
 import { findOfflineCodexSession, MissingOfflineSession } from '../workers/offline-codex-session';
-import type { MaintenanceRun } from '../../src/shared';
+import type { MaintenanceRun, Receipt } from '../../src/shared';
+import type { FollowUpEvidence } from '../../src/contracts/follow-up-operations';
 import { cmsSourceCoverageProject } from '../../src/contracts/cms-source-coverage';
 import type { Store } from '../store/store';
 import { handsOff } from '../delivery/harness/scope';
@@ -54,6 +55,17 @@ function missingArchive(worker: NonNullable<Store['state']['workLog']>[number]) 
     } catch (error) { return error instanceof MissingOfflineSession; }
 }
 
+function receiptMatchesCall(repository: string, call: FollowUpEvidence['calls'][number], receipt: Receipt) {
+    const { issue, action, objectId } = call;
+    if (!issue || !Number.isSafeInteger(issue) || issue < 1) return false;
+    const issueUrl = `https://github.com/${repository}/issues/${issue}`;
+    if (action === 'issue-comment') return !!objectId && /^[1-9]\d*$/.test(objectId) &&
+        receipt.action === `Issue comment on #${issue}` && receipt.target === `${issueUrl}#issuecomment-${objectId}`;
+    // The existing board receipt identifies the affected issue and includes the resulting lane.
+    return action === 'board-status' && receipt.target === issueUrl &&
+        receipt.action.startsWith(`Board status on #${issue} (`) && receipt.action.endsWith(')');
+}
+
 function historical(store: Store, run: MaintenanceRun) {
     const read = run.followUpReadback, id = run.id;
     const workers = store.state.workLog?.filter(w => w.requestId === id && w.stage === 'follow-up') ?? [];
@@ -68,10 +80,13 @@ function historical(store: Store, run: MaintenanceRun) {
         if (inventory.projectId !== store.project.id || inventory.repository !== store.project.repository ||
             inventory.runId !== id || inventory.claimId !== worker.claimId || inventory.sessionId !== worker.sessionId ||
             inventory.calls.length !== read.receipts.length) return false;
-        const ids = new Set(read.receipts.map(r => r.id));
-        for (const call of inventory.calls)
-            if (!['issue-comment', 'board-status'].includes(call.action) ||
-                !ids.delete(digest([id, worker.id, call.callId]))) return false;
+        const receipts = new Map(read.receipts.map(r => [r.id, r]));
+        if (receipts.size !== read.receipts.length) return false;
+        for (const call of inventory.calls) {
+            const receiptId = digest([id, worker.id, call.callId]), receipt = receipts.get(receiptId);
+            if (!receipt || !receiptMatchesCall(inventory.repository, call, receipt)) return false;
+            receipts.delete(receiptId);
+        }
     } else if (read.receipts.length) return false;
     return !store.db.prepare(`SELECT 1 FROM effects WHERE status NOT IN ('verified','rejected') AND
         (work_key=? OR json_extract(body,'$.work.id')=? OR json_extract(body,'$.attemptId') IN (?,?)) LIMIT 1`)

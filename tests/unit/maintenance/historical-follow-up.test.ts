@@ -3,7 +3,7 @@ import { mkdirSync, renameSync } from 'node:fs';
 import { codexHome } from '../../../server/telemetry/codex-rollout-file';
 import { afterEach, expect, test } from 'vitest';
 import { appendFileSync, unlinkSync } from 'node:fs';
-import { cleanup, interrupted } from './follow-up-fixture';
+import { cleanup, comment, interrupted } from './follow-up-fixture';
 import { currentOutbox } from '../../../server/conversations/current-outbox';
 import { historicalReader, nextHistoricalFollowUp } from '../../../server/maintenance/historical-follow-up';
 import { enqueueRequest, executeRequest } from '../../../server/scheduling/requests';
@@ -11,16 +11,26 @@ import { withAssignment } from '../../../server/workers/assignment-context';
 
 afterEach(cleanup);
 
-test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampered', 'worker effect', 'prior read', 'interrupted', 'archived', 'bad directory', 'lost receipt', 'wrong project'])('check superseded work once without replaying a worker (%s)', async mode => {
-    const f = await interrupted([17]), { store } = f, run = f.current();
+const conflictingRead = ['lost receipt', 'wrong project', 'wrong issue', 'wrong comment', 'wrong board issue', 'wrong action'];
+
+test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampered', 'worker effect', 'prior read',
+    'interrupted', 'archived', 'bad directory', ...conflictingRead])('check superseded work once without replaying a worker (%s)', async mode => {
+    const priorRead = mode === 'prior read' || conflictingRead.includes(mode);
+    const f = await interrupted(priorRead ? [17, 'board'] : [17]), { store } = f, run = f.current();
     store.state.coordination!.enabled = true;
     expect(nextHistoricalFollowUp(store)).toBeUndefined();
     store.state.maintenance!.runs.push({ ...run, id: 'later', status: 'completed', stage: 'complete',
         requestedAt: new Date(Date.parse(run.requestedAt) + 86400000).toISOString() });
-    if (['prior read', 'lost receipt', 'wrong project'].includes(mode)) {
+    if (priorRead) {
         await f.check(); f.execute.mockClear();
+        const receipts = run.followUpReadback!.receipts;
+        expect(receipts.map(r => r.verified && !r.uncertain)).toEqual([true, true]);
         if (mode === 'lost receipt') run.followUpReadback!.receipts = [];
         if (mode === 'wrong project') run.followUpEvidence!.projectId = 'unrelated';
+        if (mode === 'wrong issue') run.followUpEvidence!.calls[0].issue = 18;
+        if (mode === 'wrong comment') receipts[0].target = comment(17, f.stamp).html_url.replace('1017', '1018');
+        if (mode === 'wrong board issue') receipts[1].target = comment(18, f.stamp).issue_url.replace('api.github.com/repos', 'github.com');
+        if (mode === 'wrong action') receipts[0].action = 'Board status on #17 (In review)';
     }
     if (mode === 'archived' || mode === 'bad directory') {
         delete run.followUpEvidence;
@@ -59,7 +69,7 @@ test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampere
     if (mode !== 'changed stage') {
         expect(f.current().status).toBe('blocked');
         const action = currentOutbox(f.store).find(row => row.id === 'maintenance:' + run.id);
-        expect(action?.status).toBe(['unsettled', 'tampered', 'worker effect', 'archived', 'bad directory', 'lost receipt', 'wrong project'].includes(mode) ? 'open' : 'watching');
+        expect(action?.status).toBe(['unsettled', 'tampered', 'worker effect', 'archived', 'bad directory', ...conflictingRead].includes(mode) ? 'open' : 'watching');
         if (mode === 'missing archive') expect(action?.detail).toContain('No changes can be confirmed');
     }
 });

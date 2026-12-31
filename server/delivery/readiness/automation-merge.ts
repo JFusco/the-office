@@ -8,7 +8,7 @@ import { majorOwner, needsMajorReview, replacementHead, watchReplacement } from 
 import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
-import { currentAutomaticReturn } from '../stopped-card/automation-return';
+import { observeAutomaticReturn } from '../stopped-card/automation-return';
 import { adoptionFor, restoreRedos } from '../repairs/bot-redo/ledger';
 import { LinkObservationConflict } from '../repairs/bot-redo/link-wait';
 import { digest } from '../../store/readback-evidence';
@@ -82,8 +82,9 @@ export async function routeAutomationMerge(delivery: GitHubDelivery, job: Ticket
  * head and its bot-owned redo are observed first (`automation-conflict.ts`).
  */
 export async function observeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, pr: any) {
-    if (majorBranch(job.branch) && !pr.merged_at && (currentHumanStop(job) ||
-        !await currentAutomaticReturn(delivery.store, delivery.execute, job))) {
+    const returned = majorBranch(job.branch) && !pr.merged_at
+        ? observeAutomaticReturn(delivery.store, delivery.execute, job) : undefined;
+    if (returned && (currentHumanStop(job) || !await returned.recheck())) {
         const record = adoptionFor(delivery.store, job);
         if (record) {
             restoreRedos(delivery.store, record);
@@ -92,7 +93,10 @@ export async function observeAutomationMerge(delivery: GitHubDelivery, job: Tick
         return true;
     }
     const mayMerge = harnessMayMerge(delivery.store);
-    const conflict = mayMerge ? await observeAutomationConflict(delivery, job, pr) : null;
+    const conflict = mayMerge ? await observeAutomationConflict(delivery, job, pr).catch(error => {
+        if (returned?.stopOnMove(error)) return true;
+        throw error;
+    }) : null;
     if (conflict !== null) return conflict;
     if (!nativeLinked(pr)) throw new Error('PR is not natively linked to this exact project issue');
     if (!mayMerge) return false;
