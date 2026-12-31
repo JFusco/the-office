@@ -1,3 +1,4 @@
+import { scopeMatches } from './returned-links';
 import type { ContextProject } from './session-context-file';
 import { claudeSessions } from './claude-session-inventory';
 export { claudeSessions } from './claude-session-inventory';
@@ -148,7 +149,7 @@ export class SessionBridge {
   const titleMatch=new RegExp(`\\b${key.replace(/[-]/g,'[-]')}(?![a-z0-9])|#${number}(?![0-9])|/issues/${number}(?![0-9])`,'i');
   const branchMatch=new RegExp(`(?:^|/)(?:[a-z][a-z0-9]*[-_])?${number}(?:[-_/]|$)`,'i');
   const prs=(store.state.coordination?.jobs||[]).filter(job=>job.key===key&&job.pr&&job.status!=='cancelled').map(job=>job.pr);
-  const matches=number!==undefined?sessions.filter(s=>s.status!=='idle'&&(s.ticket?s.ticket===key:s.context?.scopes.some(scope=>scope.project===store.project.id&&(scope.issues.includes(Number(number))||scope.prs.some(pr=>prs.includes(pr))))||((s.project===store.project.id||resolve(s.cwd)===resolve(store.project.repo))&&(titleMatch.test(s.title)||branchMatch.test(s.branch))))):[];
+  const matches=number!==undefined?sessions.filter(s=>s.status!=='idle'&&(s.ticket?s.ticket===key:s.context?.scopes.some(scope=>scope.project===store.project.id&&scopeMatches(s,scope,store.project.repo,Number(number),prs))||((s.project===store.project.id||resolve(s.cwd)===resolve(store.project.repo))&&(titleMatch.test(s.title)||branchMatch.test(s.branch))))):[];
   const complete=this.current.complete&&fresh;
   const direct=(s:LiveSession)=>s.ticket?s.ticket===key:(s.project===store.project.id||resolve(s.cwd)===resolve(store.project.repo))&&(titleMatch.test(s.title)||branchMatch.test(s.branch));
   const owns=(s:LiveSession)=>direct(s)||s.context?.scopes.some(scope=>scope.project===store.project.id&&scope.evidence.some(e=>e.kind==='command'&&(e.issue===Number(number)||!!e.pr&&prs.includes(e.pr))));

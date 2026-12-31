@@ -22,7 +22,8 @@ import { assertAutomationEffects } from '../automation-effects';
 import { automationMergePolicy } from '../automation-merge';
 import { checksReadAgain, currentMergeChecks } from '../github-check-selection';
 import { harnessMayMerge } from '../merge-ceiling';
-import { majorCandidate, majorOwner } from './candidate';
+import { landedRepairs, reviewedBase, touchesUpgrade } from './landed-repair';
+import { majorCandidate, majorOwner, replacementHead } from './candidate';
 import { CandidateMismatch } from './candidate-proof';
 import { beforeMajorQA, mismatch, repeatedMajorStop } from './recheck';
 import { validationOwnershipRefusal } from './validation-return';
@@ -34,7 +35,7 @@ function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
     if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
     const correction = selectionReturn(store, job);
-    if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap') return false;
+    if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap' && correction?.stage !== 'major-repair-return') return false;
     const selection = !!correction || !!installerReturn(store, job) || !stop && baseRefusal(store, job);
     if (!selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
@@ -59,7 +60,7 @@ function eligible(delivery: GitHubDelivery, job: TicketJob) {
     } catch { return false; }
 }
 
-/** Recheck the candidate before tests, including an authenticated stale-base selection. Never accept a replacement head, run a repair or return a card here. */
+/** Recheck the candidate before tests, including an authenticated stale-base selection. Only a landed repair may rebind to a verified replacement. Never write the branch or card here. */
 export async function recheckMajorValidation(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, stop = job.stop;
     const last = job.stoppedCard?.selectionCheck;
@@ -68,7 +69,10 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
     const installer = installerReturn(store, job);
     const retry = installer?.step ?? selectionReturn(store, job);
     let returned: TicketJob['steps'][number] | undefined;
-    const identity = () => digest([job, store.project, adoptionFor(store, job)]);
+    const repair = retry?.stage === 'major-repair-return';
+    const repairs = () => repair ? landedRepairs(store, job) : [];
+    const identity = () => digest([job, store.project, adoptionFor(store, job), repairs()]);
+    let head = job.head;
     const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
         (installer ? digest(installerReturn(store, job) ?? null) === digest(installer)
             : !retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
@@ -78,17 +82,24 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         if (!nativeLinked(pr)) throw Error('PR is not natively linked to this exact project issue');
         merge = pr.merge_commit_sha || '';
         reason = 'Pin Courier verification unavailable';
-        if (pr.head?.sha !== job.head || pr.head?.ref !== job.branch) {
+        if (repair && !job.mergeAuthorization && replacementHead(delivery, job, pr)) head = pr.head.sha;
+        const subject = head === job.head ? job : { ...job, head };
+        if (pr.head?.sha !== head || pr.head?.ref !== job.branch) {
             reason = 'Head or branch changed';
             throw Error(reason);
         }
-        majorOwner(delivery, job, pr, await automationMergePolicy(delivery, job, pr));
+        majorOwner(delivery, job, pr, await automationMergePolicy(delivery, subject, pr));
         reason = 'Current head checks unavailable';
-        await currentMergeChecks(delivery, job, pr);
+        await currentMergeChecks(delivery, subject, pr);
         reason = 'Candidate evidence unavailable';
         let refresh = false;
         try {
-            const input = await majorCandidate(delivery, job, pr);
+            const input = await majorCandidate(delivery, subject, pr);
+            if (repair) {
+                reason = 'Waiting for a completed repair on the affected paths';
+                const base = reviewedBase(store, job);
+                if (!base || input.base === base || !await touchesUpgrade(delivery, input, repairs())) throw Error(reason);
+            }
             if (installer && !isDeepStrictEqual(input, installer.input)) throw Error(reason);
             if (retry) {
                 const next = majorNext(store, job, input);
@@ -97,7 +108,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             }
         }
         catch (error) {
-            if (installer || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
+            if (repair || installer || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
                 !await stalePublisher(delivery, job, pr, true)) throw error;
             refresh = true;
         }
@@ -148,6 +159,11 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         return;
     }
     if (returned) {
+        if (job.head !== head) {
+            job.head = head;
+            delete job.reviewContext;
+            delete job.reviewInputSha256;
+        }
         job.steps.push(returned);
         job.stage = 'validate';
         delete job.stop;

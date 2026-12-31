@@ -24,7 +24,7 @@ test('reasoning and other repository numbers are excluded; returned URLs are ref
         row('response_item', { type: 'reasoning', text: 'https://github.com/Joe/cms/issues/142' }),
         row('response_item', { type: 'function_call_output', output: 'https://github.com/Joe/cms/issues/142' }),
     ].join('\n');
-    expect(sessionScope(raw, 'outside', projects).scopes).toEqual([{ project: 'cms', issues: [142], prs: [], evidence: [{ at: '2026-11-08T19:34:03Z', reference: 'github.com/Joe/cms/issues/142', kind: 'reference', issue: 142 }] }]);
+    expect(sessionScope(raw, 'outside', projects).scopes).toEqual([{ project: 'cms', issues: [142], prs: [], returnedOnly: { issues: [142], prs: [] }, evidence: [{ at: '2026-11-08T19:34:03Z', reference: 'github.com/Joe/cms/issues/142', kind: 'reference', issue: 142 }] }]);
 });
 test('new turns drop historical ticket ownership; completed turns keep context without active ownership', () => {
     const old = [meta, start, call('gh api repos/Joe/cms/issues/142')];
