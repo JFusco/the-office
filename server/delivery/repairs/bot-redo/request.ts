@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { stalePinCourier, assertRefreshOwner } from './stale-publisher';
+import { staleBotPublisher, assertRefreshOwner } from './stale-publisher';
 import { executeGitHubWrite } from '../../../github/identity/write-boundary';
 import { savedAuthor } from '../../../github/identity/office-authors';
 import { requireDeliveryAuthority } from '../../harness/delivery-authority';
@@ -73,7 +73,7 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
         }
         assertAutomationEffects(store, job); waitOnBot(job, waitingDetail(job, redo)); return true;
     }
-    const proof = pr.mergeable === false ? undefined : await stalePinCourier(delivery, job, pr, record);
+    const proof = pr.mergeable === false ? undefined : await staleBotPublisher(delivery, job, pr, record);
     if (pr.mergeable !== false && !proof) return false;
     if (store.state.draining) { waitOnBot(job, `Office is draining; the ${bot} redo for PR #${job.pr} is requested on a later claim.`); return true; }
     requireDeliveryAuthority(store, job);
@@ -124,7 +124,7 @@ export async function requestBotRedo(delivery: GitHubDelivery, job: TicketJob, p
                     throw new Error('The conflicted bot PR changed before its redo request');
                 assertRedoRoute(last, sent);
                 if (proof) {
-                    if (!isDeepStrictEqual(proof, await stalePinCourier(delivery, job, last, record)))
+                    if (!isDeepStrictEqual(proof, await staleBotPublisher(delivery, job, last, record)))
                         throw Error('Publisher test merge changed before the rebase request');
                     const final = await delivery.verifyPR(job, true);
                     if (!stillBound(final, sent, true) || final.html_url !== last.html_url ||

@@ -2,7 +2,7 @@ import { majorBranch } from '../intake/dependency-bots/major-lane';
 import { freezeReads } from '../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { projectPolicy } from '../../office/project-policy';
-import { stalePinCourier, assertRefreshOwner } from '../repairs/bot-redo/stale-publisher';
+import { staleBotPublisher, assertRefreshOwner } from '../repairs/bot-redo/stale-publisher';
 import { assertAutomationEffects } from './automation-effects';
 import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { adoptionFor, botOf, redoOf } from '../repairs/bot-redo/ledger';
@@ -30,7 +30,7 @@ export async function observeAutomationConflict(delivery: GitHubDelivery, job: T
     if (pr.state !== 'open' || pr.merged_at || pr.draft || !nativeLinked(pr)) return null;
     const stale = pr.mergeable !== false;
     const staleHeld = () => {
-        if (adoptedBot !== 'pin-courier' || stage !== 'merge' || pr.mergeable !== true || pr.mergeable_state !== 'clean' ||
+        if (adoptedBot !== 'pin-courier' && adoptedBot !== 'dependabot' || stage !== 'merge' || pr.mergeable !== true || pr.mergeable_state !== 'clean' ||
             pr.head?.sha !== head || pr.head?.ref !== branch || (!projectPolicy(store.project).npmPublisher && !majorBranch(branch))) return false;
         const now = store.clock.now();
         return !!repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, freezeReads(store, now));
@@ -39,7 +39,7 @@ export async function observeAutomationConflict(delivery: GitHubDelivery, job: T
     const sha = pr.head?.sha;
     let bot: string | null;
     try {
-        if (stale && !await stalePinCourier(delivery, job, pr, record)) return staleHeld() ? true : null;
+        if (stale && !await staleBotPublisher(delivery, job, pr, record)) return staleHeld() ? true : null;
         bot = await automationMergePolicy(delivery, { ...job, head: sha }, pr);
     } catch (error) {
         if (staleHeld()) return true;

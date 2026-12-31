@@ -1131,6 +1131,14 @@ asks the bot once per conflicted head, across delivery jobs and restarts. The re
 a recorded producer prerequisite, because the Office cannot read Pin Courier's effective
 configuration. Each request is an Effect with read-back and is never resent.
 
+On a publishing project, an adopted Dependabot PR can use the same single
+rebase request if GitHub reports a clean PR but the test merge still has an
+older target parent. The harness proves target ancestry, checks both parents
+and the merge ref, and requires passing head checks, the native tracker link
+and the admitted issue owner. It repeats the proof before dispatch. Conflicts
+and stale test merges share one request per head. The replacement must still
+pass the ordinary checks and release verification.
+
 When a verified Pin Courier rebase produces a replacement without the native issue link, merge
 blocks immediately, even if the description still says `Closes`. The Office asks the next adoption
 poll to recheck the PR and commits, editor, description, original tracker and native association
