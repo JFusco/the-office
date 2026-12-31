@@ -758,7 +758,9 @@ export interface MaintenanceRun {
     sourceComparison?: { sha256: string; gaps: string[] };
     sourceRecheck?: import('./contracts/source-recheck').SourceRecheck;
     /** Next weekly finding to hand off; zero pending means the issue create has no verified number yet. */
-    issueHandoff?: { next: number; pending?: number };
+    issueHandoff?: { next: number; pending?: number; retry?: {
+        history: { at: string; detail: string }[]; transient: boolean; binding: string; queued?: true;
+    } };
     /** Brain's nightly gate as read just before the worker was dispatched; proves a blocked run never started. */
     gateBefore?: { slotDate: string; attempts: number; active: string; completed: string; head: string; changes: string };
     retirement?: import('./contracts/history-retirement').HistoryRetirement;

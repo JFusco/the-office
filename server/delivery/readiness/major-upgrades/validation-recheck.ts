@@ -1,3 +1,5 @@
+import { baseRefusal } from './base-refusal';
+import { stalePublisher } from '../publisher-target';
 import { CurrentChecksFailed } from '../current-checks-failed';
 import { shown } from '../../parking/metadata-park-words';
 import { digest } from '../../../store/readback-evidence';
@@ -25,16 +27,18 @@ import type { TicketJob } from '../../../../src/shared';
 const waiting = 'Major validation recheck. ';
 function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
-    if (job.stage !== 'validate' || job.status !== 'blocked' || stop?.kind !== 'unclassified' || stop.botRedo ||
+    const selection = !stop && baseRefusal(store, job);
+    if (job.stage !== 'validate' || job.status !== 'blocked' || !selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
         !job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
-        !beforeMajorQA(store, job) ||
-        (saved ? saved.head !== job.head || !mismatch(saved.reason) || !job.detail.startsWith(waiting) : !mismatch(job.detail)) ||
+        !selection && (!beforeMajorQA(store, job) ||
+        (saved ? saved.head !== job.head || !mismatch(saved.reason) || !job.detail.startsWith(waiting) : !mismatch(job.detail))) ||
         !card || card.validation && (card.validation.adoption !== adoptionFor(store, job)?.id ||
             card.validation.head !== job.head || Date.parse(card.validation.nextAt || '') > store.clock.now().getTime()) ||
         card.humanMoved || card.stage !== job.stage ||
         !(card.phase === 'commented' && card.stop === stoppedAt(job) && card.reason === shown(saved?.reason ?? job.detail, 2, 480) ||
-            card.phase === 'released' && repeatedMajorStop(store, job)) || !stoppedCardEligible(store, job) ||
+            card.phase === 'released' && (selection || card.automationReturn && card.stop === stoppedAt(job) || repeatedMajorStop(store, job))) ||
+        !stoppedCardEligible(store, job) ||
         !assessDeliveryEligibility(store, job).eligible || validationOwnershipRefusal(store, job) || !harnessMayMerge(store) ||
         job.mergeAuthorization && job.mergeAuthorization.head !== job.head ||
         !(store.state.coordination?.merges?.enabled || job.mergeAuthorization?.head === job.head) ||
@@ -48,10 +52,12 @@ function eligible(delivery: GitHubDelivery, job: TicketJob) {
     } catch { return false; }
 }
 
-/** Observe only a pre-QA candidate stop. Never accept a replacement head, run a repair or return a card here. */
+/** Recheck the candidate before tests, including an authenticated stale-base selection. Never accept a replacement head, run a repair or return a card here. */
 export async function recheckMajorValidation(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, stop = job.stop;
-    if (!stop || !eligible(delivery, job) || Date.parse(stop.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
+    const last = job.stoppedCard?.selectionCheck;
+    if (!stop && last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
+    if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
     const identity = () => digest([job, store.project, adoptionFor(store, job)]);
     const before = identity(), current = () => identity() === before && eligible(delivery, job);
     let merge = '', reason = 'PR or native issue link unavailable';
@@ -68,13 +74,29 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         reason = 'Current head checks unavailable';
         await currentMergeChecks(delivery, job, pr);
         reason = 'Candidate evidence unavailable';
-        await majorCandidate(delivery, job, pr);
+        let refresh = false;
+        try { await majorCandidate(delivery, job, pr); }
+        catch (error) {
+            if (!(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
+                !await stalePublisher(delivery, job, pr, true)) throw error;
+            refresh = true;
+        }
         reason = 'Admitted issue ownership changed or unavailable';
         if (!await openJobOwner(store, delivery.execute, job)) throw Error(reason);
         if (!current()) return;
         reason = 'Original Block lane or revision changed or unavailable. Operator review required';
         await assertDraftLane(store, job, delivery.execute, job.stoppedCard?.phase === 'released');
         if (!current()) return;
+        delete job.stoppedCard!.selectionCheck;
+        if (refresh) {
+            delete job.stoppedCard!.validation;
+            job.stage = 'merge';
+            job.status = 'watching';
+            delete job.stop;
+            job.detail = 'The test merge is stale. Recheck the bot refresh before selecting tests again.';
+            store.save();
+            return;
+        }
     } catch (error) {
         if (!current()) return;
         if (error instanceof Error && error.message === 'Automation PR head or target changed') reason = 'Head or target changed';
@@ -87,7 +109,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         if (error instanceof Error && error.message === 'PR repository or target does not match this project')
             reason = 'Target or repository changed';
         if (error instanceof Error && error.message === 'A person changed the stopped issue card') {
-            stop.majorCheck = { head: job.head, merge, reason: stop.majorCheck?.reason ?? job.detail, nextAt: '' };
+            if (stop) stop.majorCheck = { head: job.head, merge, reason: stop.majorCheck?.reason ?? job.detail, nextAt: '' };
             job.stoppedCard!.humanMoved = true;
             delete job.stoppedCard!.validation;
             job.detail = 'Validation requires operator review after a change to the stopped card.';
@@ -95,6 +117,11 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             return;
         }
         const nextAt = new Date(store.clock.now().getTime() + 5 * 60_000).toISOString();
+        if (!stop) {
+            job.stoppedCard!.selectionCheck = { stop: stoppedAt(job), reason, nextAt };
+            store.save();
+            return;
+        }
         stop.majorCheck = { head: job.head, merge, reason: stop.majorCheck?.reason ?? job.detail, nextAt };
         job.detail = waiting + reason + '. Next check after ' + nextAt;
         store.save();

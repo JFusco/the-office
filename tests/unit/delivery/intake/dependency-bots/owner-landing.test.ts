@@ -485,3 +485,21 @@ test.each([false, true])('settlement honors the saved integration mismatch for t
     local.tree = '';
     expect(await verifyMajorTurn({ delivery, stores: () => new Map([[store.project.id, store]]) }, [a])).toBe(true);
 });
+
+test('only the exact latest PR closure may trail the issue by one second', async () => {
+    const { read, event, a, store, execute, delivery } = fixture({ head: BASE });
+    for (const seconds of [-1, 2, 1]) {
+        event.createdAt = new Date(Date.parse(at) + seconds * 1000).toISOString();
+        if (seconds !== 1) expect((await read()).status).toBe('closure');
+    }
+    const closer = event.closer;
+    for (const other of [null, { ...closer, number: 50 }, { ...closer, headRefOid: HEAD }]) {
+        event.closer = other;
+        expect((await read()).status).toBe('closure');
+    }
+    event.closer = closer;
+    expect((await read()).proof).toMatchObject({ event: event.id, eventAt: event.createdAt, closedAt: at });
+    store.state.coordination!.enabled = true;
+    await settleMajors(Object.assign(delivery, { execute }));
+    expect(a.majorSettlement?.proof.outcome).toBe('merged');
+});

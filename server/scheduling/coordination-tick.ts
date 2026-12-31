@@ -1,3 +1,5 @@
+import { nextHistoricalFollowUp, historicalReader } from '../maintenance/historical-follow-up';
+import { resumeHandoffRead } from '../maintenance/handoff-retry';
 import { jobMayRun, runnableTickets, runtimeOnly } from '../triage/work-authority';
 import { dailyCheckpointRoute } from '../office/daily-checkpoint-route';
 import { scheduleStoppedCards } from '../delivery/stopped-card/schedule';
@@ -42,6 +44,9 @@ export async function tick(this: Coordinator, now = new Date()) {
     }
     reconcileReadRetries(this.store, now);
     await scheduleStoppedCards(this.store, this);
+    resumeHandoffRead(this.store, now);
+    const historical = nextHistoricalFollowUp(this.store);
+    if (historical) enqueueRequest(this.store, 'reconcile-maintenance', historical.id, historicalReader);
     reconcileContinuations(this.store);
     await reconcileCompletedCheckpoints(this.store, undefined, this.execute);
     captureTime(this.store);

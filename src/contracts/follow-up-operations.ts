@@ -29,4 +29,5 @@ export interface FollowUpReadback {
     receipts: Receipt[];
     otherCalls: number;
     evidenceUnavailable?: true;
+    historical?: boolean;
 }

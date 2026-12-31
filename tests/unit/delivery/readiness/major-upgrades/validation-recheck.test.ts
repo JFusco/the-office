@@ -1,3 +1,4 @@
+import { observeAutomationMerge } from '../../../../../server/delivery/readiness/automation-merge';
 import { passingResult } from '../../support/marker-records';
 import { Coordinator } from '../../../../../server/scheduling/coordination';
 import { scheduleStoppedCards } from '../../../../../server/delivery/stopped-card/schedule';
@@ -169,7 +170,7 @@ test.each(['step', 'worker'])('major QA %s history retains normal card schedulin
     expect(job.status).toBe('blocked');
 });
 
-test('operator preparation withdraws automatic validation without changing the human decision', () => {
+test('operator preparation withdraws automatic validation without changing the human decision', async () => {
     const f = validation(), card = f.job.stoppedCard!;
     card.validation = { head: HEAD, merge: f.pr.merge_commit_sha, adoption: 'adopt' };
     card.humanMoved = true;
@@ -177,6 +178,9 @@ test('operator preparation withdraws automatic validation without changing the h
     expect(f.job.stage).toBe('prepare-pr');
     expect(card.validation).toBeUndefined();
     expect(card.humanMoved).toBe(true);
+    Object.assign(f.job, { stage: 'merge', status: 'watching' });
+    await observeAutomationMerge(f.delivery, f.job, f.pr);
+    expect(f.job.status).toBe('queued');
     expect(f.state.mutations).toEqual([]);
 });
 
@@ -228,4 +232,26 @@ test.each([
     await recheckMajorValidation(reopened.delivery, current);
     expect(current.stoppedCard?.validation?.adoption).toBe('adopt');
     expect(current.status).toBe('blocked');
+});
+
+test('a proven stale parent goes to bot observation without granting validation or sending a write', async () => {
+    const { job, pr, live, delivery, state, observe } = validation();
+    live.first = BASE;
+    job.stoppedCard!.validation = { head: HEAD, merge: '0'.repeat(40), adoption: 'adopt', nextAt: '2000-01-01' };
+    job.prUrl = 'https://github.com/' + delivery.store.project.repository + '/pull/200';
+    Object.assign(pr, { html_url: job.prUrl, merged_at: null, updated_at: '2026-12-28T00:00:00Z',
+        merged: false, mergeable_state: 'clean' });
+    const api = delivery.api;
+    delivery.api = async path => {
+        if (path === 'compare/' + BASE + '...' + live.tip) return { status: 'ahead',
+            base_commit: { sha: BASE }, merge_base_commit: { sha: BASE }, ahead_by: 1, behind_by: 0 };
+        if (path === 'git/ref/pull/200/merge') return { ref: 'refs/pull/200/merge', object: { type: 'commit', sha: pr.merge_commit_sha } };
+        if (path === 'pulls/200') return pr;
+        return api(path);
+    };
+    await observe();
+    expect(job.status, job.detail).toBe('watching');
+    expect(job.stage).toBe('merge');
+    expect(job.stoppedCard?.validation).toBeUndefined();
+    expect(state.mutations).toEqual([]);
 });

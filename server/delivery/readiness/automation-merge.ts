@@ -1,3 +1,6 @@
+import { currentHumanStop } from '../repairs/bot-redo/stale-publisher';
+import { readBackRequests } from '../repairs/bot-redo/reconcile';
+import { majorBranch } from '../intake/dependency-bots/major-lane';
 import { verifyValidationReturn } from './major-upgrades/validation-return';
 import { supplementalEnabled, supplementalGuard } from './major-upgrades/supplemental-assignment';
 import { candidateReady, recheckDue } from './major-upgrades/recheck';
@@ -78,6 +81,11 @@ export async function routeAutomationMerge(delivery: GitHubDelivery, job: Ticket
  * head and its bot-owned redo are observed first (`automation-conflict.ts`).
  */
 export async function observeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+    if (currentHumanStop(job) && majorBranch(job.branch) && !pr.merged_at) {
+        const record = adoptionFor(delivery.store, job);
+        if (record?.redos) await readBackRequests(delivery, record, record.redos);
+        return true;
+    }
     const mayMerge = harnessMayMerge(delivery.store);
     const conflict = mayMerge ? await observeAutomationConflict(delivery, job, pr) : null;
     if (conflict !== null) return conflict;

@@ -1,17 +1,26 @@
 import { cardStatus } from '../board/project-graphql';
+import { automationReturn } from './automation-return';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 
-/** Once observed outside Block, that issue card belongs to the human decision for the rest of this stop. */
+/** A saved override can be corrected only by the original Block and an attributable automated return. */
 export async function observeHumanMoves(delivery: GitHubDelivery) {
     for (const job of delivery.jobs) {
         const card = job.stoppedCard;
-        if (job.status !== 'blocked' || !card?.route || !['moved', 'commented'].includes(card.phase) || card.humanMoved) continue;
+        if (job.status !== 'blocked' || !card?.route || !['moved', 'commented'].includes(card.phase)) continue;
         try {
+            const before = JSON.stringify(card);
             const current = await cardStatus(delivery.store, delivery.execute, card.route.item, card.route.field);
-            if (job.stoppedCard === card && job.status === 'blocked' && current !== card.route.block) {
-                card.humanMoved = true;
-                delivery.store.save();
-            }
-        } catch { /* A failed observation cannot establish a move. The return checks again at dispatch. */ }
+            if (current === card.route.block) continue;
+            const proof = current === card.route.source
+                ? await automationReturn(delivery.store, delivery.execute, job).catch(() => undefined) : undefined;
+            if (job.stoppedCard !== card || job.status !== 'blocked' || JSON.stringify(card) !== before) continue;
+            if (proof) {
+                card.automationReturn = proof;
+                card.phase = 'released';
+                delete card.humanMoved;
+            } else if (!card.humanMoved) card.humanMoved = true;
+            else continue;
+            delivery.store.save();
+        } catch { /* An unavailable board cannot establish a return. */ }
     }
 }

@@ -11,8 +11,11 @@ export function draftLaneReceipt(store: Store, job: TicketJob, returned: boolean
     if (!card || !route || card.humanMoved || card.repository !== store.project.repository ||
         (returned ? card.phase !== 'released' : card.phase !== 'commented' || priorMove(store, job, card, true)))
         throw new Error('The stopped card or its original return changed');
-    const option = returned ? route.source : route.block;
-    const move = priorMove(store, job, card, returned);
+    const observed = returned && card.automationReturn;
+    if (observed && (!observed.event || !observed.revision || priorMove(store, job, card, true)))
+        throw Error('The automatic return conflicts with the original card');
+    const option = returned && !observed ? route.source : route.block;
+    const move = priorMove(store, job, card, returned && !observed);
     const receipt = move?.receipt as { item?: string; option?: string; revision?: string } | undefined;
     if (move?.status !== 'verified' || !move.dispatchedAt || move.operation !== 'github-project-status' ||
         move.work.projectId !== store.project.id || move.work.id !== job.id || move.work.kind !== 'delivery' ||
@@ -20,6 +23,10 @@ export function draftLaneReceipt(store: Store, job: TicketJob, returned: boolean
         !isDeepStrictEqual(move.payload, { project: route.project, item: route.item, field: route.field, option }) ||
         receipt?.item !== route.item || receipt.option !== option || !receipt.revision)
         throw new Error('A verified original lane receipt is required');
+    if (observed) {
+        if (observed.block !== receipt.revision) throw Error('The original Block revision changed');
+        return { route, option: route.source, revision: observed.revision };
+    }
     return { route, option, revision: receipt.revision };
 }
 

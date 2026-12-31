@@ -203,6 +203,13 @@ preserves human owners and handles assignment, implementation, review, push and 
 An interrupted handoff resumes its saved findings after read-back. Older proposal writers
 retain their original issue, PR and recovery records. Daily CMS board follow-up is separate.
 
+A transient read failure before the first issue handoff can resume the saved weekly
+review after one, five and fifteen minutes. The coordinator requires both accepted
+steps, no pending issue, no handoff Effect and no competing work. The next claim
+rechecks the saved input and runs the usual duplicate and publication checks.
+Neither worker runs again. A later daily check refused solely by that earlier run
+stays in history after the earlier run and its checkpoint finish.
+
 The Maintenance drawer also shows reported release-index coverage gaps from new weekly CMS
 vendor reviews. It groups equivalent reports and lists each contributing run with the
 saved observation time. A report is unverified and unassigned. A verified handoff requires
@@ -389,6 +396,20 @@ still apply. A human move requires explicit operator recovery through the
 existing PR preparation route. Changed heads, uncertain writes, another owner,
 holds and failed QA stay out of this path. A repeated observation never
 requests another comment or board move.
+
+A return from Block by GitHub Projects automation can correct a saved human-move
+flag. The Office matches the original board receipt, adjacent status events,
+GitHub's automation account and the current field revision. Ambiguous moves keep
+the stop. A stale test merge on a Pin Courier major can use the existing single
+rebase request per head. The Office proves the old parent is behind the current
+target and checks the merge ref, ownership, tracker and board before dispatch.
+A read-only QA selection blocked only on the current base can trigger this check
+from authenticated worker evidence. A repeated refusal on that head stays stopped.
+The new candidate still needs paired checks and independent review.
+
+For an owner-merged major, the latest closure event may trail the tracker close
+by one second only when GitHub directly identifies the exact merged PR. A closure
+without a closer still needs matching timestamps and an independent native link.
 
 Dependency bot PRs enter that existing-PR flow through adoption
 (`server/delivery/intake/dependency-bots/`). A hands-off GitHub project with a
@@ -1824,6 +1845,11 @@ saved command or a model, submits a replacement write, settles a separate Effect
 accepts the missing report, advances a checkpoint or changes the original failure.
 Follow-ups with an accepted report keep their existing recovery route.
 
+After a later CMS run rechecks the sources, the coordinator assigns one original
+run check at a time for superseded missing reports. A checked history or missing
+legacy archive stays visible under Watching with the original failure. Other tool
+calls, unconfirmed writes or conflicting saved evidence still need a decision.
+
 ### Inspecting one stopped delivery after an external closure
 
 For a local explanation, send `explain-closed-job` with the exact issue
@@ -2173,6 +2199,9 @@ IT's pass and the `reconcile-read-retries` command alike).
   working delivery only after a worker accepts a matching claim. After completion, the Office owns
   verification of the recorded result until the claim is released. A read-back of a bound board move
   verifies that operation alone. Finished delivery requires verified closeout on the merge commit.
+  The PM queue also recognizes a final native or external delivery receipt bound to
+  the same issue, PR, head, merge and completed board state. An external receipt
+  records the reviewed head in the result and the actual merge in the closure.
   A stop names an unconfirmed GitHub change only when an outstanding dispatch matches the
   job, attempt, operation and target. The Office saves each reply’s read-only setting so a failed
   lookup is clear. Older receipts without that setting leave the result unconfirmed.
