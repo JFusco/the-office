@@ -1,17 +1,17 @@
 # Graph Report - the-office  (2026-12-31)
 
 ## Corpus Check
-- 2095 files · ~980,163 words
+- 2095 files · ~980,206 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 1 file(s) not represented in the graph (top: .tsv 1)
 
 ## Summary
-- 11705 nodes · 56581 edges · 234 communities (223 shown, 11 thin omitted)
+- 11705 nodes · 56584 edges · 234 communities (223 shown, 11 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1607 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `262e9347`
+- Built from commit: `87b35ba2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -148,7 +148,7 @@
 - audit-plan-candidates.cjs
 - features/publication.ts
 - close-office-improvement.ts
-- observe-prs.ts
+- pnpm-age-violation.ts
 - quota-writer-attribution.ts
 - follow-up-tools.ts
 - TelemetryPanel.tsx
@@ -219,13 +219,13 @@
 - incident-command.ts
 - packed-consumer-pnpm.ts
 - delivery-scratch.ts
-- github-check-selection.ts
+- observe-prs.ts
 - windowFor
 - retired-links.cjs
 - handover-cms.ts
 - covered-alert/observe.ts
 - redact-evidence.ts
-- metadata-park-words.ts
+- validation-return.ts
 - verified-ci-retry.ts
 - source-review-evidence.ts
 - ref_zod
@@ -336,8 +336,8 @@ Cohesion: 0.04
 Nodes (122): failedLookup(), stopInstruction(), Stopped, stoppedDeliveryTitle(), writerOutbox(), deliveryRetryPending(), pairedQASummary(), waitingForCard() (+114 more)
 
 ### Community 9 - "validation-recheck.ts"
-Cohesion: 0.11
-Nodes (56): majorBranch(), openJobOwner(), observeAutomationConflict(), assertAutomationEffects(), automationMergePolicy(), observeAutomationMerge(), routeAutomationMerge(), baseRefusal() (+48 more)
+Cohesion: 0.15
+Nodes (28): majorBranch(), field(), FIELDS, MetadataField, metadataFields(), metadataParkWords(), metadataStopWords(), needed() (+20 more)
 
 ### Community 10 - "ref_node_path"
 Cohesion: 0.06
@@ -384,8 +384,8 @@ Cohesion: 0.04
 Nodes (71): activity, modes, TeamSettings(), TrialSummary(), CTOReview(), goalState, DailyCTO(), reviewStatus (+63 more)
 
 ### Community 21 - "supplemental-assignment.ts"
-Cohesion: 0.11
-Nodes (53): actionInputs(), ActionInputs, extract(), changedAction(), pins(), artifactInstructions, artifactTransport, assessMajor() (+45 more)
+Cohesion: 0.10
+Nodes (62): routeAutomationMerge(), actionInputs(), ActionInputs, extract(), changedAction(), pins(), artifactInstructions, artifactTransport (+54 more)
 
 ### Community 22 - "incidents/routes.ts"
 Cohesion: 0.05
@@ -420,8 +420,8 @@ Cohesion: 0.07
 Nodes (57): [cmd,...rawArgs], AppTrialCommandIO, INVENTORY_FILE, approvedReview(), approvedTargets(), checked(), digest, document (+49 more)
 
 ### Community 30 - "store.ts"
-Cohesion: 0.10
-Nodes (57): assertCheckoutOwner(), assertCheckoutSession(), assertNoCompetingCheckoutSession(), CheckoutHold, CheckoutSource, CurrentOwner, recordCheckoutHold(), checkCompetingCheckout() (+49 more)
+Cohesion: 0.09
+Nodes (60): assertCheckoutOwner(), assertCheckoutSession(), assertNoCompetingCheckoutSession(), CheckoutHold, CheckoutSource, CurrentOwner, recordCheckoutHold(), checkCompetingCheckout() (+52 more)
 
 ### Community 31 - "EffectIntent"
 Cohesion: 0.07
@@ -549,7 +549,7 @@ Nodes (11): Event, exactCommand(), Invocation, localHookCommand(), one(), prePus
 
 ### Community 62 - "bot-redo/reconcile.ts"
 Cohesion: 0.07
-Nodes (71): accountedWrite(), publishedHead(), sha(), approveMerge(), AdoptionBinding, assertAutomationAuthority(), automationEffectsRefusal(), guardBoardMerge() (+63 more)
+Nodes (84): accountedWrite(), publishedHead(), sha(), openJobOwner(), approveMerge(), AdoptionBinding, assertAutomationAuthority(), observeAutomationConflict() (+76 more)
 
 ### Community 63 - "expired-refusal.ts"
 Cohesion: 0.11
@@ -827,9 +827,9 @@ Nodes (9): featureById(), FeaturePublisher, publishFeature(), reconcilePublicati
 Cohesion: 0.17
 Nodes (18): displayDescendant(), FixIdentity, onMain(), PULL, readFix(), OFFICE_REPOSITORY, readGitHub(), blob (+10 more)
 
-### Community 132 - "observe-prs.ts"
-Cohesion: 0.18
-Nodes (20): resumeProviderReviews(), observe(), checksReadAgain(), rememberMajorStop(), stalePublisher(), applyReviewWait(), LINK_RESTORED_AWAITING_OBSERVATION, refreshConflicted() (+12 more)
+### Community 132 - "pnpm-age-violation.ts"
+Cohesion: 0.22
+Nodes (16): completedPredecessors(), decodeYaml(), nativePredecessors(), overrides(), pnpmDefaultEligibility(), pnpmPreInstallFingerprint(), record(), safePredecessors() (+8 more)
 
 ### Community 133 - "quota-writer-attribution.ts"
 Cohesion: 0.19
@@ -1103,9 +1103,9 @@ Nodes (6): FLAGS, incidentCommand(), IncidentCommandIO, option(), USAGE, whole()
 Cohesion: 0.23
 Nodes (14): cleanOne(), cleanupDeliveryScratch(), eligible(), next, pending, terminal(), assertDirectory(), detachedEntry (+6 more)
 
-### Community 203 - "github-check-selection.ts"
+### Community 203 - "observe-prs.ts"
 Cohesion: 0.06
-Nodes (76): observeFailedMergeChecks(), actionsRunId(), CheckJobAgreement, checkJobAgreement(), isKnownCheckStatus(), positive(), STATE, UNFINISHED (+68 more)
+Nodes (77): resumeProviderReviews(), observeFailedMergeChecks(), observe(), actionsRunId(), CheckJobAgreement, checkJobAgreement(), isKnownCheckStatus(), positive() (+69 more)
 
 ### Community 204 - "windowFor"
 Cohesion: 0.31
@@ -1127,9 +1127,9 @@ Nodes (61): assessOriginal(), privatePath(), coveredAuthority(), assertNoCheckou
 Cohesion: 0.15
 Nodes (15): AWS_KEY_ID, JSON_WEB_TOKEN, PROVIDER_TOKEN, redactCredentials(), redactUnquoted(), absent(), NEVER_ENABLED, ResumeControl (+7 more)
 
-### Community 209 - "metadata-park-words.ts"
-Cohesion: 0.42
-Nodes (9): field(), FIELDS, MetadataField, metadataFields(), metadataParkWords(), metadataStopWords(), needed(), sentence() (+1 more)
+### Community 209 - "validation-return.ts"
+Cohesion: 0.21
+Nodes (15): CandidateMismatch, candidateProof(), requireMatch(), legacyMismatch, oid(), read(), consumeValidationBinding(), validationOwnershipRefusal() (+7 more)
 
 ### Community 210 - "verified-ci-retry.ts"
 Cohesion: 0.15
@@ -1197,15 +1197,15 @@ Nodes (5): { execFileSync }, hasCanonicalWikiBody(), maintenanceBodies, matchesM
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Store` connect `Store` to `digest`, `StageResult`, `reconcileGitHubWrite`, `continue-access-only-plan.ts`, `run-retrospective.ts`, `resume-arrivals.ts`, `validation-recheck.ts`, `ref_node_path`, `call-scope.ts`, `index.ts`, `metadata-recheck-cards.ts`, `coordination.ts`, `sanitize`, `Engine`, `supplemental-assignment.ts`, `incidents/routes.ts`, `.getEffect`, `knowledge.ts`, `.save`, `store.ts`, `EffectIntent`, `ref_node_crypto`, `assignment-poll.ts`, `stale-base-update.ts`, `TicketJob`, `ref_node_sqlite`, `checkedProjectKey`, `.emit`, `worker-runtime.ts`, `investigations/ledger.ts`, `retrospective-subject.ts`, `OfficeProject`, `scheduled-captures.ts`, `offices.ts`, `scheduled-features.ts`, `admit-improvement.ts`, `shared.ts`, `it-specialist.ts`, `stopped-record.ts`, `agents.ts`, `notifications.ts`, `readback-evidence.ts`, `paired-tests.ts`, `cms-handoff/capture.ts`, `owned-artifact.ts`, `bot-redo/reconcile.ts`, `expired-refusal.ts`, `ticket-stage-runner.ts`, `jira-time.ts`, `original-git.ts`, `verify-retirement.ts`, `time-scope.ts`, `writer-admission.ts`, `delivery-retry.ts`, `Role`, `observe-reservations.ts`, `brain/brain-maintenance.ts`, `blocker-followups.ts`, `indeterminate`, `scheduled-work.ts`, `push-credentials.ts`, `intent.ts`, `run.ts`, `retry-entry.ts`, `command`, `activeEffectId`, `features/workflow.ts`, `provider-observation.ts`, `run-accounting.ts`, `Ticket`, `track-alerts.ts`, `lane-effect.ts`, `JiraIssuePublisher`, `Execute`, `features/commands.ts`, `projects.ts`, `unsettledEffects`, `owner-merged-stopped.ts`, `restart-writer.ts`, `time-ledger.ts`, `backlog-promotion.ts`, `hours-history.ts`, `write-boundary.ts`, `failed-native-archive.ts`, `http/commands.ts`, `accessibility-sources.ts`, `snapshot-stores.ts`, `azure.ts`, `marker-correction.ts`, `retired-completion.ts`, `routing.ts`, `sanitizeObject`, `daily-cto.ts`, `workflow-log/capture.ts`, `observe-github-merges.ts`, `sign-in-unpark.ts`, `conversations/conversations.ts`, `ref_node_util`, `features/publication.ts`, `close-office-improvement.ts`, `dependencies.ts`, `ITFollowUps.tsx`, `session-bridge.ts`, `maintenance/maintenance.ts`, `time-readback.ts`, `cost-ledger.ts`, `judge-resumes.ts`, `original-writer.ts`, `dependabot-tracker-timeline.ts`, `action-facts.ts`, `pre-tool-vendor-proof.ts`, `poll-timings.ts`, `github.ts`, `control-store.ts`, `process.ts`, `cms-handoff/ledger.ts`, `deploy.ts`, `draft-card.ts`, `admit-repair-waits.ts`, `discovery-recovery.ts`, `remove-candidate.ts`, `source-review-boundary.ts`, `it-request.ts`, `native-claim-refusals.ts`, `trial-pr-edit.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `observed.ts`, `GitHubOperations`, `historical-link-edit.ts`, `source-comparison-packet.ts`, `delivery-scratch.ts`, `github-check-selection.ts`, `covered-alert/observe.ts`, `redact-evidence.ts`, `source-review-evidence.ts`, `ci-checkpoint.ts`, `SessionBridge`, `recover-read-only.ts`, `delivery-subject.ts`, `ProjectProgress`, `.transaction`?**
+- **Why does `Store` connect `Store` to `digest`, `StageResult`, `reconcileGitHubWrite`, `continue-access-only-plan.ts`, `run-retrospective.ts`, `resume-arrivals.ts`, `validation-recheck.ts`, `ref_node_path`, `call-scope.ts`, `index.ts`, `metadata-recheck-cards.ts`, `coordination.ts`, `sanitize`, `Engine`, `supplemental-assignment.ts`, `incidents/routes.ts`, `.getEffect`, `knowledge.ts`, `.save`, `store.ts`, `EffectIntent`, `ref_node_crypto`, `assignment-poll.ts`, `stale-base-update.ts`, `TicketJob`, `ref_node_sqlite`, `checkedProjectKey`, `.emit`, `worker-runtime.ts`, `investigations/ledger.ts`, `retrospective-subject.ts`, `OfficeProject`, `scheduled-captures.ts`, `offices.ts`, `scheduled-features.ts`, `admit-improvement.ts`, `shared.ts`, `it-specialist.ts`, `stopped-record.ts`, `agents.ts`, `notifications.ts`, `readback-evidence.ts`, `paired-tests.ts`, `cms-handoff/capture.ts`, `owned-artifact.ts`, `bot-redo/reconcile.ts`, `expired-refusal.ts`, `ticket-stage-runner.ts`, `jira-time.ts`, `original-git.ts`, `verify-retirement.ts`, `time-scope.ts`, `writer-admission.ts`, `delivery-retry.ts`, `Role`, `observe-reservations.ts`, `brain/brain-maintenance.ts`, `blocker-followups.ts`, `indeterminate`, `scheduled-work.ts`, `push-credentials.ts`, `intent.ts`, `run.ts`, `retry-entry.ts`, `command`, `activeEffectId`, `features/workflow.ts`, `provider-observation.ts`, `run-accounting.ts`, `Ticket`, `track-alerts.ts`, `lane-effect.ts`, `JiraIssuePublisher`, `Execute`, `features/commands.ts`, `projects.ts`, `unsettledEffects`, `owner-merged-stopped.ts`, `restart-writer.ts`, `time-ledger.ts`, `backlog-promotion.ts`, `hours-history.ts`, `write-boundary.ts`, `failed-native-archive.ts`, `http/commands.ts`, `accessibility-sources.ts`, `snapshot-stores.ts`, `azure.ts`, `marker-correction.ts`, `retired-completion.ts`, `routing.ts`, `sanitizeObject`, `daily-cto.ts`, `workflow-log/capture.ts`, `observe-github-merges.ts`, `sign-in-unpark.ts`, `conversations/conversations.ts`, `ref_node_util`, `features/publication.ts`, `close-office-improvement.ts`, `dependencies.ts`, `ITFollowUps.tsx`, `session-bridge.ts`, `maintenance/maintenance.ts`, `time-readback.ts`, `cost-ledger.ts`, `judge-resumes.ts`, `original-writer.ts`, `dependabot-tracker-timeline.ts`, `action-facts.ts`, `pre-tool-vendor-proof.ts`, `poll-timings.ts`, `github.ts`, `control-store.ts`, `process.ts`, `cms-handoff/ledger.ts`, `deploy.ts`, `draft-card.ts`, `admit-repair-waits.ts`, `discovery-recovery.ts`, `remove-candidate.ts`, `source-review-boundary.ts`, `it-request.ts`, `native-claim-refusals.ts`, `trial-pr-edit.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `observed.ts`, `GitHubOperations`, `historical-link-edit.ts`, `source-comparison-packet.ts`, `delivery-scratch.ts`, `observe-prs.ts`, `covered-alert/observe.ts`, `redact-evidence.ts`, `validation-return.ts`, `source-review-evidence.ts`, `ci-checkpoint.ts`, `SessionBridge`, `recover-read-only.ts`, `delivery-subject.ts`, `ProjectProgress`, `.transaction`?**
   _High betweenness centrality (0.105) - this node is a cross-community bridge._
 - **Should `Outbox.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.05189873417721519 - nodes in this community are weakly interconnected._
-- **Why does `digest()` connect `digest` to `ref_node_util`, `StageResult`, `quota-writer-attribution.ts`, `follow-up-tools.ts`, `dependencies.ts`, `validation-recheck.ts`, `ref_node_path`, `metadata-recheck-cards.ts`, `maintenance/maintenance.ts`, `original-writer.ts`, `supplemental-assignment.ts`, `pre-tool-vendor-proof.ts`, `knowledge.ts`, `store.ts`, `ref_node_crypto`, `assignment-poll.ts`, `stale-base-update.ts`, `TicketJob`, `ref_node_sqlite`, `cms-handoff/ledger.ts`, `.emit`, `release-marker-policy.ts`, `investigations/ledger.ts`, `worker-runtime.ts`, `remove-candidate.ts`, `native-claim-refusals.ts`, `shared.ts`, `trial-pr-edit.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `readback-evidence.ts`, `observed.ts`, `workflow-audit/audit.ts`, `expired-refusal.ts`, `verify-retirement.ts`, `historical-link-edit.ts`, `delivery-retry.ts`, `Role`, `github-check-selection.ts`, `brain/brain-maintenance.ts`, `scheduled-work.ts`, `covered-alert/observe.ts`, `intent.ts`, `retry-entry.ts`, `source-review-evidence.ts`, `ci-checkpoint.ts`, `publisher/checkout.ts`, `run-accounting.ts`, `recover-read-only.ts`, `delivery-subject.ts`, `lane-effect.ts`, `failed-native-archive.ts`, `marker-correction.ts`, `routing.ts`, `workflow-log/capture.ts`, `conversations/conversations.ts`?**
+- **Why does `digest()` connect `digest` to `ref_node_util`, `StageResult`, `quota-writer-attribution.ts`, `follow-up-tools.ts`, `dependencies.ts`, `validation-recheck.ts`, `ref_node_path`, `metadata-recheck-cards.ts`, `maintenance/maintenance.ts`, `original-writer.ts`, `supplemental-assignment.ts`, `pre-tool-vendor-proof.ts`, `knowledge.ts`, `store.ts`, `ref_node_crypto`, `assignment-poll.ts`, `stale-base-update.ts`, `TicketJob`, `ref_node_sqlite`, `cms-handoff/ledger.ts`, `.emit`, `release-marker-policy.ts`, `investigations/ledger.ts`, `worker-runtime.ts`, `remove-candidate.ts`, `native-claim-refusals.ts`, `shared.ts`, `trial-pr-edit.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `readback-evidence.ts`, `observed.ts`, `workflow-audit/audit.ts`, `bot-redo/reconcile.ts`, `expired-refusal.ts`, `verify-retirement.ts`, `historical-link-edit.ts`, `delivery-retry.ts`, `Role`, `observe-prs.ts`, `brain/brain-maintenance.ts`, `scheduled-work.ts`, `covered-alert/observe.ts`, `intent.ts`, `retry-entry.ts`, `source-review-evidence.ts`, `ci-checkpoint.ts`, `publisher/checkout.ts`, `run-accounting.ts`, `recover-read-only.ts`, `delivery-subject.ts`, `lane-effect.ts`, `failed-native-archive.ts`, `marker-correction.ts`, `routing.ts`, `workflow-log/capture.ts`, `conversations/conversations.ts`?**
   _High betweenness centrality (0.027) - this node is a cross-community bridge._
 - **Should `digest` be split into smaller, more focused modules?**
   _Cohesion score 0.03558002658059616 - nodes in this community are weakly interconnected._
-- **Why does `TicketJob` connect `TicketJob` to `ref_node_util`, `digest`, `index.tsx`, `StageResult`, `reconcileGitHubWrite`, `observe-prs.ts`, `run-retrospective.ts`, `resume-arrivals.ts`, `dependencies.ts`, `ref_node_path`, `validation-recheck.ts`, `call-scope.ts`, `scan.ts`, `metadata-recheck-cards.ts`, `coordination.ts`, `original-writer.ts`, `App.tsx`, `supplemental-assignment.ts`, `action-facts.ts`, `store.ts`, `ref_node_crypto`, `process.ts`, `stale-base-update.ts`, `assignment-poll.ts`, `.emit`, `worker-runtime.ts`, `draft-card.ts`, `retrospective-subject.ts`, `discovery-recovery.ts`, `remove-candidate.ts`, `scheduled-captures.ts`, `shared.ts`, `trial-pr-edit.ts`, `it-specialist.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `notifications.ts`, `readback-evidence.ts`, `paired-tests.ts`, `agents.ts`, `stopped-record.ts`, `observed.ts`, `bot-redo/reconcile.ts`, `expired-refusal.ts`, `original-git.ts`, `verify-retirement.ts`, `writer-admission.ts`, `Store`, `delivery-retry.ts`, `Role`, `observe-reservations.ts`, `delivery-scratch.ts`, `github-check-selection.ts`, `scheduled-work.ts`, `covered-alert/observe.ts`, `verified-ci-retry.ts`, `retry-entry.ts`, `activeEffectId`, `publisher/checkout.ts`, `track-alerts.ts`, `lane-effect.ts`, `delivery-subject.ts`, `ProjectProgress`, `unsettledEffects`, `owner-merged-stopped.ts`, `restart-writer.ts`, `backlog-promotion.ts`, `marker-correction.ts`, `routing.ts`, `daily-cto.ts`, `workflow-log/capture.ts`, `observe-github-merges.ts`, `sign-in-unpark.ts`?**
+- **Why does `TicketJob` connect `TicketJob` to `ref_node_util`, `digest`, `index.tsx`, `StageResult`, `reconcileGitHubWrite`, `scan.ts`, `run-retrospective.ts`, `resume-arrivals.ts`, `dependencies.ts`, `ref_node_path`, `validation-recheck.ts`, `call-scope.ts`, `metadata-recheck-cards.ts`, `coordination.ts`, `original-writer.ts`, `App.tsx`, `supplemental-assignment.ts`, `action-facts.ts`, `store.ts`, `ref_node_crypto`, `process.ts`, `stale-base-update.ts`, `assignment-poll.ts`, `.emit`, `worker-runtime.ts`, `draft-card.ts`, `retrospective-subject.ts`, `discovery-recovery.ts`, `remove-candidate.ts`, `scheduled-captures.ts`, `shared.ts`, `trial-pr-edit.ts`, `it-specialist.ts`, `accept-stage-result.ts`, `draft-provenance.ts`, `notifications.ts`, `readback-evidence.ts`, `paired-tests.ts`, `agents.ts`, `stopped-record.ts`, `observed.ts`, `bot-redo/reconcile.ts`, `expired-refusal.ts`, `original-git.ts`, `verify-retirement.ts`, `writer-admission.ts`, `Store`, `delivery-retry.ts`, `Role`, `observe-reservations.ts`, `delivery-scratch.ts`, `observe-prs.ts`, `scheduled-work.ts`, `covered-alert/observe.ts`, `validation-return.ts`, `verified-ci-retry.ts`, `retry-entry.ts`, `activeEffectId`, `publisher/checkout.ts`, `track-alerts.ts`, `lane-effect.ts`, `delivery-subject.ts`, `ProjectProgress`, `unsettledEffects`, `owner-merged-stopped.ts`, `restart-writer.ts`, `backlog-promotion.ts`, `marker-correction.ts`, `routing.ts`, `daily-cto.ts`, `workflow-log/capture.ts`, `observe-github-merges.ts`, `sign-in-unpark.ts`?**
   _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `DrawerTopic.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.05434173669467787 - nodes in this community are weakly interconnected._
