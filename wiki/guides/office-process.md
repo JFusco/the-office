@@ -383,6 +383,13 @@ HTTP fixture for a synthetic named archive. The actual pinned bundle
 handles extraction, digest checks and the exit status. No hosted workflow
 is triggered.
 
+If the worker included literal multiline source as the last value in a
+single-file proposal, the harness can read that source byte for byte.
+The header and file boundaries must be unambiguous. All proposal checks
+still apply. A stopped job can use its last saved proposal once if the
+original worker and candidate still match and no sandbox command ran.
+It keeps its attempt number and requires both tests and a new review.
+
 QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
 JSON or text fixtures. The proposal is limited to 32 KiB. After each
 frozen installation the harness creates a fresh `office-qa`

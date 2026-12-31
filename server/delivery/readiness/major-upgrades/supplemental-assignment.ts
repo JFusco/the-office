@@ -72,6 +72,11 @@ export function retainCoverageGap(delivery: GitHubDelivery, job: TicketJob, inpu
 export const exhaustedQA = 'QA could not prove the success case and rejection control after two attempts. Morgan needs to arrange the missing coverage.';
 export const failedCorrection = 'The review correction failed its baseline test. The Office will check whether QA can repair that test once.';
 
+export function exhaustionDetail(number: number) {
+    return number === allowance ? exhaustedQA :
+            `QA could not prove both cases after ${number} attempts. Morgan needs to assess the missing coverage.`;
+}
+
 /** The same write preserves the original result, spends the attempt and queues the ordinary validate lane. */
 export function queueSupplemental(delivery: GitHubDelivery, job: TicketJob, input: Candidate, root: string,
     worker: WorkTime, result: StageResult, stores?: DependencyReads, recovered = false) {
@@ -99,8 +104,7 @@ export function queueSupplemental(delivery: GitHubDelivery, job: TicketJob, inpu
         job.status = exhausted ? 'blocked' : 'queued';
         if (!exhausted) job.detail = `QA will propose a missing regression test (attempt ${next.number} of ${allowance}).`;
         else if (last && failedBaseline(store, job, last)) job.detail = failedCorrection;
-        else job.detail = prior.length === allowance ? exhaustedQA :
-            `QA could not prove both cases after ${prior.length} attempts. Morgan needs to assess the missing coverage.`;
+        else job.detail = exhaustionDetail(prior.length);
         store.emit(exhausted ? 'major-qa-exhausted' : 'major-qa-queued', job.detail, exhausted ? 'pm' : 'qa', job.key);
     });
 }

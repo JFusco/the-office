@@ -1,3 +1,4 @@
+import { literalProposal } from './literal-proposal';
 import { correctionSource } from './review-correction';
 import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -115,6 +116,11 @@ export function admissionProof(store: Store, job: TicketJob, input: Candidate, w
     if (missingCoverage(result, input)) return proof.source;
     const attempt = attempts(job, input).find(row => row.root === root && row.claim === worker.claimId);
     const runs = supplementalRuns(store, job, attempt?.execution);
+    // Older failed attempts used the strict nested JSON reader. Keep the
+    // recorded rejection digest when reopening a later attempt's origin.
+    const raw = result.evidence.find(e => e.id === 'supplemental')?.summary;
+    if (runs.state === 'unused' && raw && literalProposal(raw))
+        return digest([proof.source, 'Expected one bounded supplemental test proposal']);
     let files;
     try { files = requiredProposal(result, input.head); }
     catch (error) {
