@@ -86,7 +86,11 @@ test('the harness denies test network and outside writes and passes no inherited
                 expect(args[1]).toContain('(deny file-write* (literal ' + JSON.stringify(resolve(options!.cwd!, file)) + '))');
             expect(args[1]).toContain('(deny file-write-create file-write-unlink (literal ' +
                 JSON.stringify(resolve(options!.cwd!, 'office-qa')) + '))');
-            expect(Object.keys(options!.replaceEnv!).sort()).toEqual(['CI', 'HOME', 'HUSKY', 'PATH', 'TMPDIR']);
+            expect(Object.keys(options!.replaceEnv!).sort()).toEqual([
+                'CI', 'GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_NOSYSTEM', 'GIT_EXEC_PATH', 'GIT_TERMINAL_PROMPT', 'HOME', 'HUSKY', 'PATH', 'TMPDIR',
+            ]);
+            expect(options!.replaceEnv).toMatchObject({ GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_NOSYSTEM: '1',
+                GIT_EXEC_PATH: '/Library/Developer/CommandLineTools/usr/libexec/git-core', GIT_TERMINAL_PROMPT: '0' });
             expect(options!.replaceEnv!.HOME).toBe(resolve(options!.cwd!, '.test-home'));
         }
         if (args.includes('install')) expect(args).toEqual(expect.arrayContaining(['--ignore-scripts', '--frozen-lockfile']));

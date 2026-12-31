@@ -1,3 +1,5 @@
+import { selectionReturn } from './selection-return';
+import { majorNext } from './evidence';
 import { baseRefusal } from './base-refusal';
 import { stalePublisher } from '../publisher-target';
 import { CurrentChecksFailed } from '../current-checks-failed';
@@ -27,9 +29,9 @@ import type { TicketJob } from '../../../../src/shared';
 const waiting = 'Major validation recheck. ';
 function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
-    const selection = !stop && baseRefusal(store, job);
-    if (job.stage !== 'validate' || job.status !== 'blocked' || !selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
-        !job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head ||
+    if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
+    const selection = !!selectionReturn(store, job) || !stop && baseRefusal(store, job);
+    if (!selection && (job.stage !== 'validate' || stop?.kind !== 'unclassified' || stop.botRedo) ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
         !selection && (!beforeMajorQA(store, job) ||
         (saved ? saved.head !== job.head || !mismatch(saved.reason) || !job.detail.startsWith(waiting) : !mismatch(job.detail))) ||
@@ -56,10 +58,12 @@ function eligible(delivery: GitHubDelivery, job: TicketJob) {
 export async function recheckMajorValidation(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, stop = job.stop;
     const last = job.stoppedCard?.selectionCheck;
-    if (!stop && last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
+    if (last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
     if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
+    const retry = selectionReturn(store, job);
     const identity = () => digest([job, store.project, adoptionFor(store, job)]);
-    const before = identity(), current = () => identity() === before && eligible(delivery, job);
+    const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
+        (!retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
     let merge = '', reason = 'PR or native issue link unavailable';
     try {
         const pr = await delivery.verifyPR(job, true);
@@ -75,7 +79,13 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         await currentMergeChecks(delivery, job, pr);
         reason = 'Candidate evidence unavailable';
         let refresh = false;
-        try { await majorCandidate(delivery, job, pr); }
+        try {
+            const input = await majorCandidate(delivery, job, pr);
+            if (retry) {
+                const next = majorNext(store, job, input);
+                if (next !== 'validate' && !(next === 'lead-pr' && retry.stage === 'major-review-gap')) throw Error(reason);
+            }
+        }
         catch (error) {
             if (!(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
                 !await stalePublisher(delivery, job, pr, true)) throw error;
@@ -117,7 +127,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             return;
         }
         const nextAt = new Date(store.clock.now().getTime() + 5 * 60_000).toISOString();
-        if (!stop) {
+        if (!stop || retry) {
             job.stoppedCard!.selectionCheck = { stop: stoppedAt(job), reason, nextAt };
             store.save();
             return;
@@ -126,6 +136,11 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         job.detail = waiting + reason + '. Next check after ' + nextAt;
         store.save();
         return;
+    }
+    if (retry) {
+        job.steps.push(retry);
+        job.stage = 'validate';
+        delete job.stop;
     }
     job.stoppedCard!.validation = { head: job.head, merge, adoption: adoptionFor(store, job)!.id,
         nextAt: new Date(store.clock.now().getTime() + 5 * 60_000).toISOString() };

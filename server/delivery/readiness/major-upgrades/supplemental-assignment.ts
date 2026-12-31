@@ -214,7 +214,7 @@ export function claimSupplemental(delivery: GitHubDelivery, job: TicketJob, inpu
 }
 
 export function supplementalTask(attempt?: Attempt, origin?: StageResult) {
-    const gap = 'Only for missing coverage, return blocked with a single checks item id missing-coverage, the head commit, blank path and URL, and a specific summary of the gap. Use that exact summary as the blocker. Never use this for a migration, product or environment problem.';
+    const gap = 'Only for missing coverage, return blocked with findings=[] and exactly one evidence item, kind checks, id missing-coverage, the head commit, blank path and URL, and a specific summary of the gap. Use that exact summary as the blocker. Never use this for a migration, product or environment problem.';
     if (!attempt) return supplementalEnabled() ? gap + ' Do not propose files on this assignment.' : '';
     let correction = '';
     if (origin?.outcome === 'passed') {
@@ -233,6 +233,8 @@ export function supplementalTask(attempt?: Attempt, origin?: StageResult) {
         'A passing proposal has an empty blocker and no findings. If a problem remains, explain it in a blocked result.',
         'Return the two checks above for a new office-qa/<name>.test.cjs or .test.mjs using node. Add a third checks item id supplemental, same commit, blank path and URL. Put JSON in its summary.',
         'Use exactly {"before":"expected prior behavior","after":"expected new behavior","rejection":"invalid input and expected failure","files":[{"name":"probe.test.cjs","text":"complete test source"}]}. You can include up to four .json or .txt fixtures. Names are simple alphanumeric names with hyphens or underscores. Keep the proposal under 32 KiB.',
+        'For a caller pinned to Node 26.13.0 you may include optional top-level "node":"26.13.0" in that JSON. Otherwise the harness uses its own Node. Both sides use the same runtime.',
+        'Use node:test. Run from the archive root, with the test under office-qa/. Tests may use temporary directories inside TMPDIR, including disposable file-only Git repositories with local identity. No network, real remotes, credentials or actual releases. Return source as text only.',
         'The harness adds the same files after installation on both sides and runs them offline. Do not run code, alter the repository, access credentials, weaken a failing assertion or hide an unrelated failure.',
         `Attempt ${attempt.number} of ${allowance}. Explain why each assertion exercises the changed dependency.`,
     ].join('\n');

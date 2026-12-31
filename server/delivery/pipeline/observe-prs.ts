@@ -203,6 +203,6 @@ export async function observe(this: GitHubDelivery, dependencyStores?: () => Dep
     }
     await observeHumanMoves(this);
     for (const job of this.observableJobs()) {
-        if (job.stage === 'validate' && job.status === 'blocked') await recheckMajorValidation(this, job);
+        if (['validate', 'lead-pr'].includes(job.stage) && job.status === 'blocked') await recheckMajorValidation(this, job);
     }
 }

@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { gitReads, offlineGit, proposalRuntime } from './proposal-runtime';
 import { writeProposal, type Proposal } from './supplemental-files';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifact } from '../../../store/readback-evidence';
@@ -72,15 +73,23 @@ export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'st
         if (proposal) writeProposal(cwd, proposal);
         checkInputs(cwd);
         const report = prepareReporter(cwd, selection);
-        const profile = testSandbox(cwd, tools, false, [...inputs.map(({ file }) => resolve(cwd, file)), ...report.protectedPaths]);
+        let test;
+        try { test = proposalRuntime(proposal?.body.node); }
+        catch {
+            return saveQACommand(root, { ...check, command: testCommand(selection), step: 'test', outcome: 'unavailable',
+                exit: null, signal: null, group: null, terminated: true, stdout: '', stderr: 'Pinned test runtime unavailable' }, remember);
+        }
+        const testEnv = proposal ? { ...replaceEnv, ...offlineGit(dirname(test.executable) + ':/usr/bin:/bin') } : replaceEnv;
+        const reads = proposal ? [...tools, ...gitReads, test.executable] : tools;
+        const profile = testSandbox(cwd, reads, false, [...inputs.map(({ file }) => resolve(cwd, file)), ...report.protectedPaths]);
         await withPairedWork(delivery, job, side, 'test', async control => {
             const { output, observed } = await qaCommand(delivery.execute, control, root,
-                { ...check, command: testCommand(selection, cwd), step: 'test' },
-                { profile, cwd, replaceEnv }, { onOutput: report.onOutput, readCases: () => observedCases(cwd, selection, report.read()) }, remember);
+                { ...check, ...test, command: testCommand(selection, cwd), step: 'test' },
+                { profile, cwd, replaceEnv: testEnv }, { onOutput: report.onOutput, readCases: () => observedCases(cwd, selection, report.read()) }, remember);
             checkInputs(cwd);
             const command = testCommand(selection);
             const receipt = JSON.stringify({ version: 2, candidate: input.candidate, head: input.head, side, sha, inputs, runner, cases, command, observed, exit: 0, output,
-                ...(proposal && { runtime: process.version, packageManager: check.packageManager }) });
+                ...(proposal && { runtime: test.runtime, packageManager: check.packageManager }) });
             const name = side + '.json';
             writeFileSync(resolve(root, name), receipt, { flag: 'wx', mode: 0o600 });
             remember?.(name, receipt);

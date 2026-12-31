@@ -21,7 +21,7 @@ const query = `query StoppedCardReturn($item:ID!){
 // Field revisions and the corresponding timeline events have separate second-resolution clocks.
 function paired(field: string, event: string) {
     const lag = Date.parse(event) - Date.parse(field);
-    return lag >= 0 && lag <= 2000;
+    return lag >= 0 && lag <= 3000;
 }
 
 /** Read the adjacent Block and automatic return. A third event since dispatch, even a round trip, is ambiguous. */

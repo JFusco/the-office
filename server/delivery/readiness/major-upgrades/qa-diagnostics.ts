@@ -93,7 +93,7 @@ export function qaTranscript() {
 type RecordInput = Candidate & Pick<LocalQAStop, 'side' | 'step'> & ReturnType<typeof qaProcess> & {
     cases: { id: string; file: string; title: string }[];
     executable: string; command: string[]; packageManager: string; stdout: string; stderr: string;
-    failureMessage?: string;
+    failureMessage?: string; runtime?: string;
 };
 
 /** Keep every command apart from the success receipts that Lead and the merge preflight reopen. */
@@ -102,7 +102,7 @@ export function saveQACommand(root: string, record: RecordInput, remember?: (nam
     const dir = resolve(root, 'diagnostics'), name = side + '-' + step + '.json';
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     ownedPath({ dataRoot: root }, dir);
-    const data = JSON.stringify({ ...record, runtime: process.version, sha: side === 'before' ? record.base : record.after,
+    const data = JSON.stringify({ ...record, runtime: record.runtime ?? process.version, sha: side === 'before' ? record.base : record.after,
         failureMessage: failureMessage === undefined ? undefined : sanitizeOutput(failureMessage).slice(0, failureMessageLimit),
         executable: redactEvidence(record.executable), command: record.command.map(redactEvidence),
         cases: record.cases.map(c => ({ id: c.id, title: redactEvidence(c.title), file: redactEvidence(c.file) })) });

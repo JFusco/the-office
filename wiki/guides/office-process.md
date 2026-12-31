@@ -300,6 +300,17 @@ Version 2 receipts bind both observations to their runner, test hashes,
 candidate, side and revision. Merge preflight reopens the pair and its
 seal. Existing unversioned pairs keep their original seal calculation.
 
+QA selects existing cases before independent review. Its passing selection
+contains exactly two runnable leaves. The Office can return a malformed
+selection rejected before execution or a selection blocked solely on the
+later review to QA once per head. A reviewer who identifies only missing
+regression coverage can separately return the pair once per head. The
+original result stays on the job. A returned pair loses merge credit and
+QA receives the missing behavior. Both paths require an authenticated
+completed worker, the original stopped card, fresh checks, issue ownership
+and candidate proof. A new pair and fresh independent review must pass.
+Failed tests, product findings and migrations stay stopped.
+
 Existing tests come first. Supplemental QA defaults to off. Enabling
 `OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
 A read-only QA worker can return one `missing-coverage` check with its
@@ -333,8 +344,16 @@ JSON or text fixtures. The proposal is limited to 32 KiB. After each
 frozen installation the harness creates a fresh `office-qa`
 directory in the isolated copy, verifies identical bytes and runs the tests
 without network access. It keeps the proposal, expected behavior, file
-hashes, runtime and both observations with the job. The harness records
-receipt and failure-diagnostic hashes as it writes them. The merge check
+hashes, runtime and both observations with the job. Tests can use isolated
+file-only Git remotes under TMPDIR. The test sandbox exposes the macOS
+Command Line Tools Git binary and helpers with system configuration and
+interactive prompts disabled. The optional proposal field `"node":"26.13.0"`
+selects the Office-pinned Apple Silicon binary at
+`~/Library/Application Support/The Office/qa/node/v26.13.0/bin/node`.
+The harness checks its SHA-256 before each test and records the chosen
+runtime on both receipts. A missing or changed binary stops the run.
+The installer and Office service keep their usual runtime.
+The harness records receipt and failure-diagnostic hashes as it writes them. The merge check
 reopens the original refusal, any failed baseline, the worker proofs and
 the paired results. Independent review must check that both cases exercise
 the affected behavior. Proposals grant no rights to change the project or
@@ -399,7 +418,8 @@ requests another comment or board move.
 
 A return from Block by GitHub Projects automation can correct a saved human-move
 flag. The Office matches the original board receipt, adjacent status events,
-GitHub's automation account and the current field revision. Ambiguous moves keep
+GitHub's automation account and the current field revision. Each timeline
+event may trail its field revision by up to three seconds. Ambiguous moves keep
 the stop. A stale test merge on a Pin Courier major can use the existing single
 rebase request per head. The Office proves the old parent is behind the current
 target and checks the merge ref, ownership, tracker and board before dispatch.

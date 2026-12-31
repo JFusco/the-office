@@ -31,7 +31,8 @@ export function pairedEvidence(store: Store, root: string, result: StageResult, 
     for (const { log, side } of receipts) {
         if (log.side !== side || log.candidate !== input.candidate || log.head !== input.head ||
             log.runner !== selection.runner || !isDeepStrictEqual(log.command, testCommand(selection)) ||
-            !Array.isArray(log.inputs) || (files ? !isDeepStrictEqual(log.inputs, files.inputs) || !log.runtime || !log.packageManager :
+            !Array.isArray(log.inputs) || (files ? !isDeepStrictEqual(log.inputs, files.inputs) || !log.runtime || !log.packageManager ||
+                files.body.node && log.runtime !== 'v' + files.body.node :
                 log.inputs.length !== selection.files.length ||
                 selection.files.some((file, index) => log.inputs[index]?.file !== file || !/^[a-f0-9]{64}$/.test(log.inputs[index]?.sha256))) ||
             !isDeepStrictEqual(log.inputs, receipts[0].log.inputs)) throw Error('Paired assignment or test inputs changed');
