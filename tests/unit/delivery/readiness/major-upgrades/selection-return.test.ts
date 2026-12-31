@@ -1,4 +1,4 @@
-import { unlinkSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { selectionReturn } from '../../../../../server/delivery/readiness/major-upgrades/selection-return';
@@ -89,12 +89,19 @@ test('a coverage-only review sends the specific gap back to QA and requires a ne
     expect(job.steps.map(s => s.stage)).toEqual(['major-checks', 'major-review-gap', 'major-checks', 'major-review']);
 });
 
-test.each(['review', 'selection'])('observer rechecks the original %s stop and queues only fresh QA', async mode => {
-    const f = majorFixture(rows => { if (mode === 'selection') rows[0].path = 'scripts/run.js'; });
+test.each(['review', 'selection', 'installer', 'stale installer'])('observer rechecks the original %s stop and queues only fresh QA', async mode => {
+    const install = mode.endsWith('installer');
+    const f = install ? await supplementalFixture() : majorFixture(rows => { if (mode === 'selection') rows[0].path = 'scripts/run.js'; });
     const { store, job, delivery, live } = f;
     await f.gate();
     const at = store.clock.now().toISOString();
-    if (mode === 'review') {
+    if (install) {
+        const bin = resolve(f.root, 'Library/pnpm/.tools/pnpm/12.29.0/node_modules/pnpm/bin');
+        unlinkSync(resolve(bin, 'pnpm.mjs'));
+        await f.step();
+        writeFileSync(resolve(bin, 'pnpm.cjs'), '');
+        if (mode === 'stale installer') live.issue = 'updated issue';
+    } else if (mode === 'review') {
         await f.step();
         live.refuse = true;
         live.verdict.findings = [{ id: 'regression-coverage', status: 'open', expected: 'Exercise the missing behavior' }] as never;
@@ -123,10 +130,16 @@ test.each(['review', 'selection'])('observer rechecks the original %s stop and q
         receipt: { item: 'item', option: 's', revision: 'returned' }, error: '', elapsedMs: null });
     vi.spyOn(lane, 'statusRevision').mockResolvedValue({ option: 's', revision: 'returned' });
     await recheckMajorValidation(delivery, job);
+    if (mode === 'stale installer') {
+        expect(job.status).toBe('blocked');
+        expect(job.stop?.kind).toBe('local-qa');
+        expect(card.validation).toBeUndefined();
+        return;
+    }
     expect(job.detail).toContain('Fresh major candidate');
     expect(job).toMatchObject({ stage: 'validate', status: 'queued' });
     expect(job.stop).toBeUndefined();
-    expect(job.steps.at(-1)?.stage).toBe('major-' + mode + '-gap');
+    expect(job.steps.at(-1)?.stage).toBe(install ? 'major-installer-return' : 'major-' + mode + '-gap');
     expect(card.validation?.head).toBe(job.head);
     await verifyValidationReturn(delivery, job, board.pr);
     await expect(f.gate(true)).rejects.toThrow(/stale/);

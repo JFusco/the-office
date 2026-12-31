@@ -112,6 +112,7 @@ test('a corrected proposal uses the second worker after a failed baseline', asyn
     delivery.execute = execute;
     live.proposalText = 'corrected fixture';
     await step();
+    expect(live.tasks.at(-1)).toContain('Never require the new version or pin on the baseline');
     expect(live.tasks.at(-1)).toContain('before-test.json');
     expect(live.tasks.at(-1)).toContain('supplemental.json');
     expect(job.stage).toBe('lead-pr');

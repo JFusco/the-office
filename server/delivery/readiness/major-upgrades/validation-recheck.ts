@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { installerReturn } from './installer-return';
 import { selectionReturn } from './selection-return';
 import { majorNext } from './evidence';
 import { baseRefusal } from './base-refusal';
@@ -32,7 +34,7 @@ function eligible(delivery: GitHubDelivery, job: TicketJob) {
     if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
     const correction = selectionReturn(store, job);
     if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap') return false;
-    const selection = !!correction || !stop && baseRefusal(store, job);
+    const selection = !!correction || !!installerReturn(store, job) || !stop && baseRefusal(store, job);
     if (!selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
         !selection && (!beforeMajorQA(store, job) ||
@@ -62,10 +64,12 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
     const last = job.stoppedCard?.selectionCheck;
     if (last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
     if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
-    const retry = selectionReturn(store, job);
+    const installer = installerReturn(store, job);
+    const retry = installer?.step ?? selectionReturn(store, job);
     const identity = () => digest([job, store.project, adoptionFor(store, job)]);
     const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
-        (!retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
+        (installer ? digest(installerReturn(store, job) ?? null) === digest(installer)
+            : !retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
     let merge = '', reason = 'PR or native issue link unavailable';
     try {
         const pr = await delivery.verifyPR(job, true);
@@ -83,13 +87,14 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         let refresh = false;
         try {
             const input = await majorCandidate(delivery, job, pr);
+            if (installer && !isDeepStrictEqual(input, installer.input)) throw Error(reason);
             if (retry) {
                 const next = majorNext(store, job, input);
                 if (next !== 'validate' && !(next === 'lead-pr' && retry.stage === 'major-review-gap')) throw Error(reason);
             }
         }
         catch (error) {
-            if (!(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
+            if (installer || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
                 !await stalePublisher(delivery, job, pr, true)) throw error;
             refresh = true;
         }
