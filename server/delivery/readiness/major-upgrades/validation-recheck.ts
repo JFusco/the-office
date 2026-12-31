@@ -1,3 +1,4 @@
+import { baselineReturn } from './correction-baseline';
 import { isDeepStrictEqual } from 'node:util';
 import { installerReturn } from './installer-return';
 import { reviewCorrection } from './review-correction';
@@ -31,12 +32,15 @@ import type { GitHubDelivery } from '../../pipeline/github-delivery';
 import type { TicketJob } from '../../../../src/shared';
 
 const waiting = 'Major validation recheck. ';
+function boundReturn(store: GitHubDelivery['store'], job: TicketJob) {
+    return installerReturn(store, job) ?? baselineReturn(store, job);
+}
 function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
     if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
     const correction = selectionReturn(store, job);
     if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap' && correction?.stage !== 'major-repair-return') return false;
-    const selection = !!correction || !!installerReturn(store, job) || !stop && baseRefusal(store, job);
+    const selection = !!correction || !!boundReturn(store, job) || !stop && baseRefusal(store, job);
     if (!selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
         !selection && (!beforeMajorQA(store, job) ||
@@ -66,15 +70,15 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
     const last = job.stoppedCard?.selectionCheck;
     if (last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
     if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
-    const installer = installerReturn(store, job);
-    const retry = installer?.step ?? selectionReturn(store, job);
+    const bound = boundReturn(store, job);
+    const retry = bound?.step ?? selectionReturn(store, job);
     let returned: TicketJob['steps'][number] | undefined;
     const repair = retry?.stage === 'major-repair-return';
     const repairs = () => repair ? landedRepairs(store, job) : [];
     const identity = () => digest([job, store.project, adoptionFor(store, job), repairs()]);
     let head = job.head;
     const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
-        (installer ? digest(installerReturn(store, job) ?? null) === digest(installer)
+        (bound ? digest(boundReturn(store, job) ?? null) === digest(bound)
             : !retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
     let merge = '', reason = 'PR or native issue link unavailable';
     try {
@@ -100,7 +104,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
                 const base = reviewedBase(store, job);
                 if (!base || input.base === base || !await touchesUpgrade(delivery, input, repairs())) throw Error(reason);
             }
-            if (installer && !isDeepStrictEqual(input, installer.input)) throw Error(reason);
+            if (bound && !isDeepStrictEqual(input, bound.input)) throw Error(reason);
             if (retry) {
                 const next = majorNext(store, job, input);
                 returned = reviewCorrection(store, job, input, retry);
@@ -108,7 +112,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             }
         }
         catch (error) {
-            if (repair || installer || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
+            if (repair || bound || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
                 !await stalePublisher(delivery, job, pr, true)) throw error;
             refresh = true;
         }

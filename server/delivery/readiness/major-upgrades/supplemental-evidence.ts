@@ -135,22 +135,37 @@ export function admissionProof(store: Store, job: TicketJob, input: Candidate, w
     return digest([proof.source, proposalEvidence(root, files), diagnostic.file, runs.ids]);
 }
 
+/** This allowance belongs only to a completed, failed baseline test on the reviewer's correction. */
+export function failedBaseline(store: Store, job: TicketJob, prior: Attempt) {
+    if (prior.state !== 'failed' || !prior.worker || !prior.root || !prior.execution || !prior.claim ||
+        !job.steps.some(s => s.stage === 'major-review-gap' && s.supplementalQA === prior)) return;
+    const runs = supplementalRuns(store, job, prior.execution);
+    if (runs.state !== 'stopped' || runs.side !== 'before' || runs.step !== 'test' || runs.last.status !== 'failed') return;
+    const log = JSON.parse(supplementalArtifact(store, prior, 'diagnostics/before-test.json').bytes.toString());
+    if (log.candidate !== prior.candidate || log.head !== job.head || log.outcome !== 'failed' || !log.terminated ||
+        log.signal !== null || !Number.isInteger(log.exit) || log.exit <= 0) return;
+    return { candidate: prior.candidate, base: log.base, after: log.after, head: job.head };
+}
+
 /** Reopen the admission chain at dispatch and again under the independent review's seal. */
 export function verifiedAttempts(store: Store, job: TicketJob, input: Candidate) {
     const rows = attempts(job, input);
     const correction = job.steps.filter(s => s.stage === 'major-review-gap' && s.supplementalQA?.candidate === input.candidate);
-    if (correction.length > 1 || rows.length > allowance + correction.length) throw Error('Supplemental assignment allowance exceeded');
+    if (correction.length > 1 || rows.length > allowance + 2 * correction.length) throw Error('Supplemental assignment allowance exceeded');
     rows.forEach((attempt, index) => {
         const prior = rows[index - 1], entry = job.steps.find(s => s.supplementalQA === attempt)!;
         const worker = store.state.workLog?.find(w => w.id === attempt.origin);
         if (entry.stage === 'major-review-gap') {
             const expected = correctionSource(store, job, input, entry);
-            if (attempt !== rows.at(-1) || expected.source !== attempt.source || expected.origin !== attempt.origin ||
+            if (index < rows.length - 2 || expected.source !== attempt.source || expected.origin !== attempt.origin ||
                 expected.originRoot !== attempt.originRoot || expected.number !== attempt.number)
                 throw Error('Review correction origin changed');
             return;
         }
-        if (entry.stage !== 'major-coverage-gap' || !worker || worker.id !== entry.workerId || attempt.number !== index + 1 ||
+        const repair = !!prior && correction[0]?.supplementalQA === prior;
+        if (repair && (!isDeepStrictEqual(failedBaseline(store, job, prior), input) || entry.result.outcome !== 'passed'))
+            throw Error('Review correction baseline changed');
+        if (entry.stage !== (repair ? 'major-baseline-return' : 'major-coverage-gap') || !worker || worker.id !== entry.workerId || attempt.number !== index + 1 ||
             prior && (prior.state !== 'failed' || prior.worker !== worker.id || prior.claim !== worker.claimId || prior.root !== attempt.originRoot) ||
             admissionProof(store, job, input, worker, attempt.originRoot, entry.result) !== attempt.source)
             throw Error('Supplemental assignment origin changed');
