@@ -28,9 +28,9 @@ async function proveAdvance(delivery: GitHubDelivery, base: string, tip: string)
 }
 
 /** A stale parent may request a refresh only. It is never a publisher target. */
-export async function stalePublisher(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+export async function stalePublisher(delivery: GitHubDelivery, job: TicketJob, pr: any, major = false) {
     if (pr.merged_at !== null || !pr.updated_at || !job.branch || job.branch === delivery.store.project.target) return;
-    const result = await inspectTarget(delivery, job, pr, true);
+    const result = await inspectTarget(delivery, job, pr, true, major);
     return result?.stale ? result : undefined;
 }
 
@@ -41,16 +41,16 @@ export async function publisherTarget(delivery: GitHubDelivery, job: TicketJob, 
 }
 
 /** The PR's recorded base can lag its test merge. Leave the historical base intact for diffs. */
-async function inspectTarget(delivery: GitHubDelivery, job: TicketJob, pr: any, recovery: boolean) {
+async function inspectTarget(delivery: GitHubDelivery, job: TicketJob, pr: any, recovery: boolean, major = false) {
     const project = delivery.store.project;
-    if (!projectPolicy(project).npmPublisher || job.mergeAttempt || job.mergeCommit ||
+    if (!(recovery && major) && !projectPolicy(project).npmPublisher || job.mergeAttempt || job.mergeCommit ||
         pr.state !== 'open' || pr.draft !== false || pr.mergeable !== true || pr.base?.ref !== project.target ||
         !oid(pr.base.sha) || !oid(pr.merge_commit_sha) || !oid(job.head) || job.head !== pr.head?.sha) return;
     const { repository, target } = project;
     const { number, merge_commit_sha: merge } = pr, base = pr.base.sha, head = job.head;
     const branch = 'commits/' + encodeURIComponent(target);
     const tip = (await delivery.api(branch)).sha;
-    if (tip === base) return;
+    if (tip === base && !major) return;
     const url = 'https://github.com/' + repository + '/pull/' + number;
     const valid = (pull: any) => pull?.number === job.pr && pull.number === number && pull.html_url === url && job.prUrl === url &&
         pull.state === 'open' && pull.draft === false && pull.merged === false && pull.mergeable === true &&
@@ -61,7 +61,7 @@ async function inspectTarget(delivery: GitHubDelivery, job: TicketJob, pr: any, 
     if (!oid(tip) || !Number.isSafeInteger(number) || number < 1 || !valid(pr))
         throw Error('Advanced publisher target lacks a clean same-repository pull request');
     requireClean(pr);
-    await proveAdvance(delivery, base, tip);
+    if (tip !== base) await proveAdvance(delivery, base, tip);
     const test = await delivery.api('git/commits/' + merge);
     const ref = await delivery.api('git/ref/pull/' + number + '/merge');
     if (test.sha !== merge || !Array.isArray(test.parents) || test.parents.length !== 2 ||
@@ -72,7 +72,9 @@ async function inspectTarget(delivery: GitHubDelivery, job: TicketJob, pr: any, 
     if (stale) {
         if (!recovery || !oid(previous) || previous === head || tip === head) throw Error(TEST_MERGE_MISMATCH);
         if (previous !== base) {
-            await proveAdvance(delivery, base, previous);
+            // A major's test merge can predate even the PR base. The only authorized
+            // action is refreshing it when both commits are proven ancestors of the live tip.
+            if (!major) await proveAdvance(delivery, base, previous);
             await proveAdvance(delivery, previous, tip);
         }
     }

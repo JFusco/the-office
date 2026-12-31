@@ -1,3 +1,6 @@
+import { currentHumanStop } from '../repairs/bot-redo/stale-publisher';
+import { readBackRequests } from '../repairs/bot-redo/reconcile';
+import { majorBranch } from '../intake/dependency-bots/major-lane';
 import { verifyValidationReturn } from './major-upgrades/validation-return';
 import { supplementalEnabled, supplementalGuard } from './major-upgrades/supplemental-assignment';
 import { candidateReady, recheckDue } from './major-upgrades/recheck';
@@ -5,7 +8,8 @@ import { majorOwner, needsMajorReview, replacementHead, watchReplacement } from 
 import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
-import { adoptionFor } from '../repairs/bot-redo/ledger';
+import { observeAutomaticReturn } from '../stopped-card/automation-return';
+import { adoptionFor, restoreRedos } from '../repairs/bot-redo/ledger';
 import { LinkObservationConflict } from '../repairs/bot-redo/link-wait';
 import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
@@ -78,8 +82,21 @@ export async function routeAutomationMerge(delivery: GitHubDelivery, job: Ticket
  * head and its bot-owned redo are observed first (`automation-conflict.ts`).
  */
 export async function observeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, pr: any) {
+    const returned = majorBranch(job.branch) && !pr.merged_at
+        ? observeAutomaticReturn(delivery.store, delivery.execute, job) : undefined;
+    if (returned && (currentHumanStop(job) || !await returned.recheck())) {
+        const record = adoptionFor(delivery.store, job);
+        if (record) {
+            restoreRedos(delivery.store, record);
+            if (record.redos) await readBackRequests(delivery, record, record.redos);
+        }
+        return true;
+    }
     const mayMerge = harnessMayMerge(delivery.store);
-    const conflict = mayMerge ? await observeAutomationConflict(delivery, job, pr) : null;
+    const conflict = mayMerge ? await observeAutomationConflict(delivery, job, pr).catch(error => {
+        if (returned?.stopOnMove(error)) return true;
+        throw error;
+    }) : null;
     if (conflict !== null) return conflict;
     if (!nativeLinked(pr)) throw new Error('PR is not natively linked to this exact project issue');
     if (!mayMerge) return false;

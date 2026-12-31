@@ -1,3 +1,5 @@
+import { cmsSourceCoverageProject } from '../../src/contracts/cms-source-coverage';
+import { partialVendorReview } from './vendor-review-outcome';
 import { publishedBrainCompletion, retiredBrainCompletion, type RefusedNativeClaim } from './brain/retired-completion';
 import { brainCheckpointCompletion } from './brain/checkpoint-completion';
 import { workKey } from '../../src/shared';
@@ -44,8 +46,14 @@ export async function reconcileCompletedCheckpoints(store: Store, read?: (path: 
         if (selected && (selected.checkpoint !== checkpoint || !selected.current())) continue;
         const run = settledRun(store, checkpoint);
         if (!run) continue;
+        const review = run.steps.at(-1);
+        const partialHandoff = cmsSourceCoverageProject(store.project) && run.weekly && run.stage === 'complete' &&
+            run.issueHandoff?.retry?.history.length && run.issueHandoff.pending === undefined &&
+            review?.stage === 'vendor-review' && partialVendorReview(review.result) && !review.result.candidates.length &&
+            !review.result.receipts.length && 'findings' in review.result && Array.isArray(review.result.findings) &&
+            run.issueHandoff.next === review.result.findings.length;
         const finished = run.status === 'completed' && ['complete', 'brain-completed'].includes(run.stage) &&
-            !!run.endedAt && run.steps.at(-1)?.result.outcome === 'passed' &&
+            !!run.endedAt && (review?.result.outcome === 'passed' || partialHandoff) &&
             run.steps.every(step => step.result.receipts.every(receipt => outcomeKnown(run, receipt)));
         const checked = nativeChecks.get(store) ?? nativeChecks.set(store, new Map()).get(store)!;
         if (!finished && !selected && now - (checked.get(checkpoint.id) ?? -Infinity) < NATIVE_CHECK_INTERVAL_MS) continue;

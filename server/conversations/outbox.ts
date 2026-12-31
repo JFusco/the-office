@@ -193,8 +193,13 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
     }
     for (const run of state.maintenance?.runs || [])
         if ((maintenanceNeedsHumanFollowup(state, run, at) || maintenanceSuperseded(state, run) && stoppedFollowUpWithoutReport(state, run)) &&
-            (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id)))
-            item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`, requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : run.followUpReadback?.summary ?? `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
+            (requiresVendorReadback(state, run) || !awaitingRepair('maintenance', run.id))) {
+            if (run.followUpReadback?.historical && maintenanceSuperseded(state, run) && !requiresVendorReadback(state, run))
+                item(`maintenance:${run.id}`, 'Earlier maintenance was superseded', run.followUpReadback.summary,
+                    'pm', '', '', undefined, 'A later run completed. The original report remains incomplete.', 'watching');
+            else item(`maintenance:${run.id}`, `Check the unfinished maintenance run for ${state.project?.name || 'this project'}`,
+                requiresVendorReadback(state, run) ? vendorReadbackDetail(run) : run.followUpReadback?.summary ?? `${run.stage}: ${recoveryLanguage(run.error)}`, 'pm');
+        }
     for (const t of state.tickets) {
         if (t.activity === 'blocked' && t.blocker && !awaitingRepair('delivery', `ticket:${t.key}`))
             item(`ticket:${t.key}:${t.stage}`, isSavedPlanFollowup(t) ? `${t.key} needs Office follow-up` : `${t.key} needs your help`, t.blocker, STAGE_ROLE[t.stage], t.key, t.url);

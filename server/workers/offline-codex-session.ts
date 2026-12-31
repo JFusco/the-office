@@ -1,6 +1,8 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { WorkTime } from '../../src/shared';
+
+export class MissingOfflineSession extends Error {}
 
 /** Original native sessions are dated in UTC. Check adjacent days for a session opened at the boundary. */
 export function findOfflineCodexSession(root: string, work: Pick<WorkTime, 'sessionId' | 'startedAt'>) {
@@ -10,11 +12,16 @@ export function findOfflineCodexSession(root: string, work: Pick<WorkTime, 'sess
     for (const delta of [-1, 0, 1]) {
         const day = new Date(start + delta * 86400000).toISOString().slice(0, 10).replaceAll('-', '/');
         const dir = resolve(root, day);
-        if (!existsSync(dir)) continue;
-        const names = readdirSync(dir);
+        let names: string[];
+        try { names = readdirSync(dir); }
+        catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+            throw error;
+        }
         if (names.length > 10000) throw new Error('Native offline directory exceeds bound');
         matches.push(...names.filter(name => name.endsWith(`-${work.sessionId}.jsonl`)).map(name => resolve(dir, name)));
     }
+    if (!matches.length) throw new MissingOfflineSession('One original offline native session required');
     if (matches.length !== 1) throw new Error('One original offline native session required');
     return matches[0];
 }

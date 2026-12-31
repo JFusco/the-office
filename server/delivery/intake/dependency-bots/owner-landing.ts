@@ -15,7 +15,7 @@ type Source = Pick<GitHubDelivery, 'api' | 'store' | 'execute'>;
 export interface LandingVerdict {
     status: 'identity' | 'office' | 'closure' | 'target' | 'conflict' | 'unavailable' | PushEvidence['status'];
     proof?: { prNode: string; trackerNode: string; event: string; mergedAt: string; closedAt: string;
-        originalHead?: string; head: string; merge: string; owner: string; target: string; integration: IntegrationEvidence };
+        eventAt?: string; originalHead?: string; head: string; merge: string; owner: string; target: string; integration: IntegrationEvidence };
     push?: PushEvidence;
 }
 
@@ -39,7 +39,7 @@ async function nativeAssociation({ store, execute }: Source, pull: any, tracker:
     return links.nodes.some((i: any) => i.number === tracker.number && i.url === tracker.html_url);
 }
 
-async function completedClosure(source: Source, pull: any, tracker: any): Promise<string | null | undefined> {
+async function completedClosure(source: Source, pull: any, tracker: any): Promise<{ event: string; eventAt?: string } | null | undefined> {
     const { repo, issue, event } = await latestClosure(source, tracker.number);
     const { repository, target } = source.store.project;
     if (![repo?.nameWithOwner, issue?.id].every(field => typeof field === 'string' && field.trim()) ||
@@ -55,12 +55,15 @@ async function completedClosure(source: Source, pull: any, tracker: any): Promis
         !nodes.length || event?.__typename === 'ReopenedEvent') return;
     if (event?.__typename !== 'ClosedEvent' || typeof event.id !== 'string' || !event.id.trim() ||
         typeof event.createdAt !== 'string' || !Number.isFinite(Date.parse(event.createdAt))) return null;
-    if (event.createdAt !== issue.closedAt) return;
+    // GitHub can record the directly linked event one second after the issue. A manual
+    // closure still needs exact time and an independent native link.
+    const lag = Date.parse(event.createdAt) - Date.parse(issue.closedAt);
+    if (lag < 0 || lag > 1000 || event.createdAt !== issue.closedAt && event.closer?.__typename !== 'PullRequest') return;
     const closer = event.closer;
     if (closer === null) {
         const linked = await nativeAssociation(source, pull, tracker);
         if (linked === undefined) return null;
-        if (linked) return event.id;
+        if (linked) return { event: event.id };
         return;
     }
     if (typeof closer?.__typename !== 'string' || !closer.__typename.trim()) return null;
@@ -72,7 +75,8 @@ async function completedClosure(source: Source, pull: any, tracker: any): Promis
         typeof closer.mergedAt !== 'string' || !Number.isFinite(Date.parse(closer.mergedAt))) return null;
     if (closer.repository.nameWithOwner === repository && closer.baseRefName === target &&
         closer.headRefName === pull.head.ref && closer.headRefOid === pull.head.sha &&
-        closer.mergedAt === pull.merged_at && closer.mergeCommit.oid === pull.merge_commit_sha) return event.id;
+        closer.mergedAt === pull.merged_at && closer.mergeCommit.oid === pull.merge_commit_sha)
+        return { event: event.id, ...(lag && { eventAt: event.createdAt }) };
 }
 
 /** Read-only. A changed head is evidence of what the owner landed, never of what the Office tested. */
@@ -99,7 +103,7 @@ export async function ownerLanding(source: Source, record: DependabotAdoption, p
         const merge = pull.merge_commit_sha, head = pull.head.sha;
         const integration = await landingIntegration(source, merge, head);
         if (typeof integration === 'string') return { status: integration };
-        const proof = { prNode: pull.node_id, trackerNode: tracker.node_id, event,
+        const proof = { prNode: pull.node_id, trackerNode: tracker.node_id, ...event,
             mergedAt: pull.merged_at, closedAt: tracker.closed_at, ...(job?.head && { originalHead: job.head }),
             head, merge, owner: pull.merged_by.login, target, integration };
         try {

@@ -1,3 +1,5 @@
+import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
+import * as policy from '../../../../../server/office/project-policy';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, BASE } from '../../support/fake-github';
 import { laggingMerge } from '../../support/stale-publisher';
@@ -101,3 +103,47 @@ test.each([
     expect(f.writes()).toEqual([]);
     expect(f.pushes()).toEqual([]);
 });
+
+test.each(['old parent', 'base at tip', 'human override', 'unproven advance', 'approval', 'different head'])(
+    'major refresh outside npm publishing for %s', async scenario => {
+        const f = fakeBotPR('pin-courier', { branch: 'renovate/office-major-vite-7.x' });
+        f.adoption.majorBranch = f.job.branch;
+        f.publish(H1, { checks: 'pass' });
+        (f.state.prCommits[200][0] as any).commit.message = 'upgrade\n\nOffice-Update-Type: major';
+        const prior = '4'.repeat(40);
+        const { branch, comparisons, testMerge, api } = laggingMerge(f.delivery, f.pr, prior);
+        vi.mocked(policy.projectPolicy).mockReturnValue(policy.resolveProjectPolicy(f.store.project, { npmPublisher: undefined }));
+        if (scenario === 'base at tip') f.pr.base.sha = branch.sha;
+        if (scenario === 'human override') {
+            f.job.status = 'blocked';
+            f.job.stoppedCard = { humanMoved: true, stop: stoppedAt(f.job) } as never;
+        }
+        if (scenario === 'unproven advance') comparisons.set('compare/' + prior + '...' + branch.sha, { behind_by: 1 });
+        if (scenario === 'approval') f.job.mergeApprovalRequired = true;
+        if (scenario === 'different head') testMerge.parents[1].sha = '5'.repeat(40);
+        await f.observe();
+        if (scenario === 'different head') {
+            expect(f.job.detail).toContain('head parent');
+            expect(f.job.stop?.majorCheck?.nextAt).toBeTruthy();
+            api.mockClear();
+            await f.observe();
+            expect(api.mock.calls.some(([path]) => path === 'commits/main')).toBe(false);
+        }
+        if (scenario === 'old parent' || scenario === 'base at tip') {
+            expect(f.job.status, f.job.detail).toBe('queued');
+            await f.step();
+            expect(f.writes().map(w => w.method), f.job.detail).toEqual(['PATCH']);
+            const effect = f.store.getEffect(f.adoption.redos![0].effectId!)!;
+            f.store.putEffect({ ...effect, status: 'uncertain' });
+            delete f.adoption.redos![0].effectId;
+            f.job.status = 'blocked';
+            f.job.stoppedCard = { humanMoved: true, stop: stoppedAt(f.job), phase: 'commented' } as never;
+            if (scenario === 'base at tip') f.pr.body = f.pr.body.replace('[x]', '[ ]');
+            await f.observe();
+            expect(f.store.getEffect(effect.id)?.status).toBe(scenario === 'base at tip' ? 'uncertain' : 'verified');
+            expect(f.job.status).toBe('blocked');
+            expect(f.writes()).toHaveLength(1);
+        } else expect(f.adoption.redos?.length || 0).toBe(0);
+        expect(f.job.mergeCommit).toBeFalsy();
+        expect(f.pushes()).toEqual([]);
+    });

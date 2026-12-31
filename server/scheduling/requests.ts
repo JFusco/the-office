@@ -1,3 +1,4 @@
+import { checkHistoricalFollowUp, historicalReader } from '../maintenance/historical-follow-up';
 import { bindDeliveryRequest } from './delivery-evidence';
 import { recheckMarker } from '../delivery/recovery/marker/recheck';
 import { assertSupervisedWriter } from './saved-writer';
@@ -226,7 +227,8 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await coordinator.retryCheckpoint(request.key);
                 break;
             case 'reconcile-maintenance':
-                await engine.reconcileMaintenance(request.key);
+                if (request.head === historicalReader) await checkHistoricalFollowUp(store, request.key, delivery.execute);
+                else await engine.reconcileMaintenance(request.key);
                 break;
             case 'defer-non-ready':
                 await coordinator.deferNonReady(request.key);

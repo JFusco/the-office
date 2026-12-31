@@ -38,6 +38,8 @@ export function preparePR(this: Coordinator, key: string) {
     if (!job || !job.pr || job.status === 'working' || job.stage === 'prepare-pr' && ['blocked', 'interrupted'].includes(job.status) && (!job.steps.some(s => s.stage === 'prepare-pr') || job.steps.at(-1)?.stage !== 'prepare-pr' || job.steps.at(-1)?.result.receipts.some(r => r.uncertain || !r.verified)) || job.mergeAttempt || job.steps.some(s => hasUncertainEffects(s.stage, s.result)))
         throw new Error('Only an inactive certain existing PR may be prepared');
     if (job.stoppedCard?.validation) delete job.stoppedCard.validation;
+    // After a human move, explicit preparation supersedes the old automatic return.
+    if (job.stoppedCard?.humanMoved) delete job.stoppedCard.automationReturn;
     job.stage = 'prepare-pr';
     job.status = 'queued';
     job.detail = 'Office PR metadata repair and dependency preparation queued; no source work or merge will be replayed.';

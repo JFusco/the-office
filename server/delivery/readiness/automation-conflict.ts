@@ -1,3 +1,4 @@
+import { majorBranch } from '../intake/dependency-bots/major-lane';
 import { freezeReads } from '../../incidents/repair/freeze-reads';
 import { repairFreeze } from '../../incidents/repair/repair-freeze';
 import { projectPolicy } from '../../office/project-policy';
@@ -30,7 +31,7 @@ export async function observeAutomationConflict(delivery: GitHubDelivery, job: T
     const stale = pr.mergeable !== false;
     const staleHeld = () => {
         if (adoptedBot !== 'pin-courier' || stage !== 'merge' || pr.mergeable !== true || pr.mergeable_state !== 'clean' ||
-            pr.head?.sha !== head || pr.head?.ref !== branch || !projectPolicy(store.project).npmPublisher) return false;
+            pr.head?.sha !== head || pr.head?.ref !== branch || (!projectPolicy(store.project).npmPublisher && !majorBranch(branch))) return false;
         const now = store.clock.now();
         return !!repairFreeze(store.state, { kind: 'delivery', id: job.id }, now, freezeReads(store, now));
     };

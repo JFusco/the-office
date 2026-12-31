@@ -1,3 +1,4 @@
+import { completionReadback } from './completion-readback';
 import type { DeliveryProgress } from '../../src/contracts/ticket-progress';
 import type { WorkEligibility } from '../../src/contracts/work';
 import type { WriterRecoveryView } from '../../src/contracts/writer-restart';
@@ -20,6 +21,7 @@ import { stoppedDeliveryTitle, stopInstruction } from '../conversations/stopped-
 import { stopCause } from './stop-cause';
 
 function verifiedCloseout(store: Store, job: TicketJob) {
+    if (completionReadback(store.project, job)) return true;
     const step = job.steps?.filter(s => s.stage === 'closeout' || s.stage === 'closeout-readback').at(-1);
     const issue = 'https://github.com/' + store.project.repository + '/issues/' + job.key.slice(3);
     return job.mergeCommit && step?.result.outcome === 'passed' &&

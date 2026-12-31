@@ -1,3 +1,4 @@
+import { checkHandoffRead, recordHandoffFailure } from './handoff-retry';
 import { captureFollowUpFailure, missingFollowUpReport } from './follow-up-evidence';
 import { readFollowUpOperations } from './follow-up-readback';
 import { sanitize } from '../office/security';
@@ -153,6 +154,7 @@ Return a compact completed/STILL UNFINISHED ledger and candidates=[].`, schema, 
         const root = resolve(this.store.dataRoot, 'runs', run.id);
         mkdirSync(root, { recursive: true, mode: 0o700 });
         try {
+            checkHandoffRead(this.store, run);
             const policies = accessibility ? '' : maintenancePolicies(this.store);
             const reportedCoverage = run.weekly && cmsSourceCoverageProject(this.store.project) && cmsSourceCoverageMode(run.cmsSourceCoverageMode);
             const vendorSchema = reportedCoverage ? VendorReviewWithCoverageSchema : VendorReviewSchema;
@@ -231,6 +233,7 @@ RESULT: outcome passed only after actual stage evidence. Return empty candidates
                 run.status = 'queued';
                 return;
             }
+            recordHandoffFailure(run, e);
             run.status = this.store.state.paused ? 'interrupted' : 'blocked';
             run.error = run.stage === 'follow-up' ? sanitize(String(e)) : String(e);
             const detail = run.stage === 'vendor-review' && this.store.project.id === 'cms-field-vocabulary' && strictVendorRejectionHint(run.error)
