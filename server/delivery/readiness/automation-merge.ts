@@ -8,7 +8,8 @@ import { majorOwner, needsMajorReview, replacementHead, watchReplacement } from 
 import { routeMajor } from './major-upgrades/gate';
 import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
 import { pinCourier } from '../intake/dependency-bots/pin-courier';
-import { adoptionFor } from '../repairs/bot-redo/ledger';
+import { currentAutomaticReturn } from '../stopped-card/automation-return';
+import { adoptionFor, restoreRedos } from '../repairs/bot-redo/ledger';
 import { LinkObservationConflict } from '../repairs/bot-redo/link-wait';
 import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
@@ -81,9 +82,13 @@ export async function routeAutomationMerge(delivery: GitHubDelivery, job: Ticket
  * head and its bot-owned redo are observed first (`automation-conflict.ts`).
  */
 export async function observeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, pr: any) {
-    if (currentHumanStop(job) && majorBranch(job.branch) && !pr.merged_at) {
+    if (majorBranch(job.branch) && !pr.merged_at && (currentHumanStop(job) ||
+        !await currentAutomaticReturn(delivery.store, delivery.execute, job))) {
         const record = adoptionFor(delivery.store, job);
-        if (record?.redos) await readBackRequests(delivery, record, record.redos);
+        if (record) {
+            restoreRedos(delivery.store, record);
+            if (record.redos) await readBackRequests(delivery, record, record.redos);
+        }
         return true;
     }
     const mayMerge = harnessMayMerge(delivery.store);

@@ -1,3 +1,6 @@
+import { dirname, basename, resolve } from 'node:path';
+import { mkdirSync, renameSync } from 'node:fs';
+import { codexHome } from '../../../server/telemetry/codex-rollout-file';
 import { afterEach, expect, test } from 'vitest';
 import { appendFileSync, unlinkSync } from 'node:fs';
 import { cleanup, interrupted } from './follow-up-fixture';
@@ -8,13 +11,28 @@ import { withAssignment } from '../../../server/workers/assignment-context';
 
 afterEach(cleanup);
 
-test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampered', 'worker effect', 'prior read', 'interrupted'])('check superseded work once without replaying a worker (%s)', async mode => {
+test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampered', 'worker effect', 'prior read', 'interrupted', 'archived', 'bad directory', 'lost receipt', 'wrong project'])('check superseded work once without replaying a worker (%s)', async mode => {
     const f = await interrupted([17]), { store } = f, run = f.current();
     store.state.coordination!.enabled = true;
     expect(nextHistoricalFollowUp(store)).toBeUndefined();
     store.state.maintenance!.runs.push({ ...run, id: 'later', status: 'completed', stage: 'complete',
         requestedAt: new Date(Date.parse(run.requestedAt) + 86400000).toISOString() });
-    if (mode === 'prior read') { await f.check(); f.execute.mockClear(); }
+    if (['prior read', 'lost receipt', 'wrong project'].includes(mode)) {
+        await f.check(); f.execute.mockClear();
+        if (mode === 'lost receipt') run.followUpReadback!.receipts = [];
+        if (mode === 'wrong project') run.followUpEvidence!.projectId = 'unrelated';
+    }
+    if (mode === 'archived' || mode === 'bad directory') {
+        delete run.followUpEvidence;
+        const dir = resolve(codexHome(), 'archived_sessions');
+        mkdirSync(dir, { recursive: true });
+        renameSync(f.path, resolve(dir, basename(f.path)));
+        if (mode === 'bad directory') {
+            unlinkSync(resolve(dir, basename(f.path)));
+            renameSync(dirname(f.path), dirname(f.path) + '-moved');
+            appendFileSync(dirname(f.path), 'invalid');
+        }
+    }
     if (mode === 'worker effect') store.db.prepare("INSERT INTO effects VALUES('worker','test','uncertain',?)")
         .run(JSON.stringify({ attemptId: run.followUpEvidence!.workerId }));
     if (mode === 'missing archive' || mode === 'worker effect') { delete run.followUpEvidence; unlinkSync(f.path); }
@@ -41,7 +59,7 @@ test.each(['verified', 'missing archive', 'unsettled', 'changed stage', 'tampere
     if (mode !== 'changed stage') {
         expect(f.current().status).toBe('blocked');
         const action = currentOutbox(f.store).find(row => row.id === 'maintenance:' + run.id);
-        expect(action?.status).toBe(['unsettled', 'tampered', 'worker effect'].includes(mode) ? 'open' : 'watching');
+        expect(action?.status).toBe(['unsettled', 'tampered', 'worker effect', 'archived', 'bad directory', 'lost receipt', 'wrong project'].includes(mode) ? 'open' : 'watching');
         if (mode === 'missing archive') expect(action?.detail).toContain('No changes can be confirmed');
     }
 });

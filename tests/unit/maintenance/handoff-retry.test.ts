@@ -1,3 +1,5 @@
+import { scheduledWork } from '../../../server/scheduling/scheduled-work';
+import { Coordinator } from '../../../server/scheduling/coordination';
 import { checkpointSuperseded } from '../../../server/maintenance/superseded';
 import { reconcileCompletedCheckpoints } from '../../../server/maintenance/completed-checkpoints';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -59,7 +61,7 @@ test('a successful requeue does not reset the three-attempt read budget', () => 
 });
 
 test.each(['passed', 'blocked'] as const)('the downstream alert clears after the original %s vendor handoff settles', async outcome => {
-    const { store, run, maintenance, state } = blocked();
+    const { store, run, maintenance, state, engine } = blocked();
     state.cards.length = 0;
     Object.assign(run.steps[1].result, { outcome, blocker: outcome === 'blocked' ? 'Unresolved observation' : '' });
     const earlier = { id: 'first', date: '2026-12-01', requestedAt: '2026-12-01', startedAt: '2026-12-01',
@@ -76,6 +78,9 @@ test.each(['passed', 'blocked'] as const)('the downstream alert clears after the
     expect(checkpointSuperseded(store.state, later)).toBe(false);
     await reconcileCompletedCheckpoints(store);
     expect(checkpointSuperseded(store.state, later)).toBe(true);
+    const coordinator = new Coordinator(store, engine);
+    const work = scheduledWork({ store, engine, coordinator, conversations: {} as never }, new Map([[store.project.id, store]]));
+    expect(work.find(w => w.work.id === later.id)?.eligibility.state).toBe('terminal');
     expect(later.status).toBe('blocked');
     expect(checkpointSuperseded(store.state, { ...later, detail: 'Different stop' })).toBe(false);
 });

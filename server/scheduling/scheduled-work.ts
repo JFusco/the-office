@@ -58,6 +58,7 @@ import { scheduledRetrospectives } from '../knowledge/scheduled-retrospectives';
 import { scheduledRollup, type RollupHooks } from '../knowledge/weekly-rollup';
 import { stoppedReason } from './stopped-reason';
 import { stopCause } from './stop-cause';
+import { resolvedHandoffWait } from '../maintenance/superseded';
 import { closedTicketReport, closedTicketRequest, finishedJobsRequest, retiredFollowup, settledNotice, supersededCheckpoint, supersededDeliveryRequest, supersededEvidenceRequest, supersededHandoff, supersededRun, touchesUnsettled, type UnsettledEffects } from '../operations/stale-records';
 import { slackRequestSettled } from '../conversations/slack/supersession-proof';
 import { unsettledEffects } from '../operations/unsettled-effects';
@@ -221,7 +222,8 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
         const rechecked = sourceRechecked(store.state, checkpoint.runId);
         const ordinary = checkpoint.retryAt && Date.parse(checkpoint.retryAt) > now.getTime() ? eligible('waiting', 'Native retry backoff is active') :
             rechecked ? history(rechecked, ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId], ['delivery', checkpoint.runId]) :
-                history(supersededCheckpoint(checkpoint, c.checkpoints), ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId]);
+                history(supersededCheckpoint(checkpoint, c.checkpoints) ?? (resolvedHandoffWait(store.state, checkpoint)
+                    ? 'The prior handoff completed. The missed checkpoint stays in history.' : undefined), ['checkpoint', checkpoint.id], ['maintenance', checkpoint.runId]);
         const condition = !mirrored ? ordinary : mirrored.vendorReadback
             ? eligible('terminal', 'Earlier GitHub effects verified; this checkpoint remains incomplete')
             : { ...(ordinary ?? recordEligibility(checkpoint.status, checkpoint)), reason: vendorReadbackDetail(mirrored) };

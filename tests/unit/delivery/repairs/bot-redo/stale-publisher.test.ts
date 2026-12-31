@@ -135,6 +135,7 @@ test.each(['old parent', 'base at tip', 'human override', 'unproven advance', 'a
             expect(f.writes().map(w => w.method), f.job.detail).toEqual(['PATCH']);
             const effect = f.store.getEffect(f.adoption.redos![0].effectId!)!;
             f.store.putEffect({ ...effect, status: 'uncertain' });
+            delete f.adoption.redos![0].effectId;
             f.job.status = 'blocked';
             f.job.stoppedCard = { humanMoved: true, stop: stoppedAt(f.job), phase: 'commented' } as never;
             if (scenario === 'base at tip') f.pr.body = f.pr.body.replace('[x]', '[ ]');

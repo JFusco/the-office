@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
-import { lstatSync } from 'node:fs';
+import { digest } from '../store/readback-evidence';
+import { lstatSync, readdirSync } from 'node:fs';
 import { codexHome } from '../telemetry/codex-rollout-file';
 import { findOfflineCodexSession, MissingOfflineSession } from '../workers/offline-codex-session';
 import type { MaintenanceRun } from '../../src/shared';
@@ -43,6 +44,11 @@ export function nextHistoricalFollowUp(store: Store) {
 function missingArchive(worker: NonNullable<Store['state']['workLog']>[number]) {
     try {
         if (worker.accounting?.sourcePath && lstatSync(worker.accounting.sourcePath, { throwIfNoEntry: false })) return false;
+        const archived = resolve(codexHome(), 'archived_sessions');
+        if (lstatSync(archived, { throwIfNoEntry: false })) {
+            const names = readdirSync(archived);
+            if (names.length > 10000 || names.some(name => name.endsWith('-' + worker.sessionId + '.jsonl'))) return false;
+        }
         findOfflineCodexSession(resolve(codexHome(), 'sessions'), worker);
         return false;
     } catch (error) { return error instanceof MissingOfflineSession; }
@@ -57,6 +63,16 @@ function historical(store: Store, run: MaintenanceRun) {
         read.evidenceUnavailable && (run.followUpEvidence || !missingArchive(worker)) ||
         !read.evidenceUnavailable && !run.followUpEvidence ||
         run.steps.some(s => s.result.receipts.some(r => !r.verified || r.uncertain))) return false;
+    const inventory = run.followUpEvidence;
+    if (inventory) {
+        if (inventory.projectId !== store.project.id || inventory.repository !== store.project.repository ||
+            inventory.runId !== id || inventory.claimId !== worker.claimId || inventory.sessionId !== worker.sessionId ||
+            inventory.calls.length !== read.receipts.length) return false;
+        const ids = new Set(read.receipts.map(r => r.id));
+        for (const call of inventory.calls)
+            if (!['issue-comment', 'board-status'].includes(call.action) ||
+                !ids.delete(digest([id, worker.id, call.callId]))) return false;
+    } else if (read.receipts.length) return false;
     return !store.db.prepare(`SELECT 1 FROM effects WHERE status NOT IN ('verified','rejected') AND
         (work_key=? OR json_extract(body,'$.work.id')=? OR json_extract(body,'$.attemptId') IN (?,?)) LIMIT 1`)
         .get(store.project.id + ':maintenance:' + id, id, id, worker.id);

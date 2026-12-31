@@ -1,3 +1,4 @@
+import { assertDraftLane } from './lane-receipt';
 import { isDeepStrictEqual } from 'node:util';
 import type { TicketJob } from '../../../src/shared';
 import type { Store } from '../../store/store';
@@ -51,4 +52,22 @@ export async function automationReturn(store: Store, execute: Execute, job: Tick
     assertFieldSettled(store, route, '');
     if (job.stoppedCard !== card || priorMove(store, job, card, true) || !isDeepStrictEqual(block, priorMove(store, job, card, false))) return;
     return { event: back.id as string, block: receipt.revision, revision: live.revision };
+}
+
+/** A later human move supersedes the automatic return, even if it ends in the same lane. */
+export async function currentAutomaticReturn(store: Store, execute: Execute, job: TicketJob) {
+    const card = job.stoppedCard, saved = card?.automationReturn;
+    if (!card || !saved) return true;
+    if (card.humanMoved) return false;
+    try {
+        await assertDraftLane(store, job, execute, true);
+        return job.stoppedCard === card && card.automationReturn === saved && !card.humanMoved;
+    } catch (error) {
+        if (job.stoppedCard === card && card.automationReturn === saved &&
+            error instanceof Error && error.message === 'A person changed the stopped issue card') {
+            card.humanMoved = true;
+            store.save();
+        }
+        return false;
+    }
 }

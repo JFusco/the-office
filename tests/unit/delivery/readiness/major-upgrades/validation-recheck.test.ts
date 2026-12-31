@@ -174,9 +174,11 @@ test('operator preparation withdraws automatic validation without changing the h
     const f = validation(), card = f.job.stoppedCard!;
     card.validation = { head: HEAD, merge: f.pr.merge_commit_sha, adoption: 'adopt' };
     card.humanMoved = true;
+    card.automationReturn = { event: 'back', block: 'old', revision: 'auto' };
     new Coordinator(f.store, f.engine, f.execute).preparePR(f.job.key);
     expect(f.job.stage).toBe('prepare-pr');
     expect(card.validation).toBeUndefined();
+    expect(card.automationReturn).toBeUndefined();
     expect(card.humanMoved).toBe(true);
     Object.assign(f.job, { stage: 'merge', status: 'watching' });
     await observeAutomationMerge(f.delivery, f.job, f.pr);
@@ -253,5 +255,20 @@ test('a proven stale parent goes to bot observation without granting validation 
     expect(job.status, job.detail).toBe('watching');
     expect(job.stage).toBe('merge');
     expect(job.stoppedCard?.validation).toBeUndefined();
+    expect(state.mutations).toEqual([]);
+});
+
+test.each(['same', 'later human', 'offline'])('major merge rechecks the saved automatic return (%s)', async mode => {
+    const { job, store, delivery, pr, revision, state } = validation();
+    job.stage = 'merge';
+    const card = job.stoppedCard!;
+    Object.assign(card, { stage: 'merge', phase: 'released', stop: stoppedAt(job),
+        automationReturn: { event: 'bot', block: 'old', revision: 'auto' } });
+    revision.mockResolvedValue({ option: 's', revision: mode === 'same' ? 'auto' : 'later' });
+    if (mode === 'offline') revision.mockRejectedValue(Error('offline'));
+    await observeAutomationMerge(delivery, job, pr);
+    expect(job.status).toBe(mode === 'same' ? 'queued' : 'blocked');
+    expect(!!card.humanMoved).toBe(mode === 'later human');
+    expect(store.state.coordination?.requests ?? []).toHaveLength(0);
     expect(state.mutations).toEqual([]);
 });
