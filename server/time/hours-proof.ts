@@ -58,8 +58,18 @@ function bind(history: History, fieldUpdatedAt: string): HoursProof | null {
     return { ...history.target, fieldUpdatedAt, fingerprint: canonicalDigest([history.digest, fieldUpdatedAt]) };
 }
 
-/** Bind the original, already dispatched correction to the exact ledger before accepting a read-back. */
+/** Bind the approval to the exact ledger at admission, dispatch and read-back. */
 export function proofStillCurrent(store: Store, proof: HoursProof): boolean {
     const history = hoursHistory(store, proof.entryId);
     return !!history && isDeepStrictEqual(bind(history, proof.fieldUpdatedAt), proof);
+}
+
+/** A read alone never permits a write. Reject late success, a changed field or a moving ledger. */
+export async function assessHours(store: Store, entryId: string, execute: typeof command): Promise<HoursProof | null> {
+    const history = hoursHistory(store, entryId);
+    if (!history) return null;
+    const board = await readHoursBoard(store, history.target, execute);
+    if (!board || board.value !== history.target.previousValue) return null;
+    const proof = bind(history, board.updatedAt);
+    return proof && proofStillCurrent(store, proof) ? proof : null;
 }

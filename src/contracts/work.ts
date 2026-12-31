@@ -334,6 +334,8 @@ export interface ReadObservation {
     coverage?: { intake: ReadOutcome; adoptions: PollCoverage; publication: PollCoverage };
 }
 export interface HarnessRequest {
+    /** Present only for an operator-approved correction after two recorded hours misses. */
+    hoursApproval?: { approved: true; projectId: string; entryId: string; publicationId: string; fingerprint: string };
     /** Identity of the project refresh, independent of assignment polls and health probes. */
     providerRefresh?: { project: string; provider: 'github' | 'azure'; repository: string; quotaUntil?: string };
     /** Presentation only. Recovery must still validate its own original evidence. */

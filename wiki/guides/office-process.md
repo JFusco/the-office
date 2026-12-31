@@ -3422,6 +3422,17 @@ write. A second miss exhausts automatic resends and leaves the entry uncertain. 
 board value also leaves the entry uncertain. Scheduled read-back continues and can settle
 the entry automatically if it later sees the intended total (`server/telemetry/cost-readback.ts`).
 
+After two confirmed GitHub hours misses, only Joe may authorize one
+correction. The local operator command `inspect-hours-correction` takes
+the exact project, ticket key and entry ID. It checks the work log, the
+last verified total, both misses and the unchanged board field timestamp.
+Inspection grants no authority. With Joe’s approval, send the returned
+grant and `approved: true` in `approval` to `approve-hours-correction` for
+that project and key. The scheduler rechecks the measurement and board,
+then uses one Effect per missed publication for the absolute total.
+A changed proof stops the write. An uncertain dispatch gets read-back
+only. Ordinary reconciliation and automatic retries gain no authority.
+
 Jira worklogs are published through Effects in `server/time/jira-worklog-effect.ts`.
 Each attempt gets a fresh ledger publication and its own Effect
 (`jira-worklog:<projectId>:<publication id>`). The publication is saved as prepared and the day

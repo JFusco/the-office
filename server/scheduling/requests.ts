@@ -1,3 +1,4 @@
+import { runHoursApproval } from '../time/hours-approval';
 import { checkHistoricalFollowUp, historicalReader } from '../maintenance/historical-follow-up';
 import { bindDeliveryRequest } from './delivery-evidence';
 import { recheckMarker } from '../delivery/recovery/marker/recheck';
@@ -218,7 +219,9 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await checkIT?.();
                 break;
             case 'reconcile-time':
-                await new TimeLedger(store).sync(request.key);
+                if (request.hoursApproval || request.head?.startsWith('hours-approval:'))
+                    await runHoursApproval(store, request, coordinator?.execute);
+                else await new TimeLedger(store).sync(request.key);
                 break;
             case 'reconcile-cost':
                 await reconcileCost(store, request.key, request.head as CostDecision);

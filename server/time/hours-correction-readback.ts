@@ -38,7 +38,7 @@ export async function settleHoursCorrection(store: Store, publicationId: string,
     if (intent.payload?.publicationId !== publicationId || intent.payload.projectId !== store.project.id ||
         !boundHoursCorrection(intent, intent.payload)) return hold('The saved correction evidence could not be validated.');
     const proof = intent.payload, grant = intent.writer!.grant;
-    // The retired adapter no longer has a write route. Respect its saved rollback on every read.
+    // Respect the original operator rollback on every read, including historical corrections.
     const readBoard = () => readHoursBoard(store, proof, execute).catch(() => null);
     const readReceipt = () => grant.kind === 'operator' && grant.revokes
         ? withWriteCredential(operatorRollbackCredential(), readBoard) : readBoard();

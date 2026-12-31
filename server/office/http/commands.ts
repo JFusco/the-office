@@ -1,3 +1,4 @@
+import { hoursApprovalCommand } from '../../time/hours-approval';
 import { enqueueMarkerReview } from '../../delivery/recovery/marker/recheck';
 import { savedStaleBaseWriter } from '../../delivery/recovery/stale-base-update';
 import { enqueueMissedBoard } from '../../scheduling/missed-board-request';
@@ -141,6 +142,11 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 reconcileReadRetries(store);
                 break;
             case 'defer-non-ready': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
+            case 'inspect-hours-correction':
+            case 'approve-hours-correction':
+                if (offices.fenced() || url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id)
+                    return json({ error: 'An exact project and an open deployment fence are required' }, 409);
+                return json(await hoursApprovalCommand(store, parsed, enqueueRequest, command), action === 'inspect-hours-correction' ? 200 : 202);
             case 'reconcile-time': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
             case 'reconcile-cost': {
                 if (!validTicket(store.project, key || '')) return json({ error: 'Invalid ticket key' }, 400);
