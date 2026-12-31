@@ -421,6 +421,14 @@ the original card and owners before it queues validation. Both QA and
 independent review receive the earlier objections and must reassess the
 changed candidate. No previous approval or test result carries over.
 
+GitHub may still report a clean test merge with the rejected base as
+first parent after the repair lands. The harness checks that parent,
+the original head, merge ref and target ancestry. Only an overlapping
+repair verified on the new target can return this stop to bot observation.
+This spends the repair return and preserves the objections. The usual
+one-request producer refresh limit still applies. The old test merge
+cannot provide QA credit, including if the target later rolls back.
+
 A local QA stop names the installation or test command and the revision
 before or after the upgrade. Open `stop.localQA.diagnostic` relative to the
 private `ticket-work/<job>/` directory. Each attempt saves bounded, redacted

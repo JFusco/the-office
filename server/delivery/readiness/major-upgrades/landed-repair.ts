@@ -35,7 +35,7 @@ export function reviewedBase(store: Store, job: TicketJob) {
 }
 
 /** Compare immutable first-parent diffs. A title, issue reference or unrelated advance is insufficient. */
-export async function touchesUpgrade(delivery: GitHubDelivery, input: Candidate, repairs: string[]) {
+export async function touchesUpgrade(delivery: GitHubDelivery, input: Pick<Candidate, 'after' | 'head' | 'base'>, repairs: string[], target = input.base) {
     const merge = await delivery.api('commits/' + input.after);
     if (merge.sha !== input.after || merge.parents?.length !== 2 || merge.parents[0].sha !== input.base ||
         merge.parents[1].sha !== input.head || !Array.isArray(merge.files)) return false;
@@ -44,9 +44,18 @@ export async function touchesUpgrade(delivery: GitHubDelivery, input: Candidate,
         const fix = await delivery.api('commits/' + commit);
         if (fix.sha !== commit || !Array.isArray(fix.files) ||
             !fix.files.some((f: { filename: string }) => paths.has(f.filename))) continue;
-        if (commit === input.base) return true;
-        const relation = await delivery.api('compare/' + commit + '...' + input.base);
+        if (commit === target) return true;
+        const relation = await delivery.api('compare/' + commit + '...' + target);
         if (relation.status === 'ahead' && relation.merge_base_commit?.sha === commit) return true;
     }
     return false;
+}
+
+/** GitHub can continue serving the exact rejected test merge after the target has advanced.
+ * Use that merge only to identify affected paths. The repair must be on the live target. */
+export async function repairRefresh(delivery: GitHubDelivery, job: TicketJob,
+    proof: { previous: string; tip: string; merge: string }, repairs: string[]) {
+    const base = reviewedBase(delivery.store, job);
+    if (!base || proof.previous !== base || proof.tip === base) return false;
+    return touchesUpgrade(delivery, { head: job.head, base, after: proof.merge }, repairs, proof.tip);
 }

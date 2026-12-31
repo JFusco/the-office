@@ -54,7 +54,7 @@ export function majorSeal(store: Store, job: TicketJob, step: Step, input: Candi
 }
 
 export function majorNext(store: Store, job: TicketJob, input: Candidate) {
-    const qa = job.steps.filter(s => s.stage === 'major-checks' || s.stage === 'major-review-gap').at(-1);
+    const qa = job.steps.filter(s => s.stage === 'major-checks' || s.stage === 'major-review-gap' || s.stage === 'major-repair-return').at(-1);
     if (qa?.major?.candidate !== input.candidate) return 'validate';
     if (qa.major.seal !== majorSeal(store, job, qa, input)) throw Error('Major test evidence changed');
     const review = job.steps.filter(s => s.stage === 'major-review').at(-1);
