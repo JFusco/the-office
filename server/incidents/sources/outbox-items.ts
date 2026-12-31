@@ -24,7 +24,7 @@ const COVERED = ['ticket-job', 'checkpoint', 'maintenance', 'maintenance-blocker
 /** Outbox items that stand for records stopped work may already hold; they are kept only while it does not. */
 const FALLBACK = ['ticket', 'assignment', 'ownership-capability'];
 /** Outbox items that are a person's own step, by the kind of item. */
-const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval', time: 'uncertain-effect',
+const EXPECTED: Record<string, ExpectedWait> = { question: 'question', merge: 'merge-approval',
     'major-reservation': 'decision', 'lesson-digest': 'decision', 'lesson-issue': 'decision', 'office-lesson': 'decision' };
 
 /** The record behind a ticket's or intake review's item, which binds its subject. */
@@ -105,16 +105,15 @@ export const outboxItems: IncidentCollector = (observation: OutboxObservation) =
             const kind = item.id.split(':')[0];
             if (item.status !== 'open' || kind === 'dependabot' && coveredAdoption(item)) return false;
             // A ticket or intake review stopped work does not hold, such as a blocked mailbox epic or a review whose job took over, has no other reader.
+            if (kind === 'time') return false; // Retired items from older snapshots.
             return FALLBACK.includes(kind) ? !outboxCoverage(state, projectId, item.id, covered) : !COVERED.includes(kind);
         })
         .map(item => {
             const kind = item.id.split(':')[0], record = fallbackRecord(state, projectId, item.id);
             // Keep the original cause keys when the display wording changes.
-            const causeTitle = kind === 'time' ? 'Reconcile ' + item.ticket + ' hours' :
-                kind === 'backlog-promotion' ? 'Read back ' + item.ticket + ' Ready promotion' : item.title;
+            const causeTitle = kind === 'backlog-promotion' ? 'Read back ' + item.ticket + ' Ready promotion' : item.title;
             return {
-                // An hours item is in the outbox only while its write is unconfirmed.
-                subject: { projectId, kind: 'outbox', id: item.id, episode: '', stage: kind, stop: record?.stop ?? null, lastWorker: record?.lastWorker ?? '', head: record?.head ?? '', unsettledEffect: kind === 'time' || !!record && touchesUnsettled(unsettled, record.effects) },
+                subject: { projectId, kind: 'outbox', id: item.id, episode: '', stage: kind, stop: record?.stop ?? null, lastWorker: record?.lastWorker ?? '', head: record?.head ?? '', unsettledEffect: !!record && touchesUnsettled(unsettled, record.effects) },
                 // A ticket's or review's title is the same template for every one of them; what stopped it is in a detail of unrecorded origin.
                 cause: { source: 'outbox' as const, provider, stage: kind, kind, ...(['ticket', 'assignment'].includes(kind) ? { text: '', author: 'unknown' as const } : { text: normalizeCause(causeTitle), author: 'harness' as const }) },
                 expected: EXPECTED[kind] ?? null,

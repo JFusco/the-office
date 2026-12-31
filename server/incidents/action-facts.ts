@@ -3,7 +3,6 @@ import type { Incident, IncidentSubjectRecord } from '../../src/contracts/incide
 import { workKey, type WorkRef } from '../../src/contracts/work';
 import type { Store } from '../store/store';
 import type { ActionFact } from './action-fact';
-import { spentHours } from './action-hours';
 import { planningAction, type PlanningOwner } from './action-planning';
 import { maintenanceAction } from './action-maintenance';
 import { DISPLAY_PROBE, DISPLAY_PROJECT, displayIncident, isDisplayRecovery, knownDisplay, type DisplayReading } from './display-check';
@@ -67,11 +66,6 @@ function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, no
     const { project, state } = store;
     if (s.projectId !== project.id || state.project && state.project.id !== project.id || !s.sources.includes(incident.cause.source)) return unknown;
     const { kind, projectId, id } = s;
-    if (kind === 'outbox' && incident.cause.source === 'outbox' && s.stage === 'time' && id.startsWith('time:')) {
-        const ledger = state.coordination?.time;
-        return s.unsettledEffect && project.provider === 'github' && ledger && spentHours(ledger, projectId, id.slice(5))
-            ? { basis: 'hours', harper: false } : readback;
-    }
     if (s.unsettledEffect || s.expected === 'uncertain-effect') return readback;
     if (kind === 'worker-contract') return currentContract(incident, s, store, now) ? { basis: 'current', harper: false } : unknown;
     if (incident.cause.provider !== project.provider) return unknown;

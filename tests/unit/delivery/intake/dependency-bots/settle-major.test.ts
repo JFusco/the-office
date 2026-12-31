@@ -305,7 +305,7 @@ test('an unsent body change is no write and accounting and notice ownership surv
     const c = store.state.coordination!;
     const day = { key: job!.key, id: 'day', status: 'pending', revision: 1, seconds: 90 };
     const notice = { key: job!.key, id: 'notice', deliveryId: job!.id, status: 'queued', prUrl: a.url };
-    c.time = { enabled: true, githubField: true, entries: [day] } as typeof c.time;
+    c.time = { enabled: true, githubField: false, entries: [day] } as typeof c.time;
     c.notices = { entries: [notice] } as typeof c.notices;
     await read();
     expect(a.majorSettlement?.proof.outcome, a.majorFollowup).toBe('declined');
@@ -538,7 +538,7 @@ test.each(['declined', 'merged'] as const)('full polls preserve the %s outcome a
     c.merges = { enabled: false } as typeof c.merges;
     const day = { key: job!.key, id: 'original-time', status: 'pending', revision: 1, seconds: 90 };
     const notice = { key: job!.key, id: 'original-notice', deliveryId: job!.id, status: 'queued', prUrl: a.url };
-    c.time = { enabled: true, githubField: true, entries: [day] } as typeof c.time;
+    c.time = { enabled: true, githubField: false, entries: [day] } as typeof c.time;
     noticeState(store).entries.push(notice as NonNullable<typeof c.notices>['entries'][number]);
     job!.candidateCleanup = { status: 'done', at, detail: 'Historical cleanup kept the original branch.', keptRemote: true };
     const cleanup = structuredClone(job!.candidateCleanup);

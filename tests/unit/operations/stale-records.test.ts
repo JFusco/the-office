@@ -64,7 +64,6 @@ test('a stopped recovery request is history once every delivery for its ticket i
     expect(finishedJobsRequest({ status: 'blocked', key: 'GH-99', action: 'reconcile-implementation' }, jobs)).toBeUndefined();
     expect(finishedJobsRequest({ status: 'blocked', key: 'GH-67', action: 'cleanup-merged-candidate' }, jobs)).toBeUndefined();
     expect(finishedJobsRequest({ status: 'blocked', key: 'GH-67', action: 'reconcile-cost' }, jobs)).toBeUndefined();
-    expect(finishedJobsRequest({ status: 'blocked', key: 'GH-67', action: 'reconcile-time' }, jobs)).toBeUndefined();
     expect(finishedJobsRequest({ status: 'queued', key: 'GH-67', action: 'resume-discovery' }, jobs)).toBeUndefined();
 });
 

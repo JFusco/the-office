@@ -21,7 +21,6 @@ This inventory covers high-impact delivery and maintenance actions. It describes
 | Publish approved GitHub or Jira feature tickets | The [feature publisher](../../server/features/publication.ts#L21) executes the approved manifest. | Bind the approval digest, item and operation. Preserve the create ID through reordering. Resolve earlier attempts before replacement and verify final content and assignment. A private draft grants no publishing authority. |
 | Update Jira fields or move through ordinary workflow statuses | The [PM worker](../../server/jira-azure/ticket-stage-runner.ts#L95) handles configured transitions and [enhancement](../../server/jira-azure/prompts/jira-stage.ts#L69). Enhancement of an approved feature ticket is read-only. | Preserve the run, stage, target and receipt. [Two consistent reads](../../server/jira-azure/transition-readback.ts#L49) can establish an already reached status. They do not establish who changed it. |
 | Post QA or developer updates, park a ticket or report production status | The harness owns [comments](../../server/jira-azure/readable-jira-comment.ts#L31), [parking](../../server/jira-azure/parking/park-ticket.ts#L39) and [production moves](../../server/jira-azure/production/jira-move.ts#L37) through Effects. | Match the comment ID, author and words or the saved parking marker. An absent [developer update](../../server/jira-azure/settle-dev-update.ts#L10) after a complete read stays unsent. For an uncertain [production move](../../server/jira-azure/production/move-readback.ts#L21), require the status and one matching Office comment. |
-| Add or update a Jira worklog | The [time publisher](../../server/time/jira-worklog-effect.ts#L120) uses one Effect per project and publication. | Keep the original connection, author, entry marker, seconds and add or update decision. Require a unique matching worklog on read-back. |
 | Draft, repair or publish an Azure PR | The [developer worker](../../server/jira-azure/prompts/jira-stage.ts#L91) owns the candidate and PR. | Preserve the stage attempt, PR and head. The [Office checks selected review and QA](../../server/jira-azure/workflow.ts#L170) and [current policy build](../../server/jira-azure/ticket-stage-runner.ts#L48). [Reconstruct interrupted writes](../../server/jira-azure/pilot-delivery.ts#L304) from read-back or stop. |
 | Promote staging to production | The [promotion harness](../../server/jira-azure/production/promotion-pr.ts#L34) may join or create a shared PR after staging QA. Completion and deployment remain external. | A change of lead ticket does not release an unsettled create. Reconcile the original intent against the same repository and branch pair. Joining a matching PR alone cannot prove which request created it. The Office [observes deployment](../../server/jira-azure/production/production-deploy.ts#L11) through a successful production run containing the ticket commit. |
 
@@ -37,13 +36,12 @@ This inventory covers high-impact delivery and maintenance actions. It describes
 
 ## When another attempt is allowed
 
-An [unsent hours sync](../../server/time/unsent-time.ts#L12) can retry with backoff. After dispatch, these three routes allow one fresh attempt only after a ten-minute wait and positive evidence that the first write never landed.
+Ticket time stays local. After dispatch, these two routes allow one fresh attempt only after a ten-minute wait and positive evidence that the first write never landed.
 
-- For [GitHub hours](../../server/time/time-ledger.ts#L83), the time ledger records an absolute total. The [previous value](../../server/time/time-readback.ts#L38) must remain. A second consecutive miss without a verified write goes to Joe.
 - For [estimated cost](../../server/telemetry/cost-ledger.ts#L55), a [fresh board read](../../server/telemetry/cost-readback.ts#L53) must show the saved previous value. Preserve the first total in case it appears late. A second miss or different value stays uncertain for Joe.
 - For [remote branch deletion](../../server/delivery/candidate/remove-candidate.ts#L183), every removal guard must still pass and the branch must still point to the delivered head. [A second miss](../../server/delivery/harness/resend-not-landed.ts#L15) requires human reconciliation.
 
-These exceptions never cover [Jira worklogs](../../server/time/jira-worklog-effect.ts#L182), comments, PR creation or Slack. Reconcile the original write.
+These exceptions never cover comments, PR creation or Slack. Reconcile the original write.
 
 ## Limits of this inventory
 

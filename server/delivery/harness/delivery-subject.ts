@@ -68,10 +68,9 @@ export function resolveDeliveryWork(store: Store, work: WorkRef): DeliverySubjec
         // reservation and phase. Subject resolution never supplies those permissions.
         return bound ? { kind: 'job', job, request } : { kind: 'unresolved', reason: 'Recovery is not bound to its saved original job/worker' };
     }
-    // These IDs are emitted by named non-ticket producers, not arbitrary unknown requests.
+    // Include persisted claims from the retired hours publisher alongside current producers.
     if (work.kind === 'reconciliation' && (
         work.id.startsWith('time:') && store.state.coordination?.time?.entries.some(e => work.id.endsWith(`:${e.id}`)) ||
-        // Scheduled hours read-back, unsent-day release and Slack re-read (`scheduled-reconciliation.ts`).
         scheduledReconciliation(store, work.id) ||
         /^cost(?:-readback)?:/.test(work.id) && store.state.coordination?.time?.cost?.entries.some(e => work.id.endsWith(`:${e.key}`)) ||
         work.id.startsWith('recovery:') && store.state.maintenance?.runs.some(r => work.id === `recovery:${r.id}`) ||

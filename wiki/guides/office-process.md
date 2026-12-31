@@ -130,7 +130,7 @@ flowchart TD
     LE -.->|Relevant installed guidance / lookup| H
     BG["Scheduled maintenance, provider observations, conversations and notices"] --> H
     BG -.-> AV
-    H -.-> TM["Time, queue, usage and cost evidence; guarded publication"]
+    H -.-> TM["Local time, queue and usage evidence, guarded cost publication"]
     CL -.-> AV
 ```
 
@@ -1138,7 +1138,7 @@ flowchart TD
     CH -->|GitHub merge authorized and current checks green| MG["Harness guarded merge once"]
     MG --> CI["Watch actual merge Actions and configured release behavior"]
     CI -->|Verified required outcomes| END["Verify original issue and board closeout"]
-    END --> NC["Natural notices, time/cost publication and safe owned cleanup"]
+    END --> NC["Natural notices, local time, cost publication and safe owned cleanup"]
 ```
 
 Jira delivery may retain a verified draft PR before QA under its existing stage route;
@@ -3305,7 +3305,7 @@ flowchart TD
     NOT --> SEND["One durable Slack send; confirmed from its send receipt"]
     SEND -->|No coherent receipt| RB["Read back same intent; never resend blindly"]
     EV --> TIME["Confirmed work segments, queue time, usage and cost evidence"]
-    TIME --> PUB["Configured guarded publication and read-back"]
+    TIME --> PUB["Configured estimated cost publication and read-back"]
 ```
 
 A question in chat or the outbox keeps its own draft and submission ID. Talking about a
@@ -3390,28 +3390,16 @@ one that still does not match keeps its outbox item and its original error
 (`server/conversations/slack/reread-uncertain.ts`). A notice whose delivery is
 unconfirmed is listed in the outbox once, as that delivery's read-back. Pauses stop new work and retain resources until
 termination is confirmed; drains let already-claimed work settle. UI timers do
-not rewrite actual time or provider usage. Publication and corrections retain
-their existing Effects/read-back rules, including the documented absolute-total
-hours exception; that exception is not a general resend policy. A GitHub hours
-sync that stops before it writes anything has sent nothing: with no write
-outstanding for the ticket, that day is not an uncertain write. It is returned to
-pending and the current total is written with read-back, with growing pauses from
-five minutes up to six hours and no last try; it stays visible until it posts, and
-a board changed outside the Office is still never overwritten. A reconcile asked
-for such a day does the same at once (`server/time/unsent-time.ts`).
+not rewrite actual time or provider usage. The Office keeps confirmed task durations, Eastern-day ticket totals,
+queue and CI measurements, token usage and model costs. Overlapping confirmed worker
+intervals count once toward a local ticket total. Individual worker durations stay intact.
 
-A GitHub board hours update publishes one absolute ticket total. The saved publication lists
-exactly which day revisions and seconds went into that number. Immediate verification and later
-read-back settle all matching days together. Changed revisions and newly accrued days stay
-pending. A matching number alone cannot settle a day. The board, item, field, ticket and saved
-baseline must match the publication. The same check can confirm a late first write before the
-queued retry, retaining the original miss evidence (`server/time/settle-board-hours.ts`).
+Ticket time stays in the Office. The harness never updates GitHub hours or Jira worklogs.
+Old receipts, baselines and activation boundaries remain available for historical evidence.
+They cannot schedule publication, a retry, or an hours alert. Local corrections use a fresh
+preview and leave provider history unchanged. The retired reconciliation command returns 410.
 
-After two confirmed misses, the ticket stays visible for Joe. Previously dispatched
-corrections retain their original proof and are reconciled by read-back. A missing
-receipt does not grant permission to repeat a write.
-
-Board estimated cost (`Est. Cost (USD)`) is an absolute total as well. A cost write whose
+Board estimated cost (`Est. Cost (USD)`) is an absolute total. A cost write whose
 outcome is unknown is read back every five minutes. The attempted value on the board
 verifies it. A read that starts at least ten minutes after dispatch and still shows the
 previous cost confirms a miss. On the first confirmed miss for a ticket, the Office records
@@ -3421,19 +3409,6 @@ The Office keeps the first attempted value so it can recognize a late landing as
 write. A second miss exhausts automatic resends and leaves the entry uncertain. An unrelated
 board value also leaves the entry uncertain. Scheduled read-back continues and can settle
 the entry automatically if it later sees the intended total (`server/telemetry/cost-readback.ts`).
-
-Jira worklogs are published through Effects in `server/time/jira-worklog-effect.ts`.
-Each attempt gets a fresh ledger publication and its own Effect
-(`jira-worklog:<projectId>:<publication id>`). The publication is saved as prepared and the day
-reserved before Effects runs; the identity and worklog reads are its preflight, and the
-publication is saved as dispatching before the one TWG add or update. An attempted write whose
-outcome is unknown is settled only by read-back, never resent. A verified Effect whose ledger
-record was not finished is completed from its saved receipt without calling Jira. `reconcile-time`
-queues a day to publish again only when no write can have been dispatched for it: no known
-worklog and no attempted publication or Effect. An interruption during the preflight reads now
-holds the day until `reconcile-time`, which requeues it with no Jira call unless the day already
-has a known worklog, which stays held for a person. Publications saved before this change keep
-their original read-back. The GitHub absolute-hours exception above is unchanged.
 
 ### GitHub call accounting
 
@@ -3455,10 +3430,9 @@ Counting refuses and reorders nothing; the quota hold below reads its samples an
   `monitor` (the GitHub monitor's poll), `pipelines` (the workflow read after it), `assignments` (the
   assignment poll and assignment reads), `bot-adoption`, `alerts`, `discovery`, `dependency-refresh`,
   `pr-observation` (the poll's PR observation), `merge-notices`, `pump`, `delivery:<stage>` (a delivery step,
-  by the stage it started in), `it`, `health` (the GitHub login probe), `quota` (rate-limit samples), `time`
-  (hours publication, read-back and unsent release, and an hours reconciliation no scope owns), `cost` (cost
+  by the stage it started in), `it`, `health` (the GitHub login probe), `quota` (rate-limit samples), `cost` (cost
   publication and read-back, and a cost reconciliation no scope owns) and `other` (a bound call no scope
-  named). Scheduled time and cost callbacks name their configured project. Ellis's tick is `it`, and so is
+  named). Scheduled cost callbacks name their configured project. Ellis's tick is `it`, and so is
   every call of a harness request IT saved as its recovery, through any scope nested in it; a request IT's
   recovery joined is counted once.
 - **Units.** For each source and endpoint family (fixed labels such as `pulls`, `pull`, `check-runs`,
@@ -3547,7 +3521,7 @@ an answer that cannot have changed.
   background authority, no bot adoption under way or settled since the last read without a job; on a
   hands-off project with background authority, no alert record under way or unsettled
   (`alert-scan-interval.ts`) and no candidate cleanup the poll retries; and no outstanding Brain
-  repair-assignment follow-up. Other Effects (time, cost, comments, Slack) have their own read-backs and do
+  repair-assignment follow-up. Other Effects (cost, comments, Slack) have their own read-backs and do
   not count. A failed or held poll, and every Jira and Azure project, keep 60 seconds. The rule is read when
   a poll ends: work that starts after an idle poll by another path (an operator Start, an IT requeue, a
   refresh that sees a new PR) waits for the check already set, at most 120 seconds after that poll ended,

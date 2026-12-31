@@ -269,7 +269,7 @@ test('the head read by OID and both check continuations are PR children, under t
     } finally { close(office); }
 });
 
-test('scheduled time and cost callbacks and their unowned reconciliation are counted under time and cost for the project; IT keeps its read-backs', async () => {
+test('only cost calls run, saved time requests are inert and IT keeps its read-backs', async () => {
     const p = provider(), office = new Offices(p.raw);
     try {
         const brain = office.get('brain'), stores = new Map([['brain', brain.store]]), now = brain.store.clock.now();
@@ -281,29 +281,28 @@ test('scheduled time and cost callbacks and their unowned reconciliation are cou
             expect(item, stage).toBeDefined();
             await office.githubCalls.bind(() => item!.execute()).catch(() => undefined);
         };
-        await run('time-publication');
         await run('cost-publication');
         const sources = () => Object.fromEntries(office.githubCalls.report().projects.find(p => p.project === 'brain')!.sources.map(s => [s.source, s.invocations]));
-        expect(Object.keys(sources()).sort()).toEqual(['cost', 'time']);
+        expect(Object.keys(sources()).sort()).toEqual(['cost']);
         expect(office.githubCalls.report().projects.map(p => p.project)).toEqual(['brain']);
 
-        // Queued reconciliation no scope owns is time or cost; one IT saved as its recovery stays IT's.
         const before = sources();
-        const reconcileTime = enqueueRequest(brain.store, 'reconcile-time', 'GH-1');
-        Object.assign(time().entries[0], { status: 'uncertain' });
+        expect(() => enqueueRequest(brain.store, 'reconcile-time', 'GH-1')).toThrow('Unknown harness operation');
+        const reconcileTime = { id: 'old', action: 'reconcile-time', key: 'GH-1', status: 'queued', lane: 'operations' } as any;
+        (brain.store.state.coordination!.requests ??= []).push(reconcileTime);
         await office.githubCalls.bind(() => executeRequest(brain.store, brain.engine, brain.coordinator!, reconcileTime));
-        expect(sources().time).toBeGreaterThan(before.time);
+        expect(sources()).toEqual(before);
+        expect(reconcileTime).toMatchObject({ status: 'completed' });
         Object.assign(time().cost.entries[0], { status: 'posting', intendedUsd: 0.01, effectId: 'cost:brain:GH-2:r1:a0', attempt: 0 });
         brain.store.putEffect({ id: 'cost:brain:GH-2:r1:a0', work: { projectId: 'brain', kind: 'reconciliation', id: 'cost:GH-2' }, status: 'uncertain', dispatchedAt: '2026-01-01T00:00:00Z', payload: { item: 'item', field: 'field', usd: 0.01 } } as any);
         const reconcileCost = enqueueRequest(brain.store, 'reconcile-cost', 'GH-2', 'abandon');
         await office.githubCalls.bind(() => executeRequest(brain.store, brain.engine, brain.coordinator!, reconcileCost));
         expect(sources().cost).toBeGreaterThan(before.cost);
-        expect(Object.keys(sources()).sort()).toEqual(['cost', 'time']);
+        expect(Object.keys(sources()).sort()).toEqual(['cost']);
 
-        // A time read-back run inside IT's pinned work is IT's, through the callback's own time scope.
-        time().entries = [{ id: 'GH-1:2026-11-23', key: 'GH-1', date: '2026-11-23', status: 'uncertain', seconds: 60 }];
-        time().publications = [{ id: 'attempt', provider: 'github', projectId: 'brain', key: 'GH-1', status: 'uncertain', itemId: 'i', fieldId: 'f', worklogId: '', baseline: 0, previousValue: 0, intendedValue: 0.0167, covered: [], payload: {}, createdAt: '2026-01-01T00:00:00Z', detail: '' }];
-        const readback = scheduledWork(brain, stores, now, 'operations').find(item => item.stage === 'time-readback');
+        // IT owns a cost read-back inside its pinned work.
+        Object.assign(time().cost.entries[0], { status: 'posting', intendedUsd: 0.01, effectId: 'cost:brain:GH-2:r1:a0', attempt: 0 });
+        const readback = scheduledWork(brain, stores, now, 'operations').find(item => item.stage === 'cost-readback');
         expect(readback).toBeDefined();
         const calls = p.calls.length;
         await office.githubCalls.bind(() => withGitHubSource('it', () => readback!.execute(), { project: 'brain', pin: true })).catch(() => undefined);

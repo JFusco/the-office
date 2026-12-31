@@ -79,10 +79,10 @@ test.each(['known worker', 'unresolved subject'] as const)('restart preserves th
     expect(x.work).not.toHaveBeenCalled();
 });
 
-test('queued time reconciliation leaves the same-ticket return and writer eligible', async () => {
+test('queued cost reconciliation leaves the same-ticket return and writer eligible', async () => {
     const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
     expect((await resume()).status).toBe('completed');
-    const accounting = enqueueRequest(x.store, 'reconcile-time', x.job().key);
+    const accounting = enqueueRequest(x.store, 'reconcile-cost', x.job().key);
     await expectOneReturnAndWriter();
     expect(accounting).toMatchObject({ status: 'queued', lane: 'operations' });
 });
@@ -91,7 +91,7 @@ test('restart interrupts same-ticket accounting and preserves the admitted deliv
     const { x, resume, expectOneReturnAndWriter } = await originalOwnershipStop();
     const admission = await resume();
     expect(admission.status).toBe('completed');
-    const accounting = enqueueRequest(x.store, 'reconcile-time', x.job().key);
+    const accounting = enqueueRequest(x.store, 'reconcile-cost', x.job().key);
     accounting.status = 'working';
     const claim = x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: accounting.id },
         'accounting', accounting.action, accounting.lane)!;
@@ -154,7 +154,7 @@ test.each(['only original admission', 'unrelated accounting', 'same-job competit
         expect(admission.status).toBe('completed');
         expect(admission.boardBlockAdmission?.claim).toBe(claim.id);
         const other = situation === 'only original admission' ? undefined : situation === 'unrelated accounting'
-            ? enqueueRequest(x.store, 'reconcile-time', original.key) : enqueueRequest(x.store, 'reconcile-review', original.key, 'competing');
+            ? enqueueRequest(x.store, 'reconcile-cost', original.key) : enqueueRequest(x.store, 'reconcile-review', original.key, 'competing');
         if (other) other.status = 'working';
         const active = other && x.store.claimWork({ projectId: x.store.project.id, kind: 'reconciliation', id: other.id },
             'other-owner', other.action, other.lane)!;

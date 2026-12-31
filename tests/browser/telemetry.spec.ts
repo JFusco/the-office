@@ -57,7 +57,7 @@ test('a slow response for an earlier scope never replaces the selected one', asy
   const panel = page.getByRole('complementary', { name: 'Telemetry', exact: true });
   await panel.getByLabel('Telemetry scope').selectOption('cec');
   await page.getByRole('button',{name:/^Sync status/}).click();
-  const status = panel.getByRole('region', { name: 'Publication status', exact: true });
+  const status = panel.getByRole('region', { name: 'Local time and cost publication', exact: true });
   await expect(status).toHaveCSS('margin-top', '0px');
   await expect(status).toHaveCSS('border-top-width', '0px');
   await expect(status).toHaveCSS('padding-top', '0px');
@@ -85,16 +85,17 @@ test('publication status discloses posted subtotals and confirms policy adoption
   const entry = (key: string, status: string, unpricedRuns: number) => ({ key, status, unpricedRuns, partialRuns: 0, pricedRuns: 1, revision: 1, microUsd: 1_000_000, coverageDigest: key, detail: '', effectId: null, attempt: 0, intendedUsd: 1, updatedAt: '' });
   await request.post('/__fixture/snapshot?project=brain', { data: { coordination: { ...snapshot.coordination, time: { enabled: true, githubField: true, activatedAt: snapshot.startedAt, scopePolicy: 'legacy', entries: [], cost: { githubField: true, baselines: {}, entries: [entry('GH-1', 'posted', 1), entry('GH-2', 'posted', 0), entry('GH-3', 'pending', 1)] } } } } });
   const digest = 'a'.repeat(64);
-  await page.route('**/api/time/scope-preview?project=brain', route => route.fulfill({ json: { applied: false, applicable: true, expectedSha256: digest, rows: [], tickets: [], blockers: { disabled: false, liveWork: [], publications: [], manual: [] } } }));
+  await page.route('**/api/time/scope-preview?project=brain', route => route.fulfill({ json: { applied: false, applicable: true, expectedSha256: digest, rows: [], tickets: [], blockers: { disabled: false, liveWork: [] } } }));
   await page.goto('/');
   await page.getByRole('button', { name: 'Telemetry', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Telemetry', exact: true });
   await page.getByRole('button',{name:/^Sync status/}).click();
   await expect(panel.getByText(/Est\. cost: 2 posted .*1 posted as subtotals \(some runs unpriced\)/)).toBeVisible();
+  await expect(panel.getByRole('article').filter({ hasText: 'Est. cost: 2 posted' }).getByText(/^Local time:/)).toBeVisible();
   await expect(panel.getByText(/Existing hours totals will remain unchanged/)).toBeVisible();
   await panel.getByRole('button', { name: 'Review and apply…' }).click();
   const confirmation = panel.getByRole('group', { name: 'Confirm scope correction' });
-  await expect(confirmation).toContainText('Existing GitHub hours and Jira worklogs remain unchanged.');
+  await expect(confirmation).toContainText('Existing time records remain unchanged.');
   const scopeWrites = async () => (await (await request.get('/__fixture/writes')).json()).filter((write: any) => write.body?.action === 'apply-time-scope');
   expect(await scopeWrites()).toEqual([]);
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();

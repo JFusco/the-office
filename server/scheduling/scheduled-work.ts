@@ -29,7 +29,6 @@ import { costLedger } from '../telemetry/cost-entries';
 import { costPublishingEnabled, publishCost } from '../telemetry/cost-ledger';
 import { dueCostReadback, readBackCost } from '../telemetry/cost-readback';
 import { withGitHubSource } from '../github/call-scope';
-import { publishableEntry } from '../time/publishable';
 import { gateFeatureWork } from '../features/scheduling-gates';
 import { deliveryRepairProjection } from '../../src/work/delivery-repair-projection';
 import {closeoutRequestResolved,verifiedCloseoutCleanupRequest} from '../delivery/recovery/closeout/closeout-recovery-evidence';
@@ -49,10 +48,6 @@ import { deferredPickup } from '../../src/work/pickup-state';
 import { ROLE_NAMES, workKey, type WorkKind, type WorkEligibility } from '../../src/shared';
 import { dependencyEligibility, validatePrerequisites, type DependencyStores } from '../delivery/pipeline/dependencies';
 import { executeRequest, deterministicActions } from './requests';
-import { dueReadback, readBackTime } from '../time/time-readback';
-import { dueUnsent, releaseUnsent } from '../time/unsent-time';
-import { TimeLedger } from '../time/time-ledger';
-import { easternDay } from '../office/clock';
 import { withAmendmentOwnership } from '../delivery/recovery/implementation/delivery-ownership';
 import { scheduledRetrospectives } from '../knowledge/scheduled-retrospectives';
 import { scheduledRollup, type RollupHooks } from '../knowledge/weekly-rollup';
@@ -154,7 +149,7 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
                     history(closedTicketRequest(request, store.state.tickets) || finishedJobsRequest(request, c.jobs || []), ['reconciliation', request.id], ...(c.jobs || []).filter(job => job.key === request.key).map(job => ['delivery', job.id] as [WorkRef['kind'], string]),
                         ...(/^GH-\d+$/.test(request.key) ? [['issue', request.key.slice(3)] as [WorkRef['kind'], string]] : []), ...(request.head ? [['reconciliation', request.head] as [WorkRef['kind'], string]] : []))
                         ?? inventoryStartupWait(store, request, coordinator?.sessionBridge));
-    // Applying the scope correction only rewrites the local ledger (publishing stays paused), so it may
+    // Applying the scope correction only rewrites the local ledger, so it may
     // run while the office is paused or draining: draining is how live work on affected tickets ends.
     for (const item of items) if (item.stage === 'apply-time-scope' && (store.state.paused || store.state.draining)) {
         item.allowPaused = true;
@@ -163,19 +158,6 @@ export function scheduledWork(entry: OfficeEntry, stores: DependencyStores, now 
     }
     if (lane === 'operations') {
         items.push(...scheduledCaptures(entry, engine.captureEvidence));
-        const publishingEnabled = store.project.provider === 'github' ? c.time?.githubField : !!c.time?.jiraActivatedAt && c.time.jiraEnabled !== false;
-        // A pending day on a ticket with an unresolved publication waits, and does not block read-back.
-        const pendingTime = c.time?.enabled && publishingEnabled && publishableEntry(c.time, store.project.provider, value => store.project.provider === 'github' || value.date < easternDay(now));
-        if (pendingTime)
-            add('reconciliation', { id: `time:${pendingTime.id}`, status: 'queued' }, 'time-publication', pendingTime.date, 3, () => withGitHubSource('time', () => new TimeLedger(store).sync(), { project: store.project.id }));
-        const readback = !pendingTime && publishingEnabled && dueReadback(store, now);
-        if (readback)
-            add('reconciliation', { id: `time-readback:${readback.id}`, status: 'queued' }, 'time-readback', readback.createdAt, 3, () => withGitHubSource('time', () => readBackTime(store, readback.id), { project: store.project.id }));
-        // A day that failed before any write has nothing to read back: it is returned to pending, paced and bounded.
-        const unsent = !pendingTime && !readback && publishingEnabled && dueUnsent(store, now);
-        if (unsent)
-            add('reconciliation', { id: `time-unsent:${unsent.id}:${unsent.unsentReleases || 0}`, status: 'queued' }, 'time-unsent', unsent.date, 3, async () => withGitHubSource('time', () => releaseUnsent(store, unsent.id), { project: store.project.id }));
-        // Cost publication and its read-back are independent of hours and of each other.
         const pendingCost = costPublishingEnabled(store) && costLedger(store)?.entries.find(entry => entry.status === 'pending');
         if (pendingCost)
             add('reconciliation', { id: `cost:${pendingCost.key}`, status: 'queued' }, 'cost-publication', pendingCost.updatedAt, 3, () => withGitHubSource('cost', () => publishCost(store), { project: store.project.id }));

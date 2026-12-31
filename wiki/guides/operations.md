@@ -103,9 +103,9 @@ both places and never in neither (`server/store/history-archive.ts`, `server/it/
 
 ## Time and daily leadership
 
-Visible running worker and build timers update every second using a shared browser clock. Ordered snapshots prevent delayed HTTP/SSE responses from restoring obsolete running states. Timers freeze when evidence expires, the page is hidden, or the connection drops, and reanchor only after fresh accepted data. Screen estimates never change recorded or published effort.
+Visible running worker and build timers update every second using a shared browser clock. Ordered snapshots prevent delayed HTTP/SSE responses from restoring obsolete running states. Timers freeze when evidence expires, the page is hidden, or the connection drops, and reanchor only after fresh accepted data. Screen estimates never change recorded effort.
 
-Confirmed work segments exclude heartbeat gaps. Queue wait, administrative operations, CI, and ticket elapsed time remain separate. Publication preserves the exact attempted value for reconciliation. Prospective Jira worklogs publish after their Eastern date closes and update the same identified worklog for corrections, preserving estimates.
+Confirmed work segments exclude heartbeat gaps. Queue wait, administrative operations, CI, and ticket elapsed time remain separate. Ticket hours remain local. The Office preserves historical GitHub hours and Jira worklogs. Estimated cost publication has its own board setting.
 
 At **5 PM America/New_York, Monday–Friday**, Avery compares every configured project's progress against Goals & Ideas. No scheduled reviews or catch-up assessments run on weekends. The review includes paused projects, evidence gaps, and Brain's current state plus latest completed result without waiting for simultaneous maintenance. Goal updates preserve human scope, titles, priorities, and unstarted ideas. Version conflicts leave the goal unchanged. Brief recaps lead with changes, blockers, and next actions; supporting evidence and earlier reviews expand on demand. Completed goals stay in a collapsed section with their details and history preserved. Joe can explicitly accept a goal as Done; automatic completion requires verified scope acceptance. Snapshots include eight daily summaries.
 

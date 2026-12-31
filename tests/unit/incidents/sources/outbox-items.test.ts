@@ -66,15 +66,13 @@ test('a ticket item is left to the stopped-work collector only when the schedule
     expect(JSON.stringify(found)).not.toContain('PRIVATE');
 });
 
-test('hours and promotion items keep their incident causes when their display titles change', () => {
+test('legacy hours produce no incident while promotion items retain their cause', () => {
     const s = store();
     s.state.coordination!.time = { enabled: true, githubField: false, activatedAt: '', entries: [{ id: 't-1', key: 'GH-12', date: '2026-11-19', status: 'uncertain', detail: 'Hours write could not be confirmed', url: '' }], baselines: {} } as any;
     s.state.outbox = [{ id: 'backlog-promotion:fixture', ticket: 'GH-19', status: 'open', role: 'pm',
         title: 'Check whether GH-19 moved to Ready', detail: 'The board has not confirmed the move.', url: '', createdAt: '', updatedAt: '' }];
     const incidents = outboxItems(observe(s));
-    expect(incidents).toHaveLength(2);
-    expect(incidents.find(row => row.subject.id === 'time:t-1')).toMatchObject({ expected: 'uncertain-effect',
-        subject: { unsettledEffect: true }, cause: { text: 'reconcile <key> hours' }, evidence: 'Check the recorded hours for GH-12' });
+    expect(incidents).toHaveLength(1);
     expect(incidents.find(row => row.subject.id === 'backlog-promotion:fixture')).toMatchObject({
         cause: { text: 'read back <key> ready promotion' }, evidence: 'Check whether GH-19 moved to Ready' });
     expect(s.state.outbox[0].title).toBe('Check whether GH-19 moved to Ready');

@@ -6,7 +6,7 @@ import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
 import { projectById } from '../../../server/office/projects';
 import { Coordinator } from '../../../server/scheduling/coordination';
-import { timeLedger } from '../../../server/time/time-ledger';
+import { timeLedger } from '../../../server/time/time-accounting';
 import { costLedger } from '../../../server/telemetry/cost-entries';
 import { scheduledWork } from '../../../server/scheduling/scheduled-work';
 import { Conversations } from '../../../server/conversations/conversations';
@@ -50,10 +50,8 @@ test.each([true, false])('the tick cards a stopped job and captures its hours an
     const items = scheduledWork({ store, engine, coordinator: office, conversations: new Conversations(store, engine, store.dataRoot) }, office.dependencyStores(), store.clock.now(), 'delivery');
     const cardWork = items.find(item => item.work.id === card.id)!;
     expect([cardWork.eligibility.state, cardWork.claimEligible?.()]).toEqual(['runnable', true]);
-    // Nor the captured hours: the operations lane publishes them as on any other GitHub project.
     const operations = scheduledWork({ store, engine, coordinator: office, conversations: new Conversations(store, engine, store.dataRoot) }, office.dependencyStores(), store.clock.now(), 'operations');
-    const hours = operations.find(item => item.stage === 'time-publication')!;
-    expect([hours.eligibility.state, hours.claimEligible?.()]).toEqual(['runnable', true]);
+    expect(operations.some(item => item.stage.startsWith('time-'))).toBe(false);
     // The rest of the background tick stays out of runtime-only triage.
     expect(office.state.lastTickAt).toBe(runtimeOnly ? '' : '2026-10-31T00:01:00.000Z');
 });
@@ -65,7 +63,6 @@ test('the runtime-only tick leaves Jira hours as they are', async () => {
     office.activate(new Date('2026-10-29T00:00:00Z'), true);
     office.state.triage = { enabled: true, generation: 1, assignee: 'fixture-owner' };
     office.state.listener.nextCheckAt = '2099-01-01T00:00:00Z';
-    // A saved pending day with no work behind it: Jira capture would mark it excluded.
     const saved = { id: 'CEC-1:2026-10-30', key: 'CEC-1', date: '2026-10-30', seconds: 60, sourceIds: [], status: 'pending' as const, detail: 'Saved', url: '' };
     Object.assign(timeLedger(store), { activatedAt: '2026-10-29T00:00:00Z', jiraActivatedAt: '2026-10-29T00:00:00Z', entries: [structuredClone(saved)] });
     store.state.workLog = [run('jira-run', 'CEC-2')];

@@ -48,5 +48,6 @@ export function boundedMaintenance(runs: MaintenanceRun[], refs: GoalEvidenceRef
 
 export function boundedTime(entries: TimeEntry[], collectedAt: string) {
     const since = new Date(Date.parse(collectedAt) - TIME_WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
-    return entries.filter(entry => entry.date >= since);
+    return entries.filter(entry => entry.date >= since).map(entry =>
+        entry.status === 'excluded' ? entry : { ...entry, status: 'local' as const, detail: 'Measured locally.' });
 }

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
-import { captureTime, timeLedger, TimeLedger } from '../../../server/time/time-ledger';
+import { captureTime, timeLedger } from '../../../server/time/time-accounting';
 import { projectById } from '../../../server/office/projects';
 import { runnableTickets } from '../../../server/triage/work-authority';
 import type { TicketJob, WorkTime } from '../../../src/shared';
@@ -17,58 +17,8 @@ test('time excludes queue/CI/uncertain history, unions overlaps, splits Eastern 
     const entries = timeLedger(store).entries;
     expect(entries).toHaveLength(2);
     expect(entries.map(e => e.seconds)).toEqual([120, 30]);
-    expect(entries.every(e => e.status === 'pending')).toBe(true);
-    expect(entries[0].detail).toContain('not submitted');
-});
-test('GitHub numeric total preserves baseline, reads back exact value and blocks outside edits', async () => {
-    const store = setup();
-    store.state.workLog = [work('1', '2026-10-28T14:00:00Z', 60000)];
-    captureTime(store);
-    let value: number | null = 2, writes = 0;
-    const execute = async (_bin: string, _args: string[], opts: any) => {
-        const { query, variables } = JSON.parse(opts.input);
-        if (query.includes('user(login:'))
-            return JSON.stringify({ data: { user: { projectV2: { id: 'PROJECT', fields: { nodes: [{ id: 'FIELD', name: 'Time Spent (Hours)', dataType: 'NUMBER' }], pageInfo: { hasNextPage: false } } } } } });
-        if (query.includes('items(first:'))
-            return JSON.stringify({ data: { node: { items: { nodes: [{ id: 'ITEM', content: { number: 999, repository: { nameWithOwner: 'JFusco/brain' } }, fieldValues: { nodes: [{ number: value, field: { id: 'FIELD' } }], pageInfo: { hasNextPage: false } } }], pageInfo: { hasNextPage: false } } } } });
-        if (query.includes('mutation')) {
-            expect(typeof variables.hours).toBe('number');
-            value = variables.hours;
-            writes++;
-            return JSON.stringify({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: 'ITEM' } } } });
-        }
-        return JSON.stringify({ data: { node: { fieldValues: { nodes: [{ number: value, field: { id: 'FIELD' } }], pageInfo: { hasNextPage: false } } } } });
-    };
-    const ledger = new TimeLedger(store, execute as any);
-    await ledger.sync();
-    expect(value).toBe(2.0167);
-    expect(timeLedger(store).entries[0].status).toBe('posted');
-    await ledger.sync();
-    expect(writes).toBe(1);
-    store.state.workLog.push(work('2', '2026-10-28T15:00:00Z', 60000));
-    captureTime(store);
-    value = 7;
-    await ledger.sync();
-    expect(writes).toBe(1);
-    expect(timeLedger(store).entries[0].status).toBe('uncertain');
-    expect(timeLedger(store).entries[0].detail).toContain('changed outside');
-});
-test('uncertain hours reconcile by read-back and never repeat a write', async () => {
-    const store = setup(), l = timeLedger(store);
-    l.entries = [{ id: 'e', key: 'GH-999', date: '2026-10-28', seconds: 3600, sourceIds: [], status: 'uncertain', detail: 'Interrupted', url: '' }];
-    l.baselines = { 'GH-999': { baseline: 2, lastWritten: 2, itemId: 'ITEM' } };
-    l.publications = [{ id: 'frozen', provider: 'github', key: 'GH-999', status: 'uncertain', projectId: 'brain', itemId: 'ITEM', fieldId: 'FIELD', worklogId: '', baseline: 2, previousValue: 2, intendedValue: 3, covered: [{ id: 'e', revision: 1, seconds: 3600 }], payload: { hours: 3 }, createdAt: '', detail: '' }];
-    let value = 3;
-    const execute = async (_b: string, _a: string[], opts: any) => { const { query } = JSON.parse(opts.input); expect(query).not.toContain('mutation'); return JSON.stringify({ data: query.includes('user(login:') ? { user: { projectV2: { id: 'PROJECT', fields: { nodes: [{ id: 'FIELD', name: 'Time Spent (Hours)', dataType: 'NUMBER' }], pageInfo: { hasNextPage: false } } } } } : { node: { items: { nodes: [{ id: 'ITEM', content: { number: 999, repository: { nameWithOwner: 'JFusco/brain' } }, fieldValues: { nodes: [{ number: value, field: { id: 'FIELD' } }], pageInfo: { hasNextPage: false } } }], pageInfo: { hasNextPage: false } } } } }); };
-    const ledger = new TimeLedger(store, execute as any);
-    await ledger.sync('GH-999');
-    expect(l.entries[0].status).toBe('posted');
-    l.entries[0].status = 'uncertain';
-    l.publications[0].status = 'uncertain';
-    value = 9;
-    await ledger.sync('GH-999');
-    expect(l.entries[0].status).toBe('uncertain');
-    expect(l.entries[0].detail).toContain('differ');
+    expect(entries.every(e => e.status === 'local')).toBe(true);
+    expect(entries[0].detail).toContain('locally');
 });
 test.each([true, false])('GitHub hours are captured only for tickets with a job the project may run (runtime-only triage: %s)', runtimeOnly => {
     const store = setup(), c = store.state.coordination!;
@@ -99,4 +49,22 @@ test('direct time capture rebuilds a dormant GitHub ticket under runtime-only tr
     captureTime(store);
 
     expect(entry).toMatchObject({ seconds, sourceIds });
+});
+
+test.each(['brain', 'cec'])('historical uncertainty cannot freeze new local task time on %s', project => {
+    const store = setup(project), ledger = timeLedger(store);
+    const ticket = project === 'brain' ? 'GH-999' : 'CEC-999';
+    const first = work('1', '2026-10-28T14:00:00Z', 60_000, { ticket });
+    store.state.workLog = [first];
+    captureTime(store);
+    Object.assign(ledger.entries[0], { status: 'uncertain', worklogId: 'historical' });
+    ledger.publications = [{ id: 'old', status: 'uncertain', covered: [{ id: ledger.entries[0].id, revision: 1, seconds: 60 }] } as any];
+    const receipts = structuredClone(ledger.publications);
+    store.state.workLog.push(work('2', '2026-10-28T14:00:30Z', 60_000, { ticket }));
+    const sessions = structuredClone(store.state.workLog);
+    captureTime(store);
+    captureTime(store);
+    expect(store.state.workLog).toEqual(sessions);
+    expect(ledger.entries).toMatchObject([{ status: 'local', seconds: 90, revision: 2, worklogId: 'historical' }]);
+    expect(ledger.publications).toEqual(receipts);
 });

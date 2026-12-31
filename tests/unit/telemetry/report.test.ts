@@ -70,11 +70,14 @@ test('model rows count only priced money and attribute run time once, whatever t
 test.each([{ partialRuns: 0, unpricedRuns: 1 }, { partialRuns: 1, unpricedRuns: 0 }, { partialRuns: 1, unpricedRuns: 1 }])('sync discloses posted subtotals with coverage %j, excluding unsettled entries', coverage => {
     const entry = (key: string, status: CostEntry['status'], gaps = { partialRuns: 0, unpricedRuns: 0 }): CostEntry => ({ key, status, ...gaps, pricedRuns: 1, revision: 1, microUsd: 1_000_000, coverageDigest: key, detail: '', effectId: null, attempt: 0, intendedUsd: 1, updatedAt: '' });
     const report = telemetryReport([{ id: 'brain', name: 'Brain', provider: 'github', workLog: [], hasBoard: true,
-        time: { enabled: true, githubField: true, activatedAt: '', entries: [], scopePolicy: 'model-work-v1', cost: { githubField: true, baselines: {}, entries: [
+        time: { enabled: true, githubField: true, activatedAt: '', entries: [
+            { id: 'day', key: 'GH-1', date: '2026-10-29', seconds: 60, sourceIds: ['one'], status: 'local', detail: '', url: '' },
+        ], scopePolicy: 'model-work-v1', cost: { githubField: true, baselines: {}, entries: [
             entry('GH-1', 'posted', coverage), entry('GH-2', 'posted'),
             ...(['pending', 'posting', 'uncertain', 'blocked'] as const).map((status, i) => entry(`GH-${i + 3}`, status, coverage)),
         ] } } }], { scope: 'office', days: 'all' }, NOW);
-    expect(report.sync[0].cost).toMatchObject({ subtotals: 1, counts: { posted: 2, pending: 1, posting: 1, uncertain: 1, blocked: 1 } });
+    expect(report.sync[0].hours).toMatchObject({ accountedSeconds: 60, publishing: false, pending: 0 });
+    expect(report.sync[0].cost).toMatchObject({ publishing: true, subtotals: 1, counts: { posted: 2, pending: 1, posting: 1, uncertain: 1, blocked: 1 } });
 });
 
 test('role attribution stays alphabetical when costs and model time change', () => {

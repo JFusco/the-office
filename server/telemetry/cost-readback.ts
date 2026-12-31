@@ -3,10 +3,11 @@ import { reconcileGitHubWrite } from '../github/identity/write-boundary';
 import type { CostEntry } from '../../src/contracts/telemetry';
 import type { Store } from '../store/store';
 import { githubGraphql, numberField, readNumber } from '../time/board-number-field';
-import { READBACK_INTERVAL_MS } from '../time/time-readback';
 import { command } from '../workers/process';
 import { costLedger } from './cost-entries';
 import { COST_FIELD, costPublishingInProgress, settle } from './cost-ledger';
+
+const READBACK_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * The next cost entry whose attempt needs settling: uncertain writes (read back on a cadence) and

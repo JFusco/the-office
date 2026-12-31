@@ -2,8 +2,7 @@ import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 
 /**
- * Read-side helpers for a GitHub Projects (v2) Number field, shared by the hours and cost ledgers.
- * Each ledger keeps its own single fixed mutation. Every read fails closed on incomplete coverage.
+ * The cost ledger requires complete coverage when reading a GitHub Projects Number field.
  */
 export type Graphql = (query: string, variables: Record<string, string | number>) => Promise<any>;
 
