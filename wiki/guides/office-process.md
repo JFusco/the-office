@@ -328,6 +328,15 @@ before assigning more work. The harness also recovers a verified installation
 or test failure and uses the same disposition as the live run. This includes
 an interrupted checkpoint when the saved diagnostic matches the command and
 its process group has stopped.
+The sandbox resolves only the exact local pnpm version pinned by the
+archive, using its fixed `bin/pnpm.mjs` or `bin/pnpm.cjs` entry point.
+When the pinned installer was unavailable before the first command,
+the Office can resume once per head after the tool becomes available.
+It verifies the original diagnostic digest, worker, proposal and unused
+command history, rechecks the current candidate and board, and requeues
+the same reservation. This grants no test credit. A dispatched install,
+test failure or changed candidate cannot use this return.
+
 An authorized requeue can reuse the same reservation after an environment
 stop or confirmed termination of an
 incomplete run. An invalid proposal, failed or incomplete baseline test,

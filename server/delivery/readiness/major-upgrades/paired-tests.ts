@@ -1,5 +1,5 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { pinnedPnpm, pnpmVersion } from './pinned-pnpm';
 import { dirname, resolve } from 'node:path';
 import { gitReads, offlineGit } from './offline-git';
 import { proposalRuntime } from './proposal-runtime';
@@ -54,11 +54,9 @@ export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'st
         try {
             const manifest = readArtifact({ dataRoot: cwd }, resolve(cwd, 'package.json'));
             const pin = JSON.parse(manifest.bytes.toString()).packageManager;
-            if (typeof pin !== 'string') throw Error('Invalid package manager');
-            const version = /^pnpm@(\d+\.\d+\.\d+)(?:\+sha\d+\.[a-f0-9]+)?$/.exec(pin)?.[1];
-            if (!version) throw Error('Invalid package manager');
+            pnpmVersion(pin);
             check.packageManager = pin;
-            pnpm = realpathSync(resolve(homedir(), 'Library/pnpm/.tools/pnpm', version, 'node_modules/pnpm/bin/pnpm.mjs'));
+            pnpm = pinnedPnpm(pin);
         } catch {
             return saveQACommand(root, { ...check, command: ['pnpm', ...install], step: 'install', outcome: 'unavailable',
                 exit: null, signal: null, group: null, terminated: true, stdout: '',
