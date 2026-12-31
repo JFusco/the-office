@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { stopReason } from '../../pipeline/stop-reason';
 import type { PairedQAError } from './qa-stop';
-import { admissionProof, allowance, missingCoverage, qaProof, savedCommandFailure, supplementalArtifact,
+import { admissionProof, allowance, failedBaseline, missingCoverage, qaProof, savedCommandFailure, supplementalArtifact,
     supplementalRuns, verifiedAttempts, verifySupplementalArtifacts, verifySupplementalPair, type Attempt } from './supplemental-evidence';
 import { ProposalValidationError, requiredProposal } from './supplemental-files';
 import { validationOwnershipRefusal } from './validation-return';
@@ -69,6 +69,9 @@ export function retainCoverageGap(delivery: GitHubDelivery, job: TicketJob, inpu
     });
 }
 
+export const exhaustedQA = 'QA could not prove the success case and rejection control after two attempts. Morgan needs to arrange the missing coverage.';
+export const failedCorrection = 'The review correction failed its baseline test. The Office will check whether QA can repair that test once.';
+
 /** The same write preserves the original result, spends the attempt and queues the ordinary validate lane. */
 export function queueSupplemental(delivery: GitHubDelivery, job: TicketJob, input: Candidate, root: string,
     worker: WorkTime, result: StageResult, stores?: DependencyReads, recovered = false) {
@@ -94,8 +97,10 @@ export function queueSupplemental(delivery: GitHubDelivery, job: TicketJob, inpu
         } else job.steps.push({ stage: 'major-coverage-gap', workerId: worker.id, result,
             ...(!exhausted && { supplementalQA: next }) });
         job.status = exhausted ? 'blocked' : 'queued';
-        job.detail = exhausted ? 'QA could not prove the success case and rejection control after two attempts. Morgan needs to arrange the missing coverage.'
-            : `QA will propose a missing regression test (attempt ${next.number} of ${allowance}).`;
+        if (!exhausted) job.detail = `QA will propose a missing regression test (attempt ${next.number} of ${allowance}).`;
+        else if (last && failedBaseline(store, job, last)) job.detail = failedCorrection;
+        else job.detail = prior.length === allowance ? exhaustedQA :
+            `QA could not prove both cases after ${prior.length} attempts. Morgan needs to assess the missing coverage.`;
         store.emit(exhausted ? 'major-qa-exhausted' : 'major-qa-queued', job.detail, exhausted ? 'pm' : 'qa', job.key);
     });
 }
@@ -238,6 +243,7 @@ export function supplementalTask(attempt?: Attempt, origin?: StageResult) {
         'Read both archives before proposing. Both cases must pass on the unchanged baseline and the candidate using identical source and test titles. Exercise the shared caller behavior and its rejection path. Never require the new version or pin on the baseline. Do not skip either side or weaken a regression check.',
         'The harness adds the same files after installation on both sides and runs them offline. Do not run code, alter the repository, access credentials, weaken a failing assertion or hide an unrelated failure.',
         origin?.findings.length ? 'This is the one correction requested by independent review. Cover every missing behavior it identifies, including the real caller and failure path. Keep all useful controls.'
+            : attempt.number > allowance ? 'This is the final repair of a failed baseline control. Inspect the failing line and diagnostic. Exercise the real rejection path and preserve the positive case. Never leave placeholder assertions. For assert.throws call synchronous code that actually throws. For a rejecting promise use await assert.rejects. Keep every behavior requested by review.'
             : `Attempt ${attempt.number} of ${allowance}. Explain why each assertion exercises the changed dependency.`,
     ].join('\n');
 }

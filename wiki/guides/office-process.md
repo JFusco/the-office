@@ -364,7 +364,13 @@ addition to the two ordinary proposals. The same review return cannot be
 used twice. The harness reopens the original reviewer result and seal on
 the prior pair before dispatch, at acceptance and at merge. It preserves
 the earlier attempts. The new pair and a new independent review must
-pass. A failed correction or another objection stays with the PM.
+pass. If that correction exits with a failing test on the unchanged
+baseline, the Office can return the failed proposal to QA once to fix
+the test. This requires a completed worker, the original proposal,
+a verified failed baseline diagnostic and the unchanged candidate.
+The earlier objection and test history stay in scope. Neither a failed
+install nor an incomplete run nor an after-side failure grants this
+return. A second failure or another objection stays with the PM.
 
 For a single unambiguous pin change in a supported public action
 (`actions/download-artifact`, `actions/upload-artifact`, `actions/setup-node`
