@@ -67,7 +67,13 @@ test.each(['missing', 'skipped', 'failed'])('a %s negative control on the new ve
         if (program === '/usr/bin/sandbox-exec' && args.includes('--test')) {
             expect(args[1]).toContain('(deny default)');
             expect(args[1]).not.toContain('network-outbound');
-            expect(Object.keys(options!.replaceEnv!).sort()).toEqual(['CI', 'HOME', 'HUSKY', 'PATH', 'TMPDIR']);
+            expect(Object.keys(options!.replaceEnv!).sort()).toEqual([
+                'CI', 'GIT_ALLOW_PROTOCOL', 'GIT_CONFIG_NOSYSTEM', 'GIT_EXEC_PATH', 'GIT_TERMINAL_PROMPT', 'HOME', 'HUSKY', 'PATH', 'TMPDIR',
+            ]);
+            expect(options!.replaceEnv!.GIT_ALLOW_PROTOCOL).toBe('file');
+            expect(options!.replaceEnv!.PATH).toMatch(/^\/Library\/Developer\/CommandLineTools\/usr\/bin:/);
+            expect(args[1]).toContain('/Library/Developer/CommandLineTools/usr/bin/git');
+            expect(args[1]).not.toContain('Xcode.app');
             commands.push(args.slice(3));
             if (commands.length === 2) {
                 if (outcome === 'failed') throw Error('failed');

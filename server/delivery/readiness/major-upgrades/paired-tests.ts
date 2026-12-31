@@ -86,8 +86,8 @@ export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'st
                 throw Error('Action inputs changed during paired QA');
         };
         verifyAction();
-        const testEnv = proposal ? { ...replaceEnv, ...(action && { OFFICE_QA_ACTION: action.directory }), ...offlineGit(dirname(test.executable) + ':/usr/bin:/bin') } : replaceEnv;
-        const reads = proposal ? [...tools, ...gitReads, test.executable, ...(action ? [action.directory] : [])] : tools;
+        const testEnv = { ...replaceEnv, ...(action && { OFFICE_QA_ACTION: action.directory }), ...offlineGit(dirname(test.executable) + ':/usr/bin:/bin') };
+        const reads = [...tools, ...gitReads, test.executable, ...(action ? [action.directory] : [])];
         const profile = testSandbox(cwd, reads, false, [...inputs.map(({ file }) => resolve(cwd, file)), ...report.protectedPaths]);
         await withPairedWork(delivery, job, side, 'test', async control => {
             const { output, observed } = await qaCommand(delivery.execute, control, root,
