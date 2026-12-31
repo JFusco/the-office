@@ -1,3 +1,4 @@
+import { literalReservation, literalReturn } from './literal-return';
 import { baselineReturn } from './correction-baseline';
 import { isDeepStrictEqual } from 'node:util';
 import { installerReturn } from './installer-return';
@@ -35,10 +36,13 @@ const waiting = 'Major validation recheck. ';
 function boundReturn(store: GitHubDelivery['store'], job: TicketJob) {
     return installerReturn(store, job) ?? baselineReturn(store, job);
 }
+function returnStep(store: GitHubDelivery['store'], job: TicketJob) {
+    return selectionReturn(store, job) ?? literalReturn(store, job);
+}
 function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
     if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
-    const correction = selectionReturn(store, job);
+    const correction = returnStep(store, job);
     if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap' && correction?.stage !== 'major-repair-return') return false;
     const selection = !!correction || !!boundReturn(store, job) || !stop && baseRefusal(store, job);
     if (!selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
@@ -71,15 +75,16 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
     if (last && last.stop === stoppedAt(job) && Date.parse(last.nextAt) > store.clock.now().getTime()) return;
     if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
     const bound = boundReturn(store, job);
-    const retry = bound?.step ?? selectionReturn(store, job);
+    const retry = bound?.step ?? returnStep(store, job);
     let returned: TicketJob['steps'][number] | undefined;
+    let literal: ReturnType<typeof literalReservation> | undefined;
     const repair = retry?.stage === 'major-repair-return';
     const repairs = () => repair ? landedRepairs(store, job) : [];
     const identity = () => digest([job, store.project, adoptionFor(store, job), repairs()]);
     let head = job.head;
     const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
         (bound ? digest(boundReturn(store, job) ?? null) === digest(bound)
-            : !retry || digest(selectionReturn(store, job) ?? null) === digest(retry));
+            : !retry || digest(returnStep(store, job) ?? null) === digest(retry));
     let merge = '', reason = 'PR or native issue link unavailable';
     try {
         const pr = await delivery.verifyPR(job, true);
@@ -106,13 +111,14 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             }
             if (bound && !isDeepStrictEqual(input, bound.input)) throw Error(reason);
             if (retry) {
+                if (retry.stage === 'major-literal-return') literal = literalReservation(store, job, input);
                 const next = majorNext(store, job, input);
                 returned = reviewCorrection(store, job, input, retry);
                 if (next !== 'validate' && !(next === 'lead-pr' && retry.stage === 'major-review-gap')) throw Error(reason);
             }
         }
         catch (error) {
-            if (bound || head !== job.head || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message)) throw error;
+            if (retry?.stage === 'major-literal-return' || bound || head !== job.head || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message)) throw error;
             const proof = await stalePublisher(delivery, job, pr, true);
             if (!proof || repair && !await repairRefresh(delivery, job, proof, repairs())) throw error;
             refresh = true;
@@ -170,6 +176,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             delete job.reviewContext;
             delete job.reviewInputSha256;
         }
+        if (literal) literal.state = 'running';
         job.steps.push(returned);
         job.stage = 'validate';
         delete job.stop;

@@ -1,3 +1,4 @@
+import { proposalBody } from './literal-proposal';
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -21,7 +22,7 @@ export function proposal(result: StageResult, head: string) {
         result.paidRuns || result.prerequisites?.length || result.resolution || rows.length !== 1 || item.kind !== 'checks' || item.commit !== head || item.path || item.url ||
         Buffer.byteLength(item.summary) > 32768) throw Error('Invalid supplemental test evidence');
     let body: z.infer<typeof schema>;
-    try { body = schema.parse(JSON.parse(item.summary)); }
+    try { body = schema.parse(proposalBody(item.summary)); }
     catch { throw Error('Expected one bounded supplemental test proposal'); }
     const tests = body.files.filter(f => f.name.includes('.test.'));
     if (tests.length !== 1 || new Set(body.files.map(f => f.name.toLowerCase())).size !== body.files.length ||

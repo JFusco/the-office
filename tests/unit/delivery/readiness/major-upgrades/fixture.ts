@@ -99,7 +99,8 @@ export function majorFixture(select?: (evidence: StageResult['evidence']) => voi
     return { ...f, job, pr, live, step, gate };
 }
 
-export async function supplementalFixture(enabled = true, blocker = 'The rejection case is missing') {
+export async function supplementalFixture(enabled = true, blocker = 'The rejection case is missing',
+    encode: (body: { before: string; after: string; rejection: string; files: { name: string; text: string }[] }) => string = JSON.stringify) {
     vi.stubEnv('OFFICE_MAJOR_SUPPLEMENTAL_QA', String(enabled));
     const f = majorFixture(items => {
         if (f.live.refuse) {
@@ -108,7 +109,7 @@ export async function supplementalFixture(enabled = true, blocker = 'The rejecti
         }
         if (process.env.OFFICE_MAJOR_SUPPLEMENTAL_QA !== 'true') return;
         for (const check of items) check.path = 'office-qa/probe.test.cjs';
-        items.push({ ...items[0], id: 'supplemental', path: '', url: '', summary: JSON.stringify({
+        items.push({ ...items[0], id: 'supplemental', path: '', url: '', summary: encode({
             before: 'Valid packages work', after: 'Valid packages still work', rejection: 'Reject invalid packages',
             files: [{ name: 'probe.test.cjs', text: f.live.proposalText }, { name: 'valid.json', text: '{}' }],
         }) });
