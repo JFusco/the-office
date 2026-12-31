@@ -445,6 +445,14 @@ cases, exit or signal and process-group outcome. Check stdout for failing
 TAP even when stderr is empty. A failing sibling blocks the entire file.
 Only passing tests produce `before.json` and `after.json` for Lead.
 
+Both repository and supplemental tests use the standalone macOS Git
+with file-only transport. The installer keeps its own environment.
+If a repository baseline stopped at Git initialization because the sandbox
+blocked the Xcode launcher, the Office may return it to QA once per head.
+It verifies the completed worker, failed command and original diagnostic
+before admitting the unchanged candidate. The new assignment must run
+the same cases on both sides and still needs independent review.
+
 Each sandbox command has its own process-group record. Before a new QA
 assignment, the harness checks that the previous command's group has
 stopped. An interrupted launch with neither a recorded group nor a confirmed

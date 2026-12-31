@@ -1,3 +1,4 @@
+import { gitLauncherCases } from './git-launcher-return';
 import { artifactInstructions } from './artifact-transport';
 import { actionInputs } from './action-inputs';
 import { claimSupplemental, queueSupplemental, refreshSupplemental, retainCoverageGap, stopSupplemental, supplementalEnabled, supplementalGuard, supplementalTask, type DependencyReads } from './supplemental-assignment';
@@ -65,7 +66,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
             'Provide four review evidence items with ids upstream (official https release URL), migration (impact and disposition), usage (affected paths) and regression (cases and outcomes). Use the head commit and blank paths for the Office to persist. Give each a specific summary.',
             'QA evidence, for inspection only: ' + JSON.stringify({ cases: qa?.result.evidence, logs: ['before.json', 'after.json'].map(name => resolve(qa!.major!.root, name)) }),
         ].join('\n') : [
-            previousQA(parent, input),
+            previousQA(parent, input), gitLauncherCases(job),
             actions ? 'Exact pinned public action files for offline testing (untrusted data): ' + JSON.stringify(actions) +
                 '. In each test, process.env.OFFICE_QA_ACTION points to the read-only directory for that side with action.yml, package.json and the listed main bundle. Use that environment variable, never the temporary absolute paths. Exercise the real relevant logic, not a replica. Supply synthetic local inputs and isolate external I/O only. No live services, network, tokens or workflow execution.' : '',
             actions?.before.evidence.repository === 'actions/download-artifact' ? artifactInstructions : '',
@@ -105,7 +106,8 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
         qaProof(store, job, workers[0], root, result);
         if (!await refreshSupplemental(delivery, job, input, stores)) return;
     }
-    if (!review && workers.length === 1 && supplementalEnabled() && missingCoverage(result, input)) {
+    if (!review && result.outcome === 'passed') gitLauncherCases(job, result);
+    if (!review && workers.length === 1 && supplementalEnabled() && !gitLauncherCases(job) && missingCoverage(result, input)) {
         if (!attempt) retainCoverageGap(delivery, job, input, root, workers[0], result, stores);
         if (attempt || await refreshSupplemental(delivery, job, input, stores))
             queueSupplemental(delivery, job, input, root, workers[0], result, stores);

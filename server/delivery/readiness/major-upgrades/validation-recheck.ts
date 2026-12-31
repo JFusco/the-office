@@ -1,3 +1,4 @@
+import { gitLauncherReturn } from './git-launcher-return';
 import { literalReservation, literalReturn } from './literal-return';
 import { baselineReturn } from './correction-baseline';
 import { isDeepStrictEqual } from 'node:util';
@@ -34,7 +35,7 @@ import type { TicketJob } from '../../../../src/shared';
 
 const waiting = 'Major validation recheck. ';
 function boundReturn(store: GitHubDelivery['store'], job: TicketJob) {
-    return installerReturn(store, job) ?? baselineReturn(store, job);
+    return installerReturn(store, job) ?? baselineReturn(store, job) ?? gitLauncherReturn(store, job);
 }
 function returnStep(store: GitHubDelivery['store'], job: TicketJob) {
     return selectionReturn(store, job) ?? literalReturn(store, job);
