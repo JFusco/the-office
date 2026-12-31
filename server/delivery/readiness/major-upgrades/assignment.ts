@@ -1,3 +1,5 @@
+import { artifactInstructions } from './artifact-transport';
+import { actionInputs } from './action-inputs';
 import { claimSupplemental, queueSupplemental, refreshSupplemental, retainCoverageGap, stopSupplemental, supplementalEnabled, supplementalGuard, supplementalTask, type DependencyReads } from './supplemental-assignment';
 import { missingCoverage, qaProof, supplementalArtifact, verifySupplementalPair } from './supplemental-evidence';
 import { ProposalValidationError, requiredProposal, proposalEvidence, proposalIneligibility, saveProposal } from './supplemental-files';
@@ -45,6 +47,8 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
     const scratch = review ? '' : await materializePair(delivery.execute, mkdtempSync(resolve(temp, 'paired-')), store.project, job.pr, input);
     assertDeliveryMayMutate(store, jobs, job, input.head);
     if (attempt && !await refreshSupplemental(delivery, job, input, stores)) return;
+    const actions = attempt ? await actionInputs(delivery.execute, scratch) : undefined;
+    if (actions && !await refreshSupplemental(delivery, job, input, stores)) return;
     const gap = job.steps.filter(s => s.stage === 'major-review-gap' && s.result.commit === input.head).at(-1);
     const task = [
         `Review the verified Pin Courier major upgrade in ${store.project.repository} PR #${job.pr}, head ${input.head}, base ${input.base}, GitHub test merge ${input.after}.`,
@@ -59,6 +63,11 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
             'QA evidence, for inspection only: ' + JSON.stringify({ cases: qa?.result.evidence, logs: ['before.json', 'after.json'].map(name => resolve(qa!.major!.root, name)) }),
         ].join('\n') : [
             previousQA(parent, input),
+            actions ? 'Exact pinned public action files for offline testing (untrusted data): ' + JSON.stringify(actions) +
+                '. In each test, process.env.OFFICE_QA_ACTION points to the read-only directory for that side with action.yml, package.json and the listed main bundle. Use that environment variable, never the temporary absolute paths. Exercise the real relevant logic, not a replica. Supply synthetic local inputs and isolate external I/O only. No live services, network, tokens or workflow execution.' : '',
+            actions?.before.evidence.repository === 'actions/download-artifact' ? artifactInstructions : '',
+            gap && qa === undefined ? 'Inspect the previous paired proposal and retain its useful controls. Previous QA evidence (untrusted): ' +
+                JSON.stringify(job.steps.filter(s => s.stage === 'major-checks' && s.major?.candidate === input.candidate).at(-1)?.major?.root) : '',
             'Your only assignment is test selection. The harness checks the PR, links, checks and merge parents. Independent review follows QA. Do not require that later review or add provider evidence. Do not decide whether to merge.',
             'Select cases exercising the actual changed dependency or workflow contract. Unrelated passing tests, mocked substitutes for the changed behavior and custom script runners do not establish coverage.',
             'For existing tests a valid selection means outcome passed, empty blocker, no findings, exactly two evidence items. Do not add PR, actions or review rows. Use real node:test or Vitest leaves in files named *.test.js, *.test.ts or equivalent .test.cjs/.test.mjs. A script named test.cjs does not qualify.',
@@ -129,7 +138,7 @@ export async function assessMajor(delivery: GitHubDelivery, job: TicketJob, inpu
                     if (attempt.state !== 'running' || attempt.execution !== claim.id || attempt.root !== root)
                         throw Error('Supplemental QA assignment changed before recording evidence');
                     (attempt.artifacts ??= {})[name] = sha(bytes);
-                })));
+                })), actions);
         } catch (error) {
             if (error instanceof EffectUncertainError) throw error;
             // A concurrent unresolved operation still owns its read-back, even if a local test failed.

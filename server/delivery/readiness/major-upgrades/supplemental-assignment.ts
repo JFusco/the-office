@@ -237,6 +237,7 @@ export function supplementalTask(attempt?: Attempt, origin?: StageResult) {
         'Use node:test. Run from the archive root, with the test under office-qa/. Tests may use temporary directories inside TMPDIR, including disposable file-only Git repositories with local identity. No network, real remotes, credentials or actual releases. Return source as text only.',
         'Read both archives before proposing. Both cases must pass on the unchanged baseline and the candidate using identical source and test titles. Exercise the shared caller behavior and its rejection path. Never require the new version or pin on the baseline. Do not skip either side or weaken a regression check.',
         'The harness adds the same files after installation on both sides and runs them offline. Do not run code, alter the repository, access credentials, weaken a failing assertion or hide an unrelated failure.',
-        `Attempt ${attempt.number} of ${allowance}. Explain why each assertion exercises the changed dependency.`,
+        origin?.findings.length ? 'This is the one correction requested by independent review. Cover every missing behavior it identifies, including the real caller and failure path. Keep all useful controls.'
+            : `Attempt ${attempt.number} of ${allowance}. Explain why each assertion exercises the changed dependency.`,
     ].join('\n');
 }

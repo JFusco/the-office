@@ -1,3 +1,4 @@
+import { correctionSource } from './review-correction';
 import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, ownedPath, readArtifact, terminationObservation } from '../../../store/readback-evidence';
@@ -137,10 +138,18 @@ export function admissionProof(store: Store, job: TicketJob, input: Candidate, w
 /** Reopen the admission chain at dispatch and again under the independent review's seal. */
 export function verifiedAttempts(store: Store, job: TicketJob, input: Candidate) {
     const rows = attempts(job, input);
-    if (rows.length > allowance) throw Error('Supplemental assignment allowance exceeded');
+    const correction = job.steps.filter(s => s.stage === 'major-review-gap' && s.supplementalQA?.candidate === input.candidate);
+    if (correction.length > 1 || rows.length > allowance + correction.length) throw Error('Supplemental assignment allowance exceeded');
     rows.forEach((attempt, index) => {
         const prior = rows[index - 1], entry = job.steps.find(s => s.supplementalQA === attempt)!;
         const worker = store.state.workLog?.find(w => w.id === attempt.origin);
+        if (entry.stage === 'major-review-gap') {
+            const expected = correctionSource(store, job, input, entry);
+            if (attempt !== rows.at(-1) || expected.source !== attempt.source || expected.origin !== attempt.origin ||
+                expected.originRoot !== attempt.originRoot || expected.number !== attempt.number)
+                throw Error('Review correction origin changed');
+            return;
+        }
         if (entry.stage !== 'major-coverage-gap' || !worker || worker.id !== entry.workerId || attempt.number !== index + 1 ||
             prior && (prior.state !== 'failed' || prior.worker !== worker.id || prior.claim !== worker.claimId || prior.root !== attempt.originRoot) ||
             admissionProof(store, job, input, worker, attempt.originRoot, entry.result) !== attempt.source)
