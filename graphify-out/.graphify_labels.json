@@ -1,6 +1,5 @@
 {
   "8": "resume-arrivals.ts",
-  "20": "App.tsx",
   "28": ".save",
   "37": "ref_node_sqlite",
   "45": "scheduled-captures.ts",
@@ -12,7 +11,6 @@
   "120": "merge-wiki-sync.cjs",
   "129": "audit-plan-candidates.cjs",
   "141": "session-bridge.ts",
-  "145": "archive-plan.cjs",
   "149": "session-context-file.ts",
   "153": "harness-baseline.ts",
   "158": "routing.cjs",
