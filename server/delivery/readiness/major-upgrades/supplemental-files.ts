@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { alternateNode } from './proposal-runtime';
 import { z } from 'zod';
 import type { StageResult } from '../../../../src/shared';
 import { ownedPath, readArtifact, sha } from '../../../store/readback-evidence';
@@ -8,7 +9,7 @@ import { pairedSelection } from './paired-selection';
 
 const file = z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(?:\.test\.(?:cjs|mjs)|\.(?:json|txt))$/),
     text: z.string().min(1).max(24000).refine(s => !!s.trim()) }).strict();
-const schema = z.object({ files: z.array(file).min(1).max(5), before: z.string().trim().min(1).max(1200),
+const schema = z.object({ node: z.literal(alternateNode).optional(), files: z.array(file).min(1).max(5), before: z.string().trim().min(1).max(1200),
     after: z.string().trim().min(1).max(1200), rejection: z.string().trim().min(1).max(1200) }).strict();
 
 /** A single test and data-only fixtures in a new directory. No package files or commands. */

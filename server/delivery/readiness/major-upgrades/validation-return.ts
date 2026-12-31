@@ -27,7 +27,8 @@ export async function verifyValidationReturn(delivery: GitHubDelivery, job: Tick
     const { store } = delivery;
     if (pr.state !== 'open' || pr.draft !== false || pr.mergeable !== true || pr.merged_at ||
         proof.head !== job.head || proof.head !== pr.head?.sha || proof.merge !== pr.merge_commit_sha ||
-        proof.adoption !== adoptionFor(store, job)?.id || card.stage !== 'validate')
+        proof.adoption !== adoptionFor(store, job)?.id || card.stage !== 'validate' &&
+        !(card.stage === 'lead-pr' && job.steps.at(-1)?.stage === 'major-review-gap' && job.steps.at(-1)?.result.commit === job.head))
         throw new CandidateMismatch('Major upgrade mismatch. Validation candidate changed before paired QA');
     try {
         await currentMergeChecks(delivery, job, pr);

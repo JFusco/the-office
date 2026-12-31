@@ -1,3 +1,4 @@
+import { passingResult } from '../../support/marker-records';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { routeAutomationMerge } from '../../../../../server/delivery/readiness/automation-merge';
@@ -116,4 +117,15 @@ test.each(['unknown', 'conflict', 'draft', 'closed', 'unbound conflict'])('route
     expect(store.state.coordination?.requests ?? []).toEqual([]);
     expect(f.live.reads).toBe(1);
     expect(f.state.mutations).toEqual([]);
+});
+
+test.each(['review gap', 'unrelated', 'wrong head'])('bind a returned reviewer card to validation only for a matching gap (%s)', async mode => {
+    const f = returnedValidation(), { job, pr, card } = f;
+    card.stage = 'lead-pr';
+    card.validation = { head: job.head, merge: pr.merge_commit_sha, adoption: 'adopt' };
+    job.steps.push({ stage: mode === 'unrelated' ? 'major-selection-gap' : 'major-review-gap',
+        result: passingResult(mode === 'wrong head' ? 'f'.repeat(40) : job.head, { outcome: 'blocked' }) });
+    const result = verifyValidationReturn(f.delivery, job, pr);
+    if (mode === 'review gap') await expect(result).resolves.toBeUndefined();
+    else await expect(result).rejects.toThrow('Validation candidate changed');
 });
