@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanupFakes, BASE } from '../../support/fake-github';
 import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible';
-import { landedRepairs, reviewedBase, touchesUpgrade } from '../../../../../server/delivery/readiness/major-upgrades/landed-repair';
+import { landedRepairs, repairRefresh, reviewedBase, touchesUpgrade } from '../../../../../server/delivery/readiness/major-upgrades/landed-repair';
 import { selectionReturn } from '../../../../../server/delivery/readiness/major-upgrades/selection-return';
 import { supplementalFixture } from './fixture';
 
@@ -45,6 +45,9 @@ test.each(['verified', 'earlier', 'pending', 'wrong receipt', 'altered QA', 'oth
     expect(landedRepairs(store, job)).toEqual([]);
     expect(selectionReturn(store, job)).toBeUndefined();
     expect(job.steps.at(-1)?.result.findings).toHaveLength(2);
+    // Even if GitHub presents the original inputs again, the rejected pair cannot earn review credit.
+    expect(await f.gate()).toBe(true);
+    expect(job.stage).toBe('validate');
     f.live.base = commit;
     f.pr.merge_commit_sha = 'd'.repeat(40);
     await expect(f.gate(true)).rejects.toThrow(/stale/);
@@ -63,3 +66,21 @@ test.each(['current', 'ancestor', 'other path', 'diverged', 'other parents'])('v
     };
     expect(await touchesUpgrade(f.delivery, input, landedRepairs(f.store, f.job))).toBe(['current', 'ancestor'].includes(mode));
 });
+
+test.each(['live', 'descendant', 'unrelated', 'diverged', 'different base', 'different head', 'unchanged', 'changed seal'])(
+    'stale repair requires original parents and a relevant fix on the live tip (%s)', async mode => {
+        const f = await stoppedReview(), { job, store, delivery, pr } = f;
+        const proof = { previous: mode === 'different base' ? commit : BASE, merge: pr.merge_commit_sha,
+            tip: mode === 'unchanged' ? BASE : mode === 'live' ? commit : 'd'.repeat(40) };
+        if (mode === 'changed seal') job.steps.at(-1)!.major!.seal = 'other';
+        delivery.api = async path => {
+            if (path === 'commits/' + proof.merge) return { sha: proof.merge,
+                parents: [{ sha: BASE }, { sha: mode === 'different head' ? commit : job.head }], files: [{ filename: 'workflow' }] };
+            if (path === 'commits/' + commit) return { sha: commit, files: [{ filename: mode === 'unrelated' ? 'other' : 'workflow' }] };
+            if (path === 'compare/' + commit + '...' + proof.tip)
+                return { status: mode === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: commit } };
+            throw Error(path);
+        };
+        expect(await repairRefresh(delivery, job, proof, landedRepairs(store, job))).toBe(['live', 'descendant'].includes(mode));
+        expect(f.state.mutations).toEqual([]);
+    });

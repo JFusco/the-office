@@ -23,7 +23,7 @@ import { assertAutomationEffects } from '../automation-effects';
 import { automationMergePolicy } from '../automation-merge';
 import { checksReadAgain, currentMergeChecks } from '../github-check-selection';
 import { harnessMayMerge } from '../merge-ceiling';
-import { landedRepairs, reviewedBase, touchesUpgrade } from './landed-repair';
+import { landedRepairs, repairRefresh, reviewedBase, touchesUpgrade } from './landed-repair';
 import { majorCandidate, majorOwner, replacementHead } from './candidate';
 import { CandidateMismatch } from './candidate-proof';
 import { beforeMajorQA, mismatch, repeatedMajorStop } from './recheck';
@@ -112,8 +112,9 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             }
         }
         catch (error) {
-            if (repair || bound || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message) ||
-                !await stalePublisher(delivery, job, pr, true)) throw error;
+            if (bound || head !== job.head || !(error instanceof CandidateMismatch) || !/^Major upgrade mismatch\. target parent expected [a-f0-9]{40}, observed [a-f0-9]{40}$/.test(error.message)) throw error;
+            const proof = await stalePublisher(delivery, job, pr, true);
+            if (!proof || repair && !await repairRefresh(delivery, job, proof, repairs())) throw error;
             refresh = true;
         }
         reason = 'Admitted issue ownership changed or unavailable';
@@ -124,6 +125,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         if (!current()) return;
         delete job.stoppedCard!.selectionCheck;
         if (refresh) {
+            if (repair && retry) job.steps.push(retry);
             delete job.stoppedCard!.validation;
             job.stage = 'merge';
             job.status = 'watching';
