@@ -1,3 +1,4 @@
+import { landedRepairs, reviewedBase } from './landed-repair';
 import { missingCoverage } from './supplemental-evidence';
 import { supplementalEnabled } from './supplemental-assignment';
 import { dirname, resolve } from 'node:path';
@@ -53,15 +54,18 @@ export function selectionReturn(store: Store, job: TicketJob) {
                 // A prior observation while the capability was off has no reservation.
                 // Ask QA again on the current candidate before any supplemental work.
                 stage = 'major-coverage-return';
-            } else if (result.findings.length !== 1 || finding.status !== 'open') return;
-            else if (review) {
+            } else if (review) {
                 const qa = job.steps.filter(s => s.stage === 'major-checks').at(-1);
-                if (!qa?.major || qa.result.commit !== job.head || !finding.expected.trim() ||
-                    !/^(?:[a-z0-9-]+-)?regression-coverage$/.test(finding.id) ||
+                if (!qa?.major || qa.result.commit !== job.head || !finding ||
+                    result.findings.some(f => f.status !== 'open' || !f.expected.trim()) ||
                     !workers.some(w => w.id === qa.workerId && w.claimId !== worker.claimId &&
                         Date.parse(w.endedAt) <= Date.parse(worker.startedAt))) return;
+                if (result.findings.some(f => !/^(?:[a-z0-9-]+-)?regression-coverage$/.test(f.id))) {
+                    if (!landedRepairs(store, job).length || !reviewedBase(store, job)) return;
+                    stage = 'major-repair-return';
+                } else if (result.findings.length !== 1) return;
             } else {
-                if (finding.id !== 'independent-review') return;
+                if (result.findings.length !== 1 || finding.status !== 'open' || finding.id !== 'independent-review') return;
                 regressionCases(result);
             }
         }

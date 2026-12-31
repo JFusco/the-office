@@ -138,6 +138,13 @@ flowchart TD
 
 Morgan first checks the configured project, assignee, intake status, supported
 issue type, existing feature/delivery/PR ownership, holds and prerequisites.
+A GitHub link seen only in tool output from an active Codex turn outside
+the project stays visible as context. It cannot claim the linked checkout.
+A direct message reference or scoped command during that turn still counts
+even after older evidence excerpts roll off. Explicit ticket ownership,
+same-project sessions, unknown activity, historical records without link
+provenance and incomplete inventories retain their original checks.
+
 On a hands-off GitHub project with automatic pickup enabled, Morgan considers
 open issues on the configured board in Ready first. For a new unlinked Backlog
 issue, the harness requires the sole current card, its exact Status revision,
@@ -396,6 +403,17 @@ stops delivery. The merge stage and its final preflight reopen the worker
 receipts and evidence for this candidate. Changed inputs, including a bot
 rebase or an advanced target, require fresh assessments. The existing bot
 redo, merge permissions and post-merge Actions checks still apply.
+
+When review reports a defect, an authorized repair can proceed on a
+separate delivery. The harness can return the stopped upgrade to QA once
+after that repair reaches verified closeout. It reopens the blocked review
+and original test receipts and checks the latest five eligible deliveries
+started after the stop. A verified merge must be on the new target history
+and change a path in the proposed upgrade. A new bot head also requires
+fresh bot qualification and standing merge authority. The harness checks
+the original card and owners before it queues validation. Both QA and
+independent review receive the earlier objections and must reassess the
+changed candidate. No previous approval or test result carries over.
 
 A local QA stop names the installation or test command and the revision
 before or after the upgrade. Open `stop.localQA.diagnostic` relative to the

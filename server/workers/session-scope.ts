@@ -1,3 +1,4 @@
+import { recordLink } from './returned-links';
 import type { OfficeProject } from '../../src/shared';
 import { retainSessionMessage, type SessionConversation } from './session-conversation';
 import type { SessionContextParser } from './session-context-lines';
@@ -6,6 +7,7 @@ export interface SessionScope {
     project: string;
     issues: number[];
     prs: number[];
+    returnedOnly?: { issues: number[]; prs: number[] };
     evidence: { at: string; reference: string; kind: 'command' | 'reference'; issue?: number; pr?: number }[];
 }
 export interface SessionContext {
@@ -107,15 +109,15 @@ function scopeParser(sessionId: string, projects: ScopeProject[], previous?: Sco
             // Canonical URLs and REST paths bind the number to this repository.
             const refs = new RegExp(`(?:(?<![\\w.-])github\\.com/|(?<![\\w/.-])repos/)${repo}/(issues|pulls?)/(\\d+)(?![a-z0-9])`, 'gi');
             for (const ref of text.matchAll(refs)) {
-                const list = ref[1] === 'issues' ? scope.issues : scope.prs, number = Number(ref[2]);
-                if (!list.includes(number)) list.push(number);
+                const number = Number(ref[2]);
+                recordLink(scope, ref[1] === 'issues' ? 'issues' : 'prs', number, output);
                 scope.evidence.push({ at: row.timestamp || '', reference: ref[0], kind: call ? 'command' : 'reference', ...(ref[1] === 'issues' ? { issue: number } : { pr: number }) });
             }
             // A gh command scopes its numeric argument through --repo, including cross-repo commands.
             const commands = new RegExp(`gh\\s+(issue|pr)\\s+[a-z-]+\\s+(\\d+)\\b[^;\\n]*?--repo(?:=|\\s+)["']?${repo}(?![\\w.-])`, 'gi');
             for (const ref of call ? text.matchAll(commands) : []) {
-                const list = ref[1] === 'issue' ? scope.issues : scope.prs, number = Number(ref[2]);
-                if (!list.includes(number)) list.push(number);
+                const number = Number(ref[2]);
+                recordLink(scope, ref[1] === 'issue' ? 'issues' : 'prs', number, false);
                 scope.evidence.push({ at: row.timestamp || '', reference: `gh ${ref[1]} ${number} --repo ${project.repository}`, kind: 'command', ...(ref[1] === 'issue' ? { issue: number } : { pr: number }) });
             }
             // Jira browse URLs are references; only an exact configured-site TWG command is command evidence.
