@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { installerReturn } from './installer-return';
+import { reviewCorrection } from './review-correction';
 import { selectionReturn } from './selection-return';
 import { majorNext } from './evidence';
 import { baseRefusal } from './base-refusal';
@@ -66,6 +67,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
     if (!eligible(delivery, job) || Date.parse(stop?.majorCheck?.nextAt || '') > store.clock.now().getTime()) return;
     const installer = installerReturn(store, job);
     const retry = installer?.step ?? selectionReturn(store, job);
+    let returned: TicketJob['steps'][number] | undefined;
     const identity = () => digest([job, store.project, adoptionFor(store, job)]);
     const before = identity(), current = () => identity() === before && eligible(delivery, job) &&
         (installer ? digest(installerReturn(store, job) ?? null) === digest(installer)
@@ -90,6 +92,7 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
             if (installer && !isDeepStrictEqual(input, installer.input)) throw Error(reason);
             if (retry) {
                 const next = majorNext(store, job, input);
+                returned = reviewCorrection(store, job, input, retry);
                 if (next !== 'validate' && !(next === 'lead-pr' && retry.stage === 'major-review-gap')) throw Error(reason);
             }
         }
@@ -144,8 +147,8 @@ export async function recheckMajorValidation(delivery: GitHubDelivery, job: Tick
         store.save();
         return;
     }
-    if (retry) {
-        job.steps.push(retry);
+    if (returned) {
+        job.steps.push(returned);
         job.stage = 'validate';
         delete job.stop;
     }

@@ -1,3 +1,4 @@
+import type { ActionInputs } from './action-inputs';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { pinnedPnpm, pnpmVersion } from './pinned-pnpm';
 import { dirname, resolve } from 'node:path';
@@ -38,7 +39,7 @@ export function testSandbox(directory: string, tools: string[], install: boolean
 /** Each command and receipt belongs to the harness. Models select test files and judge coverage only. */
 export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'store' | 'engine'>,
     job: Pick<TicketJob, 'id' | 'key'>, scratch: string, root: string, input: Candidate, selection: Selection,
-    guard: () => void, proposal?: Proposal, remember?: (name: string, bytes: string) => void) {
+    guard: () => void, proposal?: Proposal, remember?: (name: string, bytes: string) => void, actions?: ActionInputs) {
     const { cases, runner, files } = selection;
     const node = realpathSync(process.execPath), inputs = proposal?.inputs ?? testInputs(resolve(scratch, 'before'), files);
     const checkInputs = (cwd: string) => {
@@ -78,17 +79,25 @@ export async function pairedTests(delivery: Pick<GitHubDelivery, 'execute' | 'st
             return saveQACommand(root, { ...check, command: testCommand(selection), step: 'test', outcome: 'unavailable',
                 exit: null, signal: null, group: null, terminated: true, stdout: '', stderr: 'Pinned test runtime unavailable' }, remember);
         }
-        const testEnv = proposal ? { ...replaceEnv, ...offlineGit(dirname(test.executable) + ':/usr/bin:/bin') } : replaceEnv;
-        const reads = proposal ? [...tools, ...gitReads, test.executable] : tools;
+        const action = proposal && actions?.[side];
+        const verifyAction = () => {
+            if (action && action.evidence.inputs.some(({ path, sha256 }) =>
+                readArtifact({ dataRoot: action.directory }, resolve(action.directory, path)).file.sha256 !== sha256))
+                throw Error('Action inputs changed during paired QA');
+        };
+        verifyAction();
+        const testEnv = proposal ? { ...replaceEnv, ...(action && { OFFICE_QA_ACTION: action.directory }), ...offlineGit(dirname(test.executable) + ':/usr/bin:/bin') } : replaceEnv;
+        const reads = proposal ? [...tools, ...gitReads, test.executable, ...(action ? [action.directory] : [])] : tools;
         const profile = testSandbox(cwd, reads, false, [...inputs.map(({ file }) => resolve(cwd, file)), ...report.protectedPaths]);
         await withPairedWork(delivery, job, side, 'test', async control => {
             const { output, observed } = await qaCommand(delivery.execute, control, root,
                 { ...check, ...test, command: testCommand(selection, cwd), step: 'test' },
                 { profile, cwd, replaceEnv: testEnv }, { onOutput: report.onOutput, readCases: () => observedCases(cwd, selection, report.read()) }, remember);
             checkInputs(cwd);
+            verifyAction();
             const command = testCommand(selection);
             const receipt = JSON.stringify({ version: 2, candidate: input.candidate, head: input.head, side, sha, inputs, runner, cases, command, observed, exit: 0, output,
-                ...(proposal && { runtime: test.runtime, packageManager: check.packageManager }) });
+                ...(action && { action: action.evidence }), ...(proposal && { runtime: test.runtime, packageManager: check.packageManager }) });
             const name = side + '.json';
             writeFileSync(resolve(root, name), receipt, { flag: 'wx', mode: 0o600 });
             remember?.(name, receipt);

@@ -26,8 +26,8 @@ export function selectionReturn(store: Store, job: TicketJob) {
     let stage = review ? 'major-review-gap' : 'major-selection-gap';
     if (job.status !== 'blocked' || !review && job.stage !== 'validate' || !card || card.stop !== stoppedAt(job) ||
         card.stage !== job.stage || job.steps.some(s => s.result.commit === job.head &&
-            (s.supplementalQA || s.supplementalRefusal || s.stage === 'major-review' ||
-            s.stage === 'major-checks-refused' || s.stage === 'major-review-refused'))) return;
+            (s.supplementalQA && (!review || !supplementalEnabled()) || s.supplementalRefusal || s.stage === 'major-review' ||
+            s.stage === 'major-checks-refused' && !(review && s.supplementalEnvironment) || s.stage === 'major-review-refused'))) return;
     const workers = store.state.workLog ?? [];
     const worker = workers.filter(w => w.requestId === job.id).at(-1);
     if (!worker || !worker.claimId || worker.role !== (review ? 'lead' : 'qa') ||

@@ -351,6 +351,25 @@ worker's reason. An ineligible passing verdict also ends the attempt and
 records the reported concern or the eligibility rule it failed. Exhaustion
 leaves one decision for the PM.
 
+If the first independent review of a passing supplemental pair identifies
+only missing regression coverage, QA has one correction on that head in
+addition to the two ordinary proposals. The same review return cannot be
+used twice. The harness reopens the original reviewer result and seal on
+the prior pair before dispatch, at acceptance and at merge. It preserves
+the earlier attempts. The new pair and a new independent review must
+pass. A failed correction or another objection stays with the PM.
+
+For a single unambiguous pin change in a supported public action
+(`actions/download-artifact`, `actions/upload-artifact`, `actions/setup-node`
+or `actions/checkout`), the harness reads both exact commits and exposes
+the corresponding manifest, package metadata and bundled entry point
+under `OFFICE_QA_ACTION` for each offline test. The installer has no access
+to those files. The tests get read-only access and the paired receipts
+include the pins and file hashes. The download action has an in-memory
+HTTP fixture for a synthetic named archive. The actual pinned bundle
+handles extraction, digest checks and the exit status. No hosted workflow
+is triggered.
+
 QA can return one `.test.cjs` or `.test.mjs` Node test with up to four
 JSON or text fixtures. The proposal is limited to 32 KiB. After each
 frozen installation the harness creates a fresh `office-qa`
