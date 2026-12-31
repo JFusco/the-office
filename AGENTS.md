@@ -62,7 +62,7 @@ server/
   maintenance/     project maintenance and Brain native runs
   leadership/      CTO daily review and goals
   conversations/   team conversations, outbox, notifications, Slack
-  time/            time accounting and publication
+  time/            local time accounting and historical receipts
   telemetry/       model routes, usage capture and estimated cost (price table, rollout and
                    result parsing, run accounting, Claude backfill)
   operations/      harness operation retention
@@ -123,22 +123,17 @@ and use it to direct readers to the wiki.
 
 - Models decide: research, implementation, review verdicts, repair content.
 - The deterministic harness acts: worktrees, pushes, PR creation and promotion, board
-  lanes, merges, issue closure, comments, time publication.
+  lanes, merges, issue closure, comments, estimated cost publication. Ticket time stays local.
 - Every external mutation goes through `server/store/effects.ts` (durable intent, preflight,
   single dispatch, read-back). An uncertain effect is reconciled by read-back, never
-  resent. One exception: GitHub board hours are an absolute total, so a write read back as
-  never landed after it settled is written once more (`server/time/time-readback.ts`); a
-  second miss in a row for the same ticket, with no verified write between them, goes to Joe.
-  A GitHub hours sync that stops before it writes anything sent nothing and is tried
-  again with growing pauses (`server/time/unsent-time.ts`); that is not a resend.
-  Board estimated cost (`Est. Cost (USD)`) is an absolute total too: a write read back as
+  resent. Board estimated cost (`Est. Cost (USD)`) is an absolute total. A write read back as
   never landed (the board still at the cost from before it, on a read begun ten minutes or more
   after the attempt) is queued once more under a fresh intent, which writes only if the board
   still lacks the total; the first value is kept as the Office's own in case it lands late
   (`server/telemetry/cost-readback.ts`). A second miss for the ticket, and any other board
   value, stay uncertain: read-back goes on and can still verify the write, and nothing more is
   sent without Joe.
-  A second exception: deleting a delivered candidate's remote branch a second time changes
+  Deleting a delivered candidate's remote branch a second time changes
   nothing more, so a delete read back as never landed (the branch still at the delivered head, ten minutes after
   the attempt, every removal guard passing) is sent once more under a fresh intent
   (`server/delivery/harness/resend-not-landed.ts`); a second miss for the branch goes to Joe.
