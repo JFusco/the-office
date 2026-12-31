@@ -1,3 +1,5 @@
+import { missingCoverage } from './supplemental-evidence';
+import { supplementalEnabled } from './supplemental-assignment';
 import { dirname, resolve } from 'node:path';
 import { completedExecution } from '../../../workers/worker-completion';
 import { ownedPath } from '../../../store/readback-evidence';
@@ -21,10 +23,10 @@ function selectionError(result: StageResult, job: TicketJob) {
  * No worker verdict is edited or counted as QA, even if it included valid cases. */
 export function selectionReturn(store: Store, job: TicketJob) {
     const review = job.stage === 'lead-pr', card = job.stoppedCard;
-    const stage = review ? 'major-review-gap' : 'major-selection-gap';
+    let stage = review ? 'major-review-gap' : 'major-selection-gap';
     if (job.status !== 'blocked' || !review && job.stage !== 'validate' || !card || card.stop !== stoppedAt(job) ||
         card.stage !== job.stage || job.steps.some(s => s.result.commit === job.head &&
-            (s.stage === stage || s.supplementalQA || s.supplementalRefusal || s.stage === 'major-review' ||
+            (s.supplementalQA || s.supplementalRefusal || s.stage === 'major-review' ||
             s.stage === 'major-checks-refused' || s.stage === 'major-review-refused'))) return;
     const workers = store.state.workLog ?? [];
     const worker = workers.filter(w => w.requestId === job.id).at(-1);
@@ -46,9 +48,13 @@ export function selectionReturn(store: Store, job: TicketJob) {
             if (review || !selectionError(result, job)) return;
         } else {
             const [finding] = result.findings;
-            if (result.outcome !== 'blocked' || !result.blocker || job.detail !== 'Major upgrade needs attention. ' + result.blocker ||
-                result.findings.length !== 1 || finding.status !== 'open') return;
-            if (review) {
+            if (result.outcome !== 'blocked' || !result.blocker || job.detail !== 'Major upgrade needs attention. ' + result.blocker) return;
+            if (!review && supplementalEnabled() && missingCoverage(result, job)) {
+                // A prior observation while the capability was off has no reservation.
+                // Ask QA again on the current candidate before any supplemental work.
+                stage = 'major-coverage-return';
+            } else if (result.findings.length !== 1 || finding.status !== 'open') return;
+            else if (review) {
                 const qa = job.steps.filter(s => s.stage === 'major-checks').at(-1);
                 if (!qa?.major || qa.result.commit !== job.head || !finding.expected.trim() ||
                     !/^(?:[a-z0-9-]+-)?regression-coverage$/.test(finding.id) ||
@@ -59,6 +65,7 @@ export function selectionReturn(store: Store, job: TicketJob) {
                 regressionCases(result);
             }
         }
+        if (job.steps.some(s => s.stage === stage && s.result.commit === job.head)) return;
         return { stage, result, workerId: worker.id };
     } catch { return; }
 }

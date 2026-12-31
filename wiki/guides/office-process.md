@@ -314,7 +314,10 @@ Failed tests, product findings and migrations stay stopped.
 Existing tests come first. Supplemental QA defaults to off. Enabling
 `OFFICE_MAJOR_SUPPLEMENTAL_QA=true` requires Joe’s separate approval.
 A read-only QA worker can return one `missing-coverage` check with its
-specific gap repeated as the blocker. The Office keeps the blocked
+specific gap repeated as the blocker. While disabled, that result stays
+blocked. After opt-in, a verified gap without a reservation can request
+one fresh selection per head. Only the new QA assignment can admit a
+proposal for the current candidate. The Office keeps the blocked
 result and reserves at most two proposals per job and candidate on the
 validate lane. Each new assignment gets its own claim. The Office
 rechecks ownership, holds, prerequisites, pending writes and the

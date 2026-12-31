@@ -15,7 +15,7 @@ export const allowance = 2;
 const attempts = (job: TicketJob, input: Candidate) => job.steps.flatMap(s =>
     s.supplementalQA?.candidate === input.candidate ? [s.supplementalQA] : []);
 
-export function missingCoverage(result: StageResult, input: Candidate) {
+export function missingCoverage(result: StageResult, input: Pick<Candidate, 'head'>) {
     const [item] = result.evidence;
     return result.outcome === 'blocked' && result.commit === input.head && !result.findings.length && !result.receipts.length &&
         !result.prerequisites?.length && !result.paidRuns && !result.resolution && result.evidence.length === 1 &&

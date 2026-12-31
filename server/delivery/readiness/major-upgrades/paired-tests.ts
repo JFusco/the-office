@@ -1,7 +1,8 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { gitReads, offlineGit, proposalRuntime } from './proposal-runtime';
+import { gitReads, offlineGit } from './offline-git';
+import { proposalRuntime } from './proposal-runtime';
 import { writeProposal, type Proposal } from './supplemental-files';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifact } from '../../../store/readback-evidence';

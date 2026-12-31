@@ -30,8 +30,10 @@ const waiting = 'Major validation recheck. ';
 function eligible(delivery: GitHubDelivery, job: TicketJob) {
     const { store } = delivery, card = job.stoppedCard, stop = job.stop, saved = stop?.majorCheck;
     if (!job.existingPR || !majorBranch(job.branch) || !job.pr || !job.head || job.status !== 'blocked') return false;
-    const selection = !!selectionReturn(store, job) || !stop && baseRefusal(store, job);
-    if (!selection && (job.stage !== 'validate' || stop?.kind !== 'unclassified' || stop.botRedo) ||
+    const correction = selectionReturn(store, job);
+    if (job.stage !== 'validate' && correction?.stage !== 'major-review-gap') return false;
+    const selection = !!correction || !stop && baseRefusal(store, job);
+    if (!selection && (stop?.kind !== 'unclassified' || stop.botRedo) ||
         job.mergeAttempt || job.mergeCommit || job.mergeApprovalRequired || job.mergeIntentId ||
         !selection && (!beforeMajorQA(store, job) ||
         (saved ? saved.head !== job.head || !mismatch(saved.reason) || !job.detail.startsWith(waiting) : !mismatch(job.detail))) ||

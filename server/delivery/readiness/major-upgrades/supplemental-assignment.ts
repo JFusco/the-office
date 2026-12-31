@@ -215,7 +215,7 @@ export function claimSupplemental(delivery: GitHubDelivery, job: TicketJob, inpu
 
 export function supplementalTask(attempt?: Attempt, origin?: StageResult) {
     const gap = 'Only for missing coverage, return blocked with findings=[] and exactly one evidence item, kind checks, id missing-coverage, the head commit, blank path and URL, and a specific summary of the gap. Use that exact summary as the blocker. Never use this for a migration, product or environment problem.';
-    if (!attempt) return supplementalEnabled() ? gap + ' Do not propose files on this assignment.' : '';
+    if (!attempt) return gap + ' Do not propose files on this assignment.';
     let correction = '';
     if (origin?.outcome === 'passed') {
         try { requiredProposal(origin, origin.commit); }
