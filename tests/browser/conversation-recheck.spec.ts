@@ -1,12 +1,12 @@
 import { expect, test } from './fixture-test';
 
-test('stopped delivery and hours keep their blank questions and drafts separate from the GitHub inventory action', async ({ page, request }) => {
+test('stopped delivery and maintenance keep their blank questions and drafts separate from the GitHub inventory action', async ({ page, request }) => {
     const state = await (await request.get('/api/office?project=brain')).json();
     state.github.status = 'blocked';
     state.github.error = 'Observation failed';
     state.outbox = [
         { id: 'ticket-job:stop', title: 'Delivery needs attention', ticket: 'GH-255' },
-        { id: 'time:hours', title: 'Hours need attention', ticket: 'GH-255' },
+        { id: 'maintenance:check', title: 'Maintenance needs attention', ticket: 'GH-255' },
         { id: 'github', title: 'Inventory needs attention', ticket: '' },
     ].map(row => ({ ...row, detail: 'Fixture only', role: 'pm', status: 'open', url: '', createdAt: state.serverTime, updatedAt: state.serverTime }));
     const writes: { id: string; actionId: string; recheck: boolean }[] = [];
@@ -34,7 +34,7 @@ test('stopped delivery and hours keep their blank questions and drafts separate 
     await expect(detail.getByRole('button', { name: /recheck|refresh|resume/i })).toHaveCount(0);
     await body.fill('Which step stopped?');
     await back();
-    await open('Hours need attention');
+    await open('Maintenance needs attention');
     await expect(body).toHaveValue('');
     await expect(detail.getByRole('button', { name: /recheck|refresh|resume/i })).toHaveCount(0);
     await back();

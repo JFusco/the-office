@@ -249,7 +249,7 @@ test('the operations lane keeps draining for cross-project operations: a fourth 
 });
 test('each project runs one of its own operations while the others run theirs; an operation that spans projects still runs alone', async () => {
     const { operationsSlot } = await import('../../../server/scheduling/operations-slot');
-    expect(['refresh', 'poll', 'time-publication', 'time-readback', 'time-unsent', 'cost-publication', 'cost-readback'].map(operationsSlot)).toEqual(Array(7).fill({}));
+    expect(['refresh', 'poll', 'cost-publication', 'cost-readback'].map(operationsSlot)).toEqual(Array(4).fill({}));
     expect(['observe-dependencies', 'file-lesson-issue', 'retire-incomplete-history', 'evidence-capture', 'apply-time-scope'].map(operationsSlot)).toEqual(Array(5).fill(undefined));
 
     const a = store('brain'), b = store('cms-field-vocabulary'), c = store('cec'), scheduler = new Scheduler(officeCapacity(3), undefined, 'operations'), calls: string[] = [], releases = new Map<string, () => void>();

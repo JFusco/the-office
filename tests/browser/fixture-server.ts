@@ -71,7 +71,7 @@ createServer(async(req,res)=>{
     return json(res,telemetryReport(projects as any,{scope:scope as 'office'|'project',projectId,ticket,days:days==='all'?'all':Number(days) as 7|30}));
   }
   if(url.pathname.startsWith('/api/knowledge/')){let request:Request|undefined;if(req.method==='POST'){const chunks:Buffer[]=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>10000000)return json(res,{error:'Too large'},413);chunks.push(Buffer.from(chunk));}request=new Request(url,{method:'POST',headers:{'Content-Type':String(req.headers['content-type']||'')},body:Buffer.concat(chunks)});}const response=await brain.read(url,project,request);if(response){if(req.method==='POST'&&url.pathname==='/api/knowledge/team'&&response.ok)push(project);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return;}}
-  if(url.pathname==='/api/time/scope-preview')return json(res,{applied:true,applicable:false,expectedSha256:null,rows:[],tickets:[],blockers:{disabled:false,liveWork:[],publications:[],manual:[]}});
+  if(url.pathname==='/api/time/scope-preview')return json(res,{applied:true,applicable:false,expectedSha256:null,rows:[],tickets:[],blockers:{disabled:false,liveWork:[]}});
   if(url.pathname.startsWith('/api/')){
     if(req.method==='POST'){
       const data=await body(req) as Record<string,any>;writes.push({at:new Date().toISOString(),method:'POST',path:`${url.pathname}${url.search}`,body:data});
@@ -103,7 +103,7 @@ createServer(async(req,res)=>{
         }
         if(['configure-pickup','configure-human-assignee'].includes(data.action))return json(res,{error:'Use Automatic triage'},400);
         if(data.action==='configure-notifications')c.notices={policy:{...c.notices!.policy,...data.notifications},entries:c.notices!.entries};
-        if(data.action==='configure-time')c.time={...c.time!,...data.time};
+        if(data.action==='configure-time')c.time={...c.time!,enabled:data.time.enabled,githubField:false,jiraEnabled:false,...(data.time.cost?{cost:{entries:[],baselines:{},...c.time?.cost,...data.time.cost}}:{})};
         if(data.action==='configure-merges')c.merges={enabled:!!data.merges?.enabled,authorizedAt:new Date().toISOString()};
         if(data.action==='configure-knowledge'&&s.knowledge)s.knowledge={...s.knowledge,enabled:!!data.knowledge?.enabled};
         if(data.action==='retire-lesson'&&s.knowledge)s.knowledge={...s.knowledge,lessons:s.knowledge.lessons.map(l=>l.id===data.lessonId?{...l,status:'retired' as const,retiredAt:new Date().toISOString(),retiredBy:'human' as const}:l)};

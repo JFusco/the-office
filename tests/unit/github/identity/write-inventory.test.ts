@@ -38,7 +38,7 @@ test('shared unchecked publishers are recorded per project and operation', () =>
     expect(sharedPublishers({ provider: 'github' as const }, true, 'issue-close')).toEqual([]);
     expect(sharedPublishers({ provider: 'github' as const }, false, 'issue-close').map(entry => entry.module)).toEqual(['server/delivery/pipeline/stage-prompts.ts']);
     expect(sharedPublishers({ provider: 'github' as const }, true, 'comment').map(entry => entry.module)).toContain('server/maintenance/maintenance.ts');
-    expect(sharedPublishers({ provider: 'github' as const }, true, 'board-field').map(entry => entry.module)).toEqual(['server/time/time-ledger.ts']);
+    expect(sharedPublishers({ provider: 'github' as const }, true, 'board-field').map(entry => entry.module)).toEqual([]);
 });
 
 test.each([true, false])('the draft and preparation workers are gated pr-edit publishers, not shared ones, with hands-off=%s', handsOff => {

@@ -56,9 +56,8 @@ export function settlementHold(delivery: GitHubDelivery, record: DependabotAdopt
         holdReason(store.project, key) || holdReason(store.project, 'GH-' + record.pr))
         return 'This project or ticket is on hold.';
     if (state.notices?.entries.some(n => n.key === key && ['queued', 'working', 'uncertain'].includes(n.status) &&
-        !noticeMayRun(state, n, store.state)) || state.time?.entries.some(e => e.key === key &&
-            ['pending', 'posting', 'uncertain'].includes(e.status) && (!state.time?.enabled || !state.time.githubField)))
-        return 'The hours or notification still needs a way to finish after this job closes.';
+        !noticeMayRun(state, n, store.state)))
+        return 'The notification still needs a way to finish after this job closes.';
     const claims = store.activeClaims().map(c => c.work);
     if (hasActiveReservationAssignment(store.state, subject, claims) || claims.some(c => c.id === key ||
         c.kind === 'issue' && c.id === String(record.issue)) ||

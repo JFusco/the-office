@@ -7,15 +7,10 @@ import type { Store } from '../store/store';
 import { CURRENT_SCOPE_POLICY, ISSUE_KEY, isLegacyTicketWork, isTicketModelWork, scopeSelector } from '../telemetry/billable-work';
 import { timeClassificationDigest } from './time-classification';
 import { timeLedger } from './time-accounting';
-import { ticketUnresolved } from './publishable';
 import { ticketDayTotals } from './ticket-day-totals';
 
 /**
- * Moving an existing ledger to the current scope (all ticket model work) is a client-visible
- * historical correction: GitHub board hours and already-posted Jira worklogs change. It never
- * happens on deploy. A preview names every changed ticket/day; `apply-time-scope` must carry the
- * preview's digest and is re-checked inside one transaction, so what is applied is exactly what
- * was shown. Nothing applies while affected tickets have live work or unresolved publications.
+ * Local scope changes require a digest-bound preview and an idle ticket.
  */
 export const TimeScopeInput = z.object({ policy: z.literal(CURRENT_SCOPE_POLICY), expectedSha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 
@@ -29,22 +24,31 @@ export interface ScopePreview {
     expectedSha256: string | null;
     rows: ScopeRow[];
     tickets: { key: string; oldSeconds: number; newSeconds: number }[];
-    /** publications: tickets with unsettled or stuck hours (reconcile first); manual: Jira days whose worklog would drop to zero. */
-    blockers: { disabled: boolean; liveWork: { ticket: string; workId: string; status: WorkTime['status'] }[]; publications: string[]; manual: string[] };
+    blockers: {
+        disabled: boolean;
+        liveWork: { ticket: string; workId: string; status: WorkTime['status'] }[];
+        // Older clients still render these retired blocker fields.
+        publications: [];
+        manual: [];
+    };
 }
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function previewTimeScope(store: Store): ScopePreview {
     const ledger = timeLedger(store), from = ledger.scopePolicy ?? 'legacy';
-    const base: ScopePreview = { project: store.project.id, from, to: CURRENT_SCOPE_POLICY, applied: from === CURRENT_SCOPE_POLICY, applicable: false, expectedSha256: null, rows: [], tickets: [], blockers: { disabled: !ledger.enabled, liveWork: [], publications: [], manual: [] } };
+    const base: ScopePreview = {
+        project: store.project.id, from, to: CURRENT_SCOPE_POLICY, applied: from === CURRENT_SCOPE_POLICY,
+        applicable: false, expectedSha256: null, rows: [], tickets: [],
+        blockers: { disabled: !ledger.enabled, liveWork: [], publications: [], manual: [] },
+    };
     if (base.applied || !ledger.enabled) return base; // a disabled ledger has an open window the totals cannot clip
     const proposed = ticketDayTotals(store, ledger, scopeSelector(CURRENT_SCOPE_POLICY));
     const rows: ScopeRow[] = [];
     for (const entry of ledger.entries) {
         if (!ISSUE_KEY.test(entry.key)) continue; // a label is not a board item; its legacy entry is left as it is
         const newSeconds = proposed.get(entry.id)?.seconds ?? 0;
-        if (entry.status === 'excluded' && newSeconds < 1) continue; // already outside the published window
+        if (entry.status === 'excluded' && newSeconds < 1) continue; // already outside the accounting window
         if (newSeconds !== entry.seconds) rows.push({ id: entry.id, key: entry.key, date: entry.date, status: entry.status, revision: entry.revision || 1, worklogId: entry.worklogId || null, oldSeconds: entry.seconds, newSeconds });
     }
     for (const [id, day] of proposed)
@@ -55,20 +59,15 @@ export function previewTimeScope(store: Store): ScopePreview {
     for (const work of store.state.workLog || [])
         if (['running', 'stopping'].includes(work.status) && isTicketModelWork(work) && !isLegacyTicketWork(work)) affected.add(work.ticket);
     const liveWork = (store.state.workLog || []).filter(work => affected.has(work.ticket) && isTicketModelWork(work) && ['running', 'stopping'].includes(work.status)).map(work => ({ ticket: work.ticket, workId: work.id, status: work.status }));
-    const publications = [...affected].filter(key => ticketUnresolved(ledger, key)).sort();
     const tickets = [...affected].sort().map(key => ({ key, oldSeconds: ledger.entries.filter(entry => entry.key === key).reduce((n, entry) => n + entry.seconds, 0), newSeconds: [...proposed.values()].filter(day => day.key === key).reduce((n, day) => n + day.seconds, 0) }));
-    // A Jira worklog cannot be set to zero by the publisher; that day needs a manual correction.
-    const manual = store.project.provider === 'azure' ? rows.filter(row => row.newSeconds < 1 && row.worklogId).map(row => row.id) : [];
-    const preview: ScopePreview = { ...base, rows, tickets, blockers: { disabled: false, liveWork, publications, manual } };
-    if (liveWork.length || publications.length || manual.length) return preview;
+    const preview: ScopePreview = { ...base, rows, tickets, blockers: { ...base.blockers, liveWork } };
+    if (liveWork.length) return preview;
     // Bound to every input of the correction and nothing unrelated (other tickets' live work, timestamps).
     const sources = (store.state.workLog || []).filter(work => affected.has(work.ticket) && isTicketModelWork(work));
     preview.expectedSha256 = digest({
         project: store.project.id, from, to: CURRENT_SCOPE_POLICY,
         boundaries: { activatedAt: ledger.activatedAt, jiraActivatedAt: ledger.jiraActivatedAt ?? null, disabledPeriods: ledger.disabledPeriods ?? [], disabledSince: ledger.disabledSince ?? null },
         rows, sources: timeClassificationDigest(sources),
-        baselines: [...affected].sort().map(key => [key, ledger.baselines?.[key] ?? null]),
-        publications: (ledger.publications || []).filter(publication => affected.has(publication.key)).map(publication => [publication.id, publication.status]),
     });
     preview.applicable = true;
     return preview;
@@ -80,9 +79,7 @@ export function applyTimeScope(store: Store, request: HarnessRequest): void {
     if (ledger.scopePolicy === input.policy) throw new Error('This ledger already uses the current scope');
     const first = previewTimeScope(store);
     if (first.blockers.disabled) throw new Error('Time accounting is disabled; enable it before correcting scope');
-    if (first.blockers.manual.length) throw new Error(`Jira worklogs would drop to zero and need manual correction: ${first.blockers.manual.join(', ')}`);
     if (first.blockers.liveWork.length) throw new Error(`blocked-by-live-work: ${first.blockers.liveWork.map(item => `${item.ticket} ${item.workId} (${item.status})`).join(', ')}; take a fresh preview once it finishes`);
-    if (first.blockers.publications.length) throw new Error(`Hours for ${first.blockers.publications.join(', ')} need reconciliation first (an attempted write awaiting read-back, or a day stuck uncertain that needs manual reconciliation)`);
     if (first.expectedSha256 !== input.expectedSha256) throw new Error('The scope preview is stale; take a fresh preview');
     if (!/^[a-f0-9-]{36}$/.test(request.id)) throw new Error('Durable correction identity required');
     const root = resolve(store.dataRoot, 'accounting-corrections');
@@ -98,15 +95,14 @@ export function applyTimeScope(store: Store, request: HarnessRequest): void {
         const days = ticketDayTotals(store, ledger, scopeSelector(CURRENT_SCOPE_POLICY));
         for (const row of current.rows) {
             const sources = [...new Set(days.get(row.id)?.ids || [])], entry = ledger.entries.find(item => item.id === row.id);
-            const detail = store.project.provider === 'github' ? 'Scope correction: all ticket model work; pending board hours sync.' : 'Scope correction: all ticket model work; pending Jira worklog update.';
-            if (!entry) { ledger.entries.push({ id: row.id, revision: 1, key: row.key, date: row.date, seconds: row.newSeconds, sourceIds: sources, status: 'pending', detail, url: '' }); continue; }
-            // The worklog identity is kept, so Jira updates the same worklog rather than creating another.
-            Object.assign(entry, { seconds: row.newSeconds, sourceIds: sources, revision: (entry.revision || 1) + 1, status: 'pending', detail });
+            const detail = 'Local total includes all ticket model work.';
+            if (!entry) { ledger.entries.push({ id: row.id, revision: 1, key: row.key, date: row.date, seconds: row.newSeconds, sourceIds: sources, status: 'local', detail, url: '' }); continue; }
+            Object.assign(entry, { seconds: row.newSeconds, sourceIds: sources, revision: (entry.revision || 1) + 1, status: 'local', detail });
         }
         ledger.scopePolicy = input.policy;
         ledger.scopeCorrection = { requestId: request.id, policy: input.policy, expectedSha256: input.expectedSha256, auditPath, changedEntries: current.rows.length, at };
         store.emit('time-scope-applied', current.rows.length
-            ? `Hours now count all ticket model work: ${current.rows.length} ticket-day totals corrected across ${current.tickets.length} tickets and queued for verified publication. Audit: ${auditPath}`
+            ? `Hours now count all ticket model work: ${current.rows.length} ticket-day totals corrected across ${current.tickets.length} tickets locally. Audit: ${auditPath}`
             : `Hours now count all ticket model work; existing hours totals are unchanged. Audit: ${auditPath}`, 'pm');
     });
 }

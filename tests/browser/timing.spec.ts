@@ -38,7 +38,7 @@ test('running clocks tick each second without new SSE and freeze on stale eviden
 
   const now=new Date().toISOString();
   const state=await(await request.get('/api/office')).json();
-  const published=JSON.stringify(state.coordination?.time?.entries||[]);
+  const recorded=JSON.stringify(state.coordination?.time?.entries||[]);
   await request.post('/__fixture/snapshot?project=cec&push=0',{data:{workLog:[{id:'live-clock',role:'developer',task:'Live clock fixture',ticket:'CEC-999',stage:'implement',requestId:'fixture',sessionId:'fixture',provider:'fixture',model:'fixture',effort:'fixture',status:'running',startedAt:now,lastHeartbeatAt:now,endedAt:'',elapsedMs:58000,queuedMs:0,inputTokens:null,outputTokens:null,durationUncertain:false,reportedAt:''}]}});
   const fixed=await(await request.get('/api/office')).json();const anchor=await fixedSnapshotClock(page,fixed);
   await page.goto('/');await page.getByRole('button',{name:'Visit Morgan, PM',exact:true}).click();await page.getByRole('button',{name:/^Time/}).click();
@@ -46,14 +46,14 @@ test('running clocks tick each second without new SSE and freeze on stale eviden
   await page.clock.runFor(2000);await expect(book).toContainText('1m 0s · 1 sessions');
   await page.clock.runFor(1000);await expect(book).toContainText('1m 1s · 1 sessions');
   await page.clock.runFor(33000);await expect(book).toContainText('Last confirmed measurements');await expect(book).toContainText('58s · 1 sessions');
-  const actual=await(await request.get('/api/office')).json();expect(actual.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(actual.coordination?.time?.entries||[])).toBe(published);
+  const actual=await(await request.get('/api/office')).json();expect(actual.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(actual.coordination?.time?.entries||[])).toBe(recorded);
 });
 
 test('activity bubbles and agent details share the second clock and freeze without changing recorded time',async({page,request})=>{
   test.skip(!fixtureMode,'Synthetic timing fixture only');
   const state=await(await request.get('/api/office')).json(),now=new Date().toISOString();
   const developer=state.agents.find((agent:any)=>agent.id==='developer');developer.activity='working';developer.ticket='CEC-999';developer.task='CEC-999 · Building the fixture';
-  const published=JSON.stringify(state.coordination.time.entries);
+  const recorded=JSON.stringify(state.coordination.time.entries);
   await request.post('/__fixture/snapshot?project=cec&push=0',{data:{agents:state.agents,workLog:[{...state.workLog[0],id:'bubble-clock',role:'developer',task:'Live bubble clock',ticket:'CEC-999',stage:'implement',status:'running',startedAt:now,lastHeartbeatAt:now,endedAt:'',elapsedMs:58000}]}});
   await page.clock.install({time:new Date()});await page.goto('/');
   const bubble=page.locator('[data-task-bubble] [data-live-agent-task="developer"]');
@@ -70,7 +70,7 @@ test('activity bubbles and agent details share the second clock and freeze witho
   await page.clock.runFor(1000);expect(await seconds(bubble)).toBe(initial+3);expect(await seconds(detail)).toBe(initial+3);
   await page.clock.runFor(33000);await expect(detail).toContainText('58s elapsed · last confirmed');
   await page.clock.runFor(2000);await expect(detail).toContainText('58s elapsed · last confirmed');
-  const actual=await(await request.get('/api/office')).json();expect(actual.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(actual.coordination.time.entries)).toBe(published);
+  const actual=await(await request.get('/api/office')).json();expect(actual.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(actual.coordination.time.entries)).toBe(recorded);
   expect(await(await request.get('/__fixture/writes')).json()).toEqual([]);
 });
 
@@ -104,7 +104,7 @@ test('Team Updates ticks the actual reconciliation worker without new snapshots 
  test.skip(!fixtureMode,'Synthetic timing fixture only');
  const state=await(await request.get('/api/office')).json(),now=new Date().toISOString();
  const sam=state.agents.find((agent:any)=>agent.id==='lead');Object.assign(sam,{activity:'working',ticket:'GH-67',task:'GH-67 · Working on your request · Inspecting project files'});
- const published=JSON.stringify(state.coordination.time.entries);
+ const recorded=JSON.stringify(state.coordination.time.entries);
  await request.post('/__fixture/snapshot?project=cec&push=0',{data:{agents:state.agents,coordination:{...state.coordination,jobs:[{id:'blocked-delivery',key:'GH-67',stage:'implement',status:'blocked',requestedAt:now,updatedAt:now,detail:'Candidate awaits saved-execution reconciliation',head:'a'.repeat(40),worktree:'/fixture/owned-worktree',branch:'fixture-67',pr:0,prUrl:'',steps:[]}]},workLog:[{id:'team-updates-clock',role:'lead',task:'Saved implementation audit',ticket:'GH-67',stage:'implementation-readback',requestId:'audit-request',sessionId:'fixture',provider:'fixture',model:'fixture',effort:'fixture',status:'running',startedAt:now,lastHeartbeatAt:now,endedAt:'',elapsedMs:58000,queuedMs:0,inputTokens:null,outputTokens:null,durationUncertain:false,reportedAt:''}]}});
  const fixed=await(await request.get('/api/office')).json();const anchor=await fixedSnapshotClock(page,fixed);await page.goto('/');
  const updates=page.getByRole('region',{name:/Team updates/});
@@ -114,5 +114,5 @@ test('Team Updates ticks the actual reconciliation worker without new snapshots 
  await page.clock.runFor(1000);await expect(updates).toContainText('1m 1s elapsed');
  await expect(updates).toContainText('Delivery is waiting for Sam’s check');
  await page.clock.runFor(33000);await expect(updates).toContainText('58s elapsed · last confirmed');await page.clock.runFor(2000);await expect(updates).toContainText('58s elapsed · last confirmed');
- const saved=await(await request.get('/api/office')).json();expect(saved.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(saved.coordination.time.entries)).toBe(published);expect(await(await request.get('/__fixture/writes')).json()).toEqual([]);
+ const saved=await(await request.get('/api/office')).json();expect(saved.workLog[0].elapsedMs).toBe(58000);expect(JSON.stringify(saved.coordination.time.entries)).toBe(recorded);expect(await(await request.get('/__fixture/writes')).json()).toEqual([]);
 });

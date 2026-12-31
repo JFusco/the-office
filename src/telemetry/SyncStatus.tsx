@@ -4,7 +4,7 @@ import { durationLabel } from '../timing/timing';
 import { Button, Notice, Tag, cx, mutedCopy, sectionClass } from '../ui';
 import { usd } from './format';
 
-interface ScopePreview { applicable: boolean; applied: boolean; expectedSha256: string | null; rows: unknown[]; tickets: { key: string }[]; blockers: { disabled: boolean; liveWork: { ticket: string }[]; publications: string[]; manual: string[] } }
+interface ScopePreview { applicable: boolean; applied: boolean; expectedSha256: string | null; rows: unknown[]; tickets: { key: string }[]; blockers: { disabled: boolean; liveWork: { ticket: string }[]; } }
 
 async function command(projectId: string, body: Record<string, unknown>) {
   const response = await fetch(`/api/commands?project=${encodeURIComponent(projectId)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -27,13 +27,18 @@ function ScopeCorrection({ projectId, observedAt, onDone }: { projectId: string;
     return () => controller.abort();
   }, [projectId, observedAt]);
   if (!preview || preview.applied) return message ? <p className={cx(mutedCopy, 'mt-1')} role="status">{message}</p> : null;
-  const blockers = [...(preview.blockers.disabled ? ['time accounting is off'] : []), ...preview.blockers.liveWork.map(item => `live work on ${item.ticket}`), ...preview.blockers.publications.map(key => `${key} needs reconciliation`), ...preview.blockers.manual.map(id => `${id} needs a manual Jira fix`)];
+  const blockers = [...(preview.blockers.disabled ? ['time accounting is off'] : []), ...preview.blockers.liveWork.map(item => `live work on ${item.ticket}`)];
   const apply = async () => { try { await command(projectId, { action: 'apply-time-scope', timeScope: { policy: 'model-work-v1', expectedSha256: preview.expectedSha256 } }); setMessage('Correction queued; it re-checks the preview before applying.'); setConfirming(false); onDone(); } catch (e) { setMessage(String(e)); } };
   return <div className="mt-2 rounded-7 border border-telemetry-tile-line p-3 text-12">
     <p><strong>Hours scope correction available.</strong> {preview.rows.length ? `${preview.rows.length} ticket-days across ${preview.tickets.length} tickets would count all model work.` : 'Adopt all model work for hours and cost. Existing hours totals will remain unchanged.'}</p>
     {blockers.length ? <p className={cx(mutedCopy, 'mt-1')}>Not applicable yet: {blockers.join(' · ')}.</p> : null}
     {preview.applicable && !confirming ? <Button className="mt-2" onClick={() => setConfirming(true)}>Review and apply…</Button> : null}
-    {confirming ? <div className="mt-2" role="group" aria-label="Confirm scope correction"><p className="leading-body">{preview.rows.length ? 'This rewrites published hours: GitHub board totals and existing Jira worklogs for these tickets. It applies exactly this preview.' : 'This adopts all model work for hours and cost. Existing GitHub hours and Jira worklogs remain unchanged. It applies exactly this preview.'}</p><div className="mt-2 flex gap-2"><Button variant="primary" onClick={() => void apply()}>Apply correction</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></div></div> : null}
+    {confirming ? <div className="mt-2" role="group" aria-label="Confirm scope correction">
+      <p className="leading-body">{preview.rows.length
+        ? 'This applies the previewed changes to local hours and counts all ticket model work toward estimated cost. If GitHub cost sync is configured, the Office can publish estimated costs to GitHub.'
+        : 'This adopts all model work for hours and cost. Existing time records remain unchanged. It applies exactly this preview.'}</p>
+      <div className="mt-2 flex gap-2"><Button variant="primary" onClick={() => void apply()}>Apply correction</Button><Button onClick={() => setConfirming(false)}>Cancel</Button></div>
+    </div> : null}
     {message ? <p className={cx(mutedCopy, 'mt-1')} role="status">{message}</p> : null}
   </div>;
 }
@@ -45,13 +50,13 @@ export function SyncStatus({ sync, observedAt, onChanged }: { sync: TelemetrySyn
     try { await command(projectId, { action: 'reconcile-cost', key, head }); setMessage(`${key}: reconciliation queued.`); setAbandoning(''); onChanged(); } catch (e) { setMessage(String(e)); }
   };
   return <section className={sectionClass} aria-labelledby="telemetry-sync">
-    <h3 id="telemetry-sync" className="text-13 font-semibold">Publication status</h3>
+    <h3 id="telemetry-sync" className="text-13 font-semibold">Local time and cost publication</h3>
     <p className={mutedCopy}>Cumulative since activation, whatever date range is selected above.</p>
     {message ? <Notice tone="tour" className="mt-2" role="status">{message}</Notice> : null}
     {sync.map(project => <article key={project.projectId} className="mt-3.5 text-12">
       <h4 className="flex flex-wrap items-center gap-2 font-semibold">{project.projectName}
         <Tag>{project.scopePolicy === 'model-work-v1' ? 'All model work' : 'Original hours scope'}</Tag></h4>
-      <p className="mt-1 leading-body">Hours: {durationLabel(project.hours.accountedSeconds * 1000)} accounted · {durationLabel(project.hours.postedSeconds * 1000)} posted · {project.hours.pending} pending · {project.hours.uncertain} uncertain{project.hours.publishing ? '' : ' · publishing off'}</p>
+      <p className="mt-1 leading-body">Local time: {durationLabel(project.hours.accountedSeconds * 1000)} accounted</p>
       <p className="leading-body">{project.provider === 'github'
         ? `Est. cost: ${project.cost.counts.posted} posted · ${project.cost.counts.pending} pending · ${project.cost.counts.uncertain} uncertain · ${project.cost.counts.blocked} blocked${project.cost.subtotals ? ` · ${project.cost.subtotals} posted as subtotals (some runs unpriced)` : ''}${project.cost.publishing ? '' : ' · board sync off'}`
         : 'Est. cost is tracked in the Office; Jira sync is not enabled yet.'}</p>

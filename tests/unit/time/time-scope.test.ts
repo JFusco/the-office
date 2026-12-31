@@ -4,9 +4,8 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
-import { captureTime, timeLedger } from '../../../server/time/time-ledger';
+import { captureTime, timeLedger } from '../../../server/time/time-accounting';
 import { applyTimeScope, previewTimeScope } from '../../../server/time/time-scope';
-import { publishableEntry } from '../../../server/time/publishable';
 import { migrateSnapshot } from '../../../server/store/migrations';
 import { projectById } from '../../../server/office/projects';
 import { captureCost, costLedger } from '../../../server/telemetry/cost-entries';
@@ -55,7 +54,7 @@ test('the preview names every changed ticket-day, including new days and harness
     const store = setup(); history(store);
     const preview = previewTimeScope(store);
     expect(preview).toMatchObject({ from: 'legacy', to: 'model-work-v1', applicable: true, blockers: { disabled: false, liveWork: [], publications: [], manual: [] } });
-    expect(preview.rows.map(r => [r.id, r.status, r.oldSeconds, r.newSeconds])).toEqual([['GH-1:2026-10-28', 'pending', 80, 90], ['GH-1:2026-10-29', 'new', 0, 45]]);
+    expect(preview.rows.map(r => [r.id, r.status, r.oldSeconds, r.newSeconds])).toEqual([['GH-1:2026-10-28', 'local', 80, 90], ['GH-1:2026-10-29', 'new', 0, 45]]);
     expect(preview.tickets).toEqual([{ key: 'GH-1', oldSeconds: 80, newSeconds: 135 }]);
     expect(preview.expectedSha256).toMatch(/^[a-f0-9]{64}$/);
 });
@@ -80,6 +79,7 @@ test.each(['empty', 'unchanged'] as const)('%s legacy hours adopt the current po
     const req = request(preview.expectedSha256!);
     applyTimeScope(store, req);
     expect(ledger.scopePolicy).toBe('model-work-v1');
+    expect(previewTimeScope(store)).toMatchObject({ applied: true, blockers: { publications: [], manual: [] } });
     expect(ledger.scopeCorrection).toMatchObject({ requestId: req.id, expectedSha256: preview.expectedSha256, changedEntries: 0 });
     const audit = JSON.parse(readFileSync(ledger.scopeCorrection!.auditPath, 'utf8'));
     expect(audit).toMatchObject({ requestId: req.id, input: req.timeScope, preview: { rows: [], expectedSha256: preview.expectedSha256 }, priorEntries: [] });
@@ -114,8 +114,8 @@ test('apply changes exactly the previewed entries, keeps worklog identity, recor
     applyTimeScope(store, req);
     expect(ledger.scopePolicy).toBe('model-work-v1');
     expect(ledger.scopeCorrection).toMatchObject({ requestId: req.id, expectedSha256: preview.expectedSha256, changedEntries: 2 });
-    expect(ledger.entries.find(e => e.id === 'GH-1:2026-10-28')).toMatchObject({ seconds: 90, worklogId: '10', revision: 4, status: 'pending' });
-    expect(ledger.entries.find(e => e.id === 'GH-1:2026-10-29')).toMatchObject({ seconds: 45, revision: 1, status: 'pending' });
+    expect(ledger.entries.find(e => e.id === 'GH-1:2026-10-28')).toMatchObject({ seconds: 90, worklogId: '10', revision: 4, status: 'local' });
+    expect(ledger.entries.find(e => e.id === 'GH-1:2026-10-29')).toMatchObject({ seconds: 45, revision: 1, status: 'local' });
     expect(ledger.entries.find(e => e.id === 'GH-2:2026-10-28')).toMatchObject({ seconds: 10 });
     const after = structuredClone(ledger);
     applyTimeScope(store, req);
@@ -143,7 +143,7 @@ test('live work on an affected ticket blocks the correction; unrelated live work
     expect(previewTimeScope(store).expectedSha256).toBe(digest);
     store.state.workLog!.push(work('live', '2026-10-28T19:00:00Z', 0, { status: 'running', endedAt: '' }));
     const blocked = previewTimeScope(store);
-    expect(blocked).toMatchObject({ applicable: false, expectedSha256: null, blockers: { liveWork: [{ ticket: 'GH-1', workId: 'live', status: 'running' }] } });
+    expect(blocked).toMatchObject({ applicable: false, expectedSha256: null, blockers: { liveWork: [{ ticket: 'GH-1', workId: 'live', status: 'running' }], publications: [], manual: [] } });
     expect(() => applyTimeScope(store, request(digest))).toThrow('blocked-by-live-work');
     expect(timeLedger(store).scopePolicy).toBe('legacy');
     // A newly admitted stage still running counts as live work for its ticket even before any segment.
@@ -152,32 +152,26 @@ test('live work on an affected ticket blocks the correction; unrelated live work
     expect(previewTimeScope(store).blockers.liveWork).toEqual([{ ticket: 'GH-2', workId: 'slack-live', status: 'stopping' }]);
 });
 
-test('unresolved publications block the correction and never let another day publish around them', () => {
+test('legacy publication evidence survives a local correction without blocking it', () => {
     const store = setup(); history(store);
     const ledger = timeLedger(store);
-    ledger.entries.push({ id: 'GH-1:2026-10-27', revision: 1, key: 'GH-1', date: '2026-10-27', seconds: 9, sourceIds: [], status: 'uncertain', detail: '', url: '' });
-    // A day stuck uncertain before dispatch blocks the correction (manual reconciliation) but not later publication.
-    expect(previewTimeScope(store)).toMatchObject({ applicable: false, blockers: { publications: ['GH-1'] } });
-    expect(publishableEntry(ledger, 'github')?.key).toBe('GH-1');
-    // An attempted write awaiting read-back is a settlement risk: GitHub waits; Jira days are independent.
+    ledger.entries[0].status = 'uncertain';
     ledger.publications = [{ id: 'p', key: 'GH-1', status: 'uncertain' } as any];
-    expect(publishableEntry(ledger, 'github')?.key).toBe('GH-2');
-    expect(publishableEntry(ledger, 'azure')?.key).toBe('GH-1');
-    // A later verified write of the ticket total supersedes the earlier uncertain attempt.
-    ledger.entries.find(e => e.id === 'GH-1:2026-10-27')!.status = 'posted';
-    ledger.publications = [{ id: 'old', provider: 'github', key: 'GH-1', status: 'uncertain', createdAt: '2026-11-02T14:52:00Z', covered: [] } as any, { id: 'new', provider: 'github', key: 'GH-1', status: 'verified', createdAt: '2026-11-02T16:14:00Z', covered: [] } as any];
-    expect(publishableEntry(ledger, 'github')?.key).toBe('GH-1');
-    expect(previewTimeScope(store).blockers.publications).toEqual([]);
+    const preview = previewTimeScope(store);
+    expect(preview).toMatchObject({ applicable: true, blockers: { publications: [], manual: [] } });
+    applyTimeScope(store, request(preview.expectedSha256!));
+    expect(ledger.entries[0].status).toBe('local');
+    expect(ledger.publications).toEqual([{ id: 'p', key: 'GH-1', status: 'uncertain' }]);
 });
 
 test('a disabled ledger cannot be previewed or corrected', () => {
     const store = setup(); history(store);
     timeLedger(store).enabled = false;
-    expect(previewTimeScope(store)).toMatchObject({ applicable: false, rows: [], blockers: { disabled: true } });
+    expect(previewTimeScope(store)).toMatchObject({ applicable: false, rows: [], blockers: { disabled: true, publications: [], manual: [] } });
     expect(() => applyTimeScope(store, request('a'.repeat(64)))).toThrow('disabled');
 });
 
-test('Jira days already excluded are not phantom changes, and a worklog that would drop to zero needs manual correction', () => {
+test('Jira days already excluded are not phantom changes, and local zero keeps the historical worklog identity', () => {
     const root = mkdtempSync(resolve(tmpdir(), 'office-scope-jira-')); paths.push(root);
     const store = new Store(':memory:', projectById('cec'), root); stores.push(store);
     store.state.coordination = coordination();
@@ -188,6 +182,8 @@ test('Jira days already excluded are not phantom changes, and a worklog that wou
     ledger.entries.push({ id: 'CEC-3:2026-10-20', revision: 1, key: 'CEC-3', date: '2026-10-20', seconds: 50, sourceIds: [], status: 'excluded', detail: '', url: '' });
     Object.assign(ledger.entries.find(e => e.key === 'CEC-2')!, { status: 'posted', worklogId: '77' });
     const preview = previewTimeScope(store);
+    expect(preview).toMatchObject({ applicable: true, blockers: { publications: [], manual: [] } });
     expect(preview.rows.map(r => r.id)).toEqual(['CEC-2:2026-10-29']);
-    expect(preview).toMatchObject({ applicable: false, blockers: { manual: ['CEC-2:2026-10-29'] } });
+    applyTimeScope(store, request(preview.expectedSha256!));
+    expect(ledger.entries.find(e => e.key === 'CEC-2')).toMatchObject({ status: 'local', seconds: 0, worklogId: '77' });
 });

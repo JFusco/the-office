@@ -91,7 +91,6 @@ export const WRITE_INVENTORY: readonly InventoryEntry[] = [
     // Board writes outside Effects until G2 routes them through it.
     journal('graphql-update-single-select', 'server/delivery/board/move-lane.ts'),
     journal('graphql-update-single-select', 'server/delivery/board/project-progress.ts'),
-    journal('graphql-update-number', 'server/time/time-ledger.ts'),
     // Model workers that still publish directly with the operator's login until D4 transfers them.
     harness('github-issue-create', 'rest-create-issue', 'server/maintenance/vendor-issue.ts'),
     worker('graphql-update-single-select', 'server/maintenance/maintenance.ts', 'all'),

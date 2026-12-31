@@ -56,15 +56,7 @@ export function jiraAttempts(store: Store, ledger: TimeLedgerState, entry: Pick<
 
 const open = (attempt: JiraAttempt) => attempt.state === 'attempted' || attempt.state === 'projectable';
 
-/** Attempts that still need read-back or projection before this day may be written again. */
+/** Attempts that still need read-back or projection for historical ownership checks. */
 export function unresolvedAttempts(store: Store, ledger: TimeLedgerState, entry: Pick<TimeEntry, 'id'>): JiraAttempt[] {
     return jiraAttempts(store, ledger, entry).filter(attempt => open(attempt) && !attempt.superseded);
-}
-
-/**
- * Nothing for this day can have reached Jira: no known worklog and no attempted or verified-unfinished
- * publication/Effect at any revision. Superseded history still counts here, as it always has.
- */
-export function provenNeverSent(store: Store, ledger: TimeLedgerState, entry: TimeEntry): boolean {
-    return !entry.worklogId && !jiraAttempts(store, ledger, entry).some(open);
 }

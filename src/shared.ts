@@ -515,10 +515,10 @@ export interface TimeEntry {
     date: string;
     seconds: number;
     sourceIds: string[];
-    status: 'pending' | 'posting' | 'posted' | 'uncertain' | 'excluded';
+    status: 'local' | 'pending' | 'posting' | 'posted' | 'uncertain' | 'excluded';
     detail: string;
     url: string;
-    /** Times a GitHub day that failed before any write was returned to pending, and when it last was (`server/time/unsent-time.ts`). */
+    /** Historical publication evidence only. */
     unsentReleases?: number;
     unsentCheckedAt?: string;
 }

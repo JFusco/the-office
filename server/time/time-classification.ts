@@ -39,8 +39,6 @@ export function correctRecoveryClassification(store: Store, request: HarnessRequ
     }
     const ledger = timeLedger(store), keys = new Set(rows.map(row => row.ticket));
     if (!ledger.enabled) throw new Error('Enable time accounting before correction');
-    if (ledger.entries.some(entry => keys.has(entry.key) && entry.status === 'uncertain')) throw new Error('Reconcile uncertain time entries before correction');
-    if ((ledger.publications || []).some(publication => keys.has(publication.key) && !['verified', 'not-landed'].includes(publication.status))) throw new Error('Reconcile pending or uncertain time publications before correction');
     const priorPublications = JSON.stringify(ledger.publications || []), prior = structuredClone(rows), priorEntries = structuredClone(ledger.entries.filter(entry => keys.has(entry.key))), at = store.clock.now().toISOString();
     const root = resolve(store.dataRoot, 'accounting-corrections'); mkdirSync(root, { recursive: true, mode: 0o700 });
     if (lstatSync(root).isSymbolicLink() || !realpathSync(root).startsWith(realpathSync(store.dataRoot) + sep)) throw new Error('Classification audit root is not owned');
@@ -66,13 +64,13 @@ export function correctRecoveryClassification(store: Store, request: HarnessRequ
             if (entry.seconds === before.seconds) {
                 entry.status = before.status; entry.detail = before.detail;
             } else if (entry.seconds === 0) {
-                entry.status = 'pending'; entry.detail = 'Administrative recovery only; zero confirmed substantive effort. Prior attempted publications retained for verified correction.';
+                entry.status = 'local'; entry.detail = 'Administrative recovery only. No substantive effort recorded.';
             }
         }
         if (JSON.stringify(ledger.publications || []) !== priorPublications) throw new Error('Frozen publication history changed during classification');
         // Under the all-model-work scope classification is a reporting label only; totals do not change.
         store.emit('time-classification-corrected', ledger.scopePolicy === 'model-work-v1'
             ? `Labelled ${rows.length} verified recovery sessions as administrative. Ticket totals are unchanged: hours count all model work.`
-            : `Excluded ${rows.length} verified recovery sessions from ticket effort. Original measurements and publication receipts retained; corrected totals are queued for normal verified publication.`, 'pm');
+            : `Excluded ${rows.length} verified recovery sessions from ticket effort. Original measurements and publication receipts retained.`, 'pm');
     });
 }

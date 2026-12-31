@@ -32,17 +32,16 @@ test('the old error and its original action stay intact while the instructions n
     expect(recoveryLanguage('The active account and route authorization still need read-back.'))
         .toBe('The active account and route authorization still need verification.');
     expect(recoveryLanguage('Unresolved external writes require readback')).toBe('Unresolved external writes require verification');
-    expect(recoveryLanguage('Jira time needs read-back; no automatic resubmission'))
-        .toBe('The Jira work log is unconfirmed. The Office won’t submit it again');
     expect(recoveryLanguage('read back: not at target; not resent')).toBe('The card did not move to the expected column. The Office won’t send the move again');
     const retry = { attempts: 1, history: [], exhausted: false, nextAt: 'invalid' };
     expect(maintenanceAction({ id: 'm', readbackRetry: retry }, [])).toBe('');
 });
 
-test('hours, IT, maintenance, source repairs, Slack and Ready name what to check', () => {
+test('retired hours stay out of the tray while other actions name what to check', () => {
     const state = initialSnapshot();
     const c = state.coordination = coordination();
     c.time = { entries: [{ id: 'h', key: 'GH-7', status: 'uncertain', detail: 'Time sync needs read-back; no automatic retry' }] } as never;
+    const ledger = structuredClone(c.time);
     state.it = { reports: [{ followUps: [{ id: 'network', owner: 'You', detail: 'Reconcile the saved proxy setting.' }] }] } as never;
     state.maintenance = { runs: [{ id: 'm', status: 'blocked', stage: 'catalog', error: 'Read back the saved catalog.', steps: [],
         blockerFollowup: { status: 'blocked', detail: 'Read back the repair handoff.' } }] } as unknown as NonNullable<typeof state.maintenance>;
@@ -57,7 +56,8 @@ test('hours, IT, maintenance, source repairs, Slack and Ready name what to check
         expect(text).not.toMatch(jargon);
         return text;
     };
-    expect(words('time:h')).toContain('recorded hours for GH-7');
+    expect(actions.some(action => action.id === 'time:h')).toBe(false);
+    expect(c.time).toEqual(ledger);
     expect(words('it-followup')).toContain('Check the saved proxy setting');
     expect(words('maintenance:m')).toContain('Check the saved catalog');
     expect(words('maintenance-blocker:m')).toContain('no confirmed issue');
@@ -75,4 +75,23 @@ test('hours, IT, maintenance, source repairs, Slack and Ready name what to check
     followup.status = 'completed';
     followup.issue = 42;
     expect(repair()?.status).toBe('resolved');
+});
+
+test.each(['open', 'resolved'] as const)('a saved %s time sync item is displayed as resolved history', status => {
+    const state = initialSnapshot();
+    const savedAt = '2026-10-29T15:00:00.000Z', at = new Date('2026-10-30T15:00:00Z');
+    state.outbox = [{
+        id: 'time:h', title: 'Check recorded hours for GH-7', detail: 'The original board value was uncertain.',
+        ticket: 'GH-7', role: 'pm', url: '', status, createdAt: savedAt, updatedAt: savedAt,
+    }];
+    const saved = structuredClone(state.outbox);
+
+    const projected = projectOutbox(state, at);
+    expect(projected).toEqual([{
+        ...saved[0], title: 'Historical hours sync', status: 'resolved',
+        nextAction: 'External time logging has been retired. No action is required.',
+        updatedAt: status === 'open' ? at.toISOString() : savedAt,
+    }]);
+    expect(state.outbox).toEqual(saved);
+    expect(projectOutbox({ ...state, outbox: projected }, new Date('2026-10-31T15:00:00Z'))).toEqual(projected);
 });

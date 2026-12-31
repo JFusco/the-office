@@ -22,9 +22,8 @@ import { configureGoalNotices } from '../../leadership/goal-notice-settings';
 import { enqueueRequest, enqueueCloseoutReconciliation } from '../../scheduling/requests';
 import { reconcileReadRetries } from '../../scheduling/read-retries';
 import { configureNotices, retryRecipientLookup } from '../../conversations/notifications';
-import { timeLedger } from '../../time/time-ledger';
+import { timeLedger } from '../../time/time-accounting';
 import { validTicket } from '../projects';
-import { jiraBinding } from '../project-bindings';
 import type { ServiceContext, RequestContext } from './context';
 import { json } from './responses';
 import { reopenLessonFiling } from '../../knowledge/reopen-lesson-filing';
@@ -141,7 +140,7 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 reconcileReadRetries(store);
                 break;
             case 'defer-non-ready': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
-            case 'reconcile-time': return json({ accepted: true, id: enqueueRequest(store, action, key, head || '').id }, 202);
+            case 'reconcile-time': return json({ error: 'External time logging has been retired.' }, 410);
             case 'reconcile-cost': {
                 if (!validTicket(store.project, key || '')) return json({ error: 'Invalid ticket key' }, 400);
                 if (!(COST_DECISIONS as readonly string[]).includes(head || '')) return json({ error: 'Decision must be accept-board or abandon' }, 400);
@@ -149,8 +148,8 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
             }
             case 'configure-time': {
                 void coordinator!.state;
-                if (typeof time?.enabled !== 'boolean' || typeof time?.githubField !== 'boolean')
-                    throw new Error('Invalid time settings');
+                if (typeof time?.enabled !== 'boolean' || (time.githubField !== undefined && time.githubField !== false) || (time.jira !== undefined && time.jira !== false))
+                    return json({ error: 'Invalid time settings. Ticket time is local only.' }, 400);
                 if (time.cost !== undefined && (typeof time.cost?.githubField !== 'boolean' || store.project.provider !== 'github'))
                     throw new Error('Invalid cost settings');
                 const ledger = timeLedger(store);
@@ -161,16 +160,10 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                     ledger.disabledSince = undefined;
                 }
                 ledger.enabled = time.enabled;
-                ledger.githubField = time.githubField;
+                ledger.githubField = false;
+                ledger.jiraEnabled = false;
                 if (time.cost !== undefined)
                     (ledger.cost ??= { githubField: false, entries: [], baselines: {} }).githubField = time.cost.githubField;
-                if (typeof time.jira === 'boolean')
-                    ledger.jiraEnabled = time.jira;
-                if (time.jira === true && !ledger.jiraActivatedAt) {
-                    // Read the binding first: an unbound project throws before activation is recorded.
-                    ledger.jiraConnection = `twg:${jiraBinding(store.project).site}`;
-                    ledger.jiraActivatedAt = new Date().toISOString();
-                }
                 store.save();
                 break;
             }

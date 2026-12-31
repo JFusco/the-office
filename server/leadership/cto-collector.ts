@@ -27,7 +27,7 @@ export function collectCTOFacts(entries: OfficeEntry[], collectedAt: string) {
             latestCompletedMaintenance: maintenanceRows.filter(run => run.status === 'completed').at(-1)?.id || '',
             operationalInformation: 'Time, assignment and general health gaps are operational context; only goal-specific functional impediments belong in goal blockers.',
             health: { workers: store.state.workLog?.filter(work => ['running', 'stopping'].includes(work.status)).map(({ id, role, status, lastHeartbeatAt }) => ({ id, role, status, lastHeartbeatAt })) || [], busy: engine.busy, it: store.state.it?.reports.at(-1) || null },
-            time: { entries: boundedTime(store.state.coordination?.time?.entries || [], collectedAt), pending: store.state.coordination?.time?.publications?.filter(publication => !['verified', 'not-landed'].includes(publication.status)) || [] },
+            time: { entries: boundedTime(store.state.coordination?.time?.entries || [], collectedAt), pending: [] },
             evidenceGaps: [!pullRequests.observedAt ? 'No confirmed provider observation' : '', store.state.coordination?.listener.error || ''].filter(Boolean),
         };
         // PM request deduplication intentionally excludes PM answers. A repeat review must also

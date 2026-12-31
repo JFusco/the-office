@@ -109,9 +109,7 @@ export class Coordinator {
             !!state.notices?.entries.some(notice => notice.status === 'queued' && authorized('notice', notice.id)) ||
             hasBackgroundAuthority(state) && (
                 !!this.maintenanceRecovery() || !!new BrainFollowup(this.store, this.engine, this.execute).pending() ||
-                state.checkpoints.some(row => row.status === 'queued' && (!row.retryAt || Date.parse(row.retryAt) <= Date.now())) ||
-                this.store.project.provider === 'github' && !!state.time?.enabled && !!state.time.githubField &&
-                    state.time.entries.some(entry => entry.status === 'pending'));
+                state.checkpoints.some(row => row.status === 'queued' && (!row.retryAt || Date.parse(row.retryAt) <= Date.now())));
     }
     async pump(selection?: string | { kind: 'delivery' | 'intake' | 'notice' | 'checkpoint' | 'followup' | 'recovery'; id: string }) { return withGitHubSource('pump', () => pump.call(this, selection), { project: this.store.project.id }); }
 }

@@ -279,10 +279,16 @@ test('a delivery claim or an unbound legacy merge invalidates a saved reservatio
 test.each(['ticket-job:stopped', 'time:hours', ''])('an old tab cannot request a check for "%s", but a queued old question remains readable', async action => {
     const { state, chat, followup } = fixture();
     const input = request(action, 'GH-12');
-    if (action) expect(state.outbox.some(item => item.id === action && item.status === 'open')).toBe(true);
+    const retired = action === 'time:hours';
+    if (retired) {
+        expect(state.outbox.some(item => item.id === action)).toBe(false);
+        expect(() => chat.enqueue({ ...input, recheck: false })).toThrow('Outbox item does not match');
+    } else if (action) expect(state.outbox.some(item => item.id === action && item.status === 'open')).toBe(true);
     expect(() => chat.enqueue(input)).toThrow('No check is available');
     expect(state.messages).toHaveLength(0);
-    const legacy = chat.enqueue({ ...input, recheck: false });
+    // Simulate an already saved question from the previous release. Retired items reject new replies.
+    const legacy = chat.enqueue({ ...input, actionId: retired ? '' : action, recheck: false });
+    legacy.actionId = action;
     legacy.recheck = true;
     expect(chat.enqueue(input)).toBe(legacy);
     expect(() => chat.enqueue({ ...input, recheck: false })).toThrow('different request');

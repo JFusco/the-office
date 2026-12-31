@@ -7,7 +7,7 @@ import { Store } from '../../../server/store/store';
 import { Engine } from '../../../server/scheduling/engine';
 import { coordination } from '../../../server/scheduling/coordination';
 import { projectById } from '../../../server/office/projects';
-import { captureTime, timeLedger } from '../../../server/time/time-ledger';
+import { captureTime, timeLedger } from '../../../server/time/time-accounting';
 import { correctRecoveryClassification, timeClassificationDigest } from '../../../server/time/time-classification';
 import { executeRequest } from '../../../server/scheduling/requests';
 import type { HarnessRequest, WorkTime } from '../../../src/shared';
@@ -32,20 +32,18 @@ test('corrects confirmed effort once with a durable prior record and unchanged r
     const f = fixture(), prior = structuredClone(f.work), publications = JSON.stringify(f.ledger.publications);
     expect(f.ledger.entries[0].seconds).toBe(90);
     correctRecoveryClassification(f.store, f.request);
-    expect(f.ledger.entries[0].seconds).toBe(60); expect(f.ledger.entries[0].status).toBe('pending');
+    expect(f.ledger.entries[0].seconds).toBe(60); expect(f.ledger.entries[0].status).toBe('local');
     expect(f.work.effortKind).toBe('administrative'); expect(f.work.segments).toEqual(prior.segments); expect(f.work.elapsedMs).toBe(prior.elapsedMs); expect(f.work.inputTokens).toBe(prior.inputTokens);
     expect(JSON.stringify(f.ledger.publications)).toBe(publications); expect(f.developer.effortKind).toBe('substantive');
     const audit = JSON.parse(readFileSync(f.work.effortCorrection!.auditPath, 'utf8')); expect(audit.prior[0]).toEqual(prior); expect(audit.proofs).toHaveLength(3);
     correctRecoveryClassification(f.store, f.request);
     expect(f.store.state.events.filter(event => event.kind === 'time-classification-corrected')).toHaveLength(1);
 });
-test.each(['source-work', 'active', 'provider', 'uncertain-publication', 'uncertain-entry', 'changed-measurement'] as const)('blocks %s without changing effort or prior publications', kind => {
+test.each(['source-work', 'active', 'provider', 'changed-measurement'] as const)('blocks %s without changing effort or prior publications', kind => {
     const f = fixture();
     if (kind === 'source-work') { f.work.stage = 'github-review'; f.save('assignment.json', { id: f.work.id, role: f.work.role, stage: f.work.stage, work: { projectId: f.store.project.id } }); f.request.timeClassification!.expectedSha256 = timeClassificationDigest([f.work]); }
     if (kind === 'active') { f.work.status = 'running'; f.request.timeClassification!.expectedSha256 = timeClassificationDigest([f.work]); }
     if (kind === 'provider') f.save('provider.json', { project: f.store.project.id, repository: f.store.project.repository, role: 'lead', provider: 'codex', readOnly: false });
-    if (kind === 'uncertain-publication') f.ledger.publications![0].status = 'uncertain';
-    if (kind === 'uncertain-entry') f.ledger.entries[0].status = 'uncertain';
     if (kind === 'changed-measurement') f.work.elapsedMs++;
     const prior = JSON.stringify(f.store.state.workLog), publications = JSON.stringify(f.ledger.publications);
     expect(() => correctRecoveryClassification(f.store, f.request)).toThrow(); expect(JSON.stringify(f.store.state.workLog)).toBe(prior); expect(JSON.stringify(f.ledger.publications)).toBe(publications);
@@ -72,7 +70,7 @@ test('disabled accounting blocks a posted mixed correction until a fresh enabled
     f.store.state.coordination!.requests!.push(retry);
     await executeRequest(f.store, new Engine(f.store), {} as any, retry);
     expect(retry.status).toBe('completed'); expect(f.request.status).toBe('blocked');
-    expect(f.ledger.entries[0]).toMatchObject({ seconds: 60, status: 'pending' });
+    expect(f.ledger.entries[0]).toMatchObject({ seconds: 60, status: 'local' });
     expect(f.work.effortKind).toBe('administrative'); expect(JSON.stringify(f.ledger.publications)).toBe(publications);
 });
 test('a failed atomic correction retains the original classification and a blocked durable request', async () => {
@@ -92,13 +90,13 @@ test('a failed atomic correction retains the original classification and a block
 });
 
 
-test('a recovery-only date queues a zero correction instead of retaining previously counted effort', () => {
+test('a recovery-only date records a zero total instead of retaining previously counted effort', () => {
     const f = fixture(); f.store.state.workLog = [f.work]; f.ledger.entries = []; captureTime(f.store);
     f.ledger.publications![0].covered = [{ id: f.ledger.entries[0].id, revision: 1, seconds: 30 }];
     const publications = JSON.stringify(f.ledger.publications);
     expect(f.ledger.entries[0].seconds).toBe(30);
     correctRecoveryClassification(f.store, f.request);
-    expect(f.ledger.entries[0]).toMatchObject({ seconds: 0, sourceIds: [], status: 'pending', revision: 2 });
+    expect(f.ledger.entries[0]).toMatchObject({ seconds: 0, sourceIds: [], status: 'local', revision: 2 });
     expect(JSON.stringify(f.ledger.publications)).toBe(publications);
 });
 test('overlapping substantive effort survives correction when cached contributor IDs omit it', () => {

@@ -11,7 +11,6 @@ import { azureBinding } from '../../../server/office/project-bindings';
 import { noOpenPRs, isInventoryQuery } from '../github/support/pull-fixtures';
 import { markAwaitingRepair, unmark } from '../incidents/repair/mark-fixture';
 import {registerDeliveryFixture} from '../../fixtures/delivery-claim';
-import {TimeLedger} from '../../../server/time/time-ledger';
 import {FEATURE_PLANNING} from '../../../server/office/config';
 import {openAssessment,assessmentEpisode,closeAssessment} from '../../../server/features/handoff/disposition-store';
 import {blankEvidence} from '../../../server/features/handoff/evidence-contract';
@@ -578,18 +577,17 @@ test('unchanged evidence capture owns only operations while spare delivery slots
   releaseCapture();await vi.waitFor(()=>expect(captureRequest(f.entry.store,target)?.status).toBe('complete'));expect(f.run).not.toHaveBeenCalled();expect(f.entry.store.activeClaims().some(c=>c.work.kind==='assessment')).toBe(false);
  }finally{releaseCapture();releaseThird();occupied.release();await Promise.all([first,second]);delete FEATURE_PLANNING[f.entry.store.project.id];}
 });
-test('operations FIFO places a new refresh behind already queued time publication, with stable target and fresh claim IDs',async()=>{
+test('pending legacy time leaves a refresh free to reclaim a stable target with a fresh ID',async()=>{
  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-09T12:00:00Z'));
  const office=offices(3),f=planningFixture(office),target='assessment:'+f.episode.id,order:string[]=[],claims:string[]=[];
  closeAssessment(f.entry.store,f.episode,'ordinary-by-model');f.review.status='cancelled';requestCapture(f.entry.store,target,'GH-999','observation','v1');
  const capture=f.entry.engine.captureEvidence;f.entry.engine.captureEvidence=async(...args)=>{order.push('capture');claims.push(f.entry.store.activeClaims().find(c=>c.lane==='operations')!.id);return capture(...args);};
  try {
   await office.pump();vi.setSystemTime(new Date('2026-11-10T12:00:00Z'));
-  const time=f.entry.store.state.coordination!.time={enabled:true,githubField:true,activatedAt:'',entries:[{id:'time',key:'GH-1',date:'2026-11-10',status:'pending',seconds:60}],baselines:{}} as any;
-  vi.spyOn(TimeLedger.prototype,'sync').mockImplementation(async()=>{order.push('time');time.entries[0].status='published';return undefined as any;});
+  f.entry.store.state.coordination!.time={enabled:true,githubField:true,activatedAt:'',entries:[{id:'time',key:'GH-1',date:'2026-11-10',status:'pending',seconds:60}],baselines:{}} as any;
   requestCapture(f.entry.store,target,'GH-999','periodic','v1');const before=office.projection(f.entry,'operations').find(w=>w.stage==='evidence-capture')!;
   expect(office.projection(f.entry,'operations').find(w=>w.stage==='evidence-capture')!.enqueuedAt).toBe(before.enqueuedAt);
-  await office.pump();expect(order).toEqual(['capture','time']);await office.pump();expect(order).toEqual(['capture','time','capture']);expect(claims[0]).not.toBe(claims[1]);
+  await office.pump();expect(order).toEqual(['capture','capture']);expect(claims[0]).not.toBe(claims[1]);
   expect(assessmentEpisode(f.entry.store,f.episode.id)?.outcome).toBe('ordinary-by-model');expect(f.run).not.toHaveBeenCalled();
  }finally{delete FEATURE_PLANNING[f.entry.store.project.id];vi.useRealTimers();}
 });

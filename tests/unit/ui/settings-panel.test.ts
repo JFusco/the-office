@@ -34,8 +34,11 @@ test('project forms keep provider defaults, saved values, explanations and demo 
     expect(renderToStaticMarkup(createElement(MergeCloseoutForm, { snapshot: snap('github') }))).toContain('No release or deployment is authorized');
     const slack = renderToStaticMarkup(createElement(SlackNoticesForm, { snapshot: snap('github', 'live', { notices: { policy: { enabled: true, recipients: 'assignee', workspace: 'Fixture workspace', mappings: '' }, entries: [] } }) }));
     expect(slack).toContain('value="Fixture workspace"'); expect(slack).toContain('No historical messages are sent');
-    expect(renderToStaticMarkup(createElement(TimeForm, { snapshot: snap('github') }))).toContain('Update Time Spent (Hours) on this board');
-    expect(renderToStaticMarkup(createElement(TimeForm, { snapshot: snap('azure') }))).toContain('Publish confirmed Jira effort');
+    const local = renderToStaticMarkup(createElement(TimeForm, { snapshot: snap('github') }));
+    expect(local).toContain('Track ticket time in the Office');
+    expect(local).toContain('Update Est. Cost (USD)');
+    expect(local).not.toContain('Time Spent (Hours)');
     const demo = renderToStaticMarkup(createElement(TimeForm, { snapshot: snap('azure', 'demo') }));
-    expect(demo.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(demo).not.toContain('Publish confirmed Jira effort');
+    expect(demo.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(2);
 });

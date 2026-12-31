@@ -106,7 +106,7 @@ function syncStatus(project: TelemetryProject): TelemetrySync {
     return {
         projectId: project.id, projectName: project.name, provider: project.provider, scopePolicy: time?.scopePolicy ?? 'legacy',
         hours: { ...hours, accountedSeconds, postedSeconds,
-            publishing: enabled && (project.provider === 'github' ? !!time?.githubField && !!project.hasBoard : !!time?.jiraActivatedAt && !!time.jiraConnection && time.jiraEnabled !== false) },
+            publishing: false },
         cost: { publishing: enabled && project.provider === 'github' && !!project.hasBoard && time?.scopePolicy === 'model-work-v1' && !!time?.cost?.githubField, counts,
             subtotals: (time?.cost?.entries || []).filter(entry => entry.status === 'posted' && (entry.partialRuns || entry.unpricedRuns)).length,
             attention: (time?.cost?.entries || []).filter(entry => ['uncertain', 'blocked'].includes(entry.status)).map(({ key, status, detail, needsDecision, intendedUsd }) => ({ key, status, detail, needsDecision, intendedUsd })) },

@@ -1,9 +1,8 @@
 import type { Store } from '../../store/store';
 
 /**
- * Recognises the scheduled reconciliation claims that hold no delivery (`server/scheduling/scheduled-work.ts`):
- * an hours read-back `time-readback:<publication id>`, an unsent day `time-unsent:<entry id>:<releases>` and a
- * Slack re-read `slack-reread:<delivery id>`. Only an exact id whose subject is saved matches.
+ * Classify Slack re-reads and historical claims persisted before external time logging retired.
+ * Only exact IDs backed by saved records are unrelated to delivery.
  */
 export function scheduledReconciliation(store: Store, id: string): boolean {
     const time = store.state.coordination?.time;

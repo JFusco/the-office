@@ -82,7 +82,7 @@ function reserveReview(store: Store, entry: PendingRetrospective, started: Date,
 }
 
 /** Runs one retrospective. Any failure keeps the occurrence pending with a later retry time.
- * Administrative effort: Harper's time never adds to a ticket's published hours. */
+ * Administrative effort: Harper's time never adds to a ticket's local total. */
 export async function runRetrospective(store: Store, run: KnowledgeRunner, id: string, context?: KnowledgeContext, propose?: (store: Store, sourceId: string, proposals: SharedLessons) => unknown): Promise<void> {
     const knowledge = store.state.knowledge;
     if (!knowledge || !knowledge.enabled || store.state.paused || store.state.draining || knowledge.consumed.includes(id)) return;

@@ -11,7 +11,7 @@ import { enqueueRequest } from './requests';
 import { validatePrerequisites, dependencyEligibility, dependencyCompletionKey } from '../delivery/pipeline/dependencies';
 import { reconcileReadRetries } from './read-retries';
 import { holdReason } from '../office/project-holds';
-import { captureTime } from '../time/time-ledger';
+import { captureTime } from '../time/time-accounting';
 import { captureCost } from '../telemetry/cost-entries';
 import { reconcileNoticeConfirmations } from '../conversations/notifications';
 import { BrainFollowup } from '../maintenance/brain/brain-followup';

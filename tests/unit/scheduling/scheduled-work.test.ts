@@ -41,12 +41,6 @@ test('a synthetic maintenance read-back is running under its claim, including du
     inspect();store.state.draining=true;inspect();store.finishClaim(owned.id,'completed');store.state.workLog![0].status='completed';
     expect(project().filter(item=>item.eligibility.state==='running')).toHaveLength(0);expect(summaries()[0].working).toBe(0);
 });
-test('a posting time entry stays visible through its operations claim after leaving the pending selector',()=>{
-    const {store,project}=fixture(),time=store.state.coordination!.time={enabled:true,githubField:true,activatedAt:store.clock.now().toISOString(),entries:[] as any[],baselines:{}};
-    time.enabled=true;time.githubField=true;time.entries=[{id:'day',key:'GH-1',date:'2026-10-29',status:'pending',seconds:60} as any];
-    const pending=project('operations').find(item=>item.stage==='time-publication')!;expect(pending).toBeDefined();claim(store,pending.work,pending.stage,'operations');time.entries[0].status='posting';
-    const before=JSON.stringify(store.state),items=project('operations');expect(items).toHaveLength(1);expect(items[0]).toMatchObject({work:pending.work,stage:'time-publication',eligibility:{state:'running',owner:'Office'}});expect(selectWork(items,0)).toBeUndefined();expect(JSON.stringify(store.state)).toBe(before);expect(project().some(item=>item.work.id===pending.work.id)).toBe(false);
-});
 test('an existing request is projected once and keeps stopping ownership until confirmed release',()=>{
     const {store,project}=fixture(),request:any={id:'adoption',action:'reconcile-implementation',lane:'delivery',key:'GH-91',requestedAt:store.clock.now().toISOString(),status:'working',head:'',detail:''};store.state.coordination!.requests=[request];
     const owned=claim(store,{projectId:'brain',kind:'reconciliation',id:request.id},request.action,'delivery','lead');store.state.paused=true;store.finishClaim(owned.id,'stopping');store.state.workLog![0].status='stopping';
@@ -173,14 +167,11 @@ test('the ledger-only scope correction stays runnable while the office drains, u
     const items=project('operations'),scope=items.find(item=>item.work.id==='scope')!,refresh=items.find(item=>item.work.id==='refresh')!;
     expect(scope).toMatchObject({allowPaused:true,eligibility:{state:'runnable'}});expect(refresh.allowPaused).toBeFalsy();expect(refresh.eligibility.state).toBe('blocked');
 });
-test('a pending time day waits only on an unsettled write for its ticket and never starves read-back',()=>{
+test('historical hours never schedule publication, read-back or a retry even with the old flag on',()=>{
     const {store,project}=fixture(),time:any=store.state.coordination!.time={enabled:true,githubField:true,activatedAt:store.clock.now().toISOString(),entries:[],baselines:{},publications:[]};
     time.entries=[{id:'GH-1:2026-10-28',key:'GH-1',date:'2026-10-28',status:'uncertain',seconds:60},{id:'GH-1:2026-10-29',key:'GH-1',date:'2026-10-29',status:'pending',seconds:60}];
-    // A day stuck before dispatch is not a settlement risk: the ticket total still publishes.
-    expect(project('operations').some(item=>item.stage==='time-publication')).toBe(true);
-    // An attempted write awaiting read-back is: the newer total waits and read-back is scheduled instead.
     time.publications=[{id:'attempt',provider:'github',projectId:'brain',key:'GH-1',status:'uncertain',itemId:'i',fieldId:'f',worklogId:'',baseline:0,previousValue:0,intendedValue:0.0167,covered:[],payload:{},createdAt:'2026-01-01T00:00:00Z',detail:''}];
-    const items=project('operations');expect(items.some(item=>item.stage==='time-publication')).toBe(false);expect(items.some(item=>item.stage==='time-readback')).toBe(true);
+    expect(project('operations').map(item => item.stage).filter(stage => stage.startsWith('time-'))).toEqual([]);
 });
 test('cost publication and cost read-back are scheduled independently of hours and of each other',()=>{
     const {store,project}=fixture(),time:any=store.state.coordination!.time={enabled:true,githubField:true,activatedAt:store.clock.now().toISOString(),entries:[],baselines:{},publications:[],scopePolicy:'model-work-v1',cost:{githubField:true,entries:[],baselines:{}}};

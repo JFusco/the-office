@@ -72,7 +72,7 @@ const FINISHED = new Set(['completed', 'cancelled']);
 
 /**
  * These requests repair a delivery in flight. Once every delivery recorded for the ticket is finished there is
- * nothing left to recover, even while the ticket itself stays open in the backlog. Cost, time and native
+ * nothing left to recover, even while the ticket itself stays open in the backlog. Cost and native
  * reconciliations are operator decisions that outlive the delivery, so they are not listed.
  */
 const DELIVERY_RECOVERY = new Set(['resume-discovery', 'reconcile-activation', 'reconcile-implementation', 'reconcile-validation', 'reconcile-preparation',

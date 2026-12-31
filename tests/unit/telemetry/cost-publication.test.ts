@@ -6,7 +6,7 @@ import { Effects } from '../../../server/store/effects';
 import { Store } from '../../../server/store/store';
 import { coordination } from '../../../server/scheduling/coordination';
 import { projectById } from '../../../server/office/projects';
-import { timeLedger } from '../../../server/time/time-ledger';
+import { timeLedger } from '../../../server/time/time-accounting';
 import { captureCost, costLedger } from '../../../server/telemetry/cost-entries';
 import { boardUsd, inCostWindow, ticketCosts } from '../../../server/telemetry/cost-totals';
 import { publishCost } from '../../../server/telemetry/cost-ledger';
@@ -390,7 +390,7 @@ test('a just-finished run awaiting its evidence is in progress, not an unpriced 
     expect([boardUsd(0, 1_005_000), boardUsd(0, 1_015_000), boardUsd(0.1, 200_000)]).toEqual([1.01, 1.02, 0.3]);
 });
 
-test('cost uncertainty never touches hours publications or their resend allowance', async () => {
+test('cost uncertainty leaves historical time records alone', async () => {
     const store = setup(), b = board(0, { failWrite: true });
     timeLedger(store).publications = [];
     store.state.workLog = [run('a', '2026-11-02T10:00:00Z', { accounting: accounting('complete', 500_000) })];

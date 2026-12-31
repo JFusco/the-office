@@ -26,7 +26,6 @@ import { holdReason, topLevelHold } from '../office/project-holds';
 import { readRetryPending } from '../scheduling/read-retries';
 import { deliveryRetryPending, type RetryReads } from '../delivery/attempts/retry-pending';
 import { decidedFor } from '../delivery/attempts/delivery-retry';
-import { hoursReadbackPending } from '../time/readback-pending';
 import { knowledgeOutbox } from '../knowledge/knowledge-outbox';
 import { actionMatchesProject, azureInventoryMatchesProject, githubFailureMatchesProject, githubInventoryMatchesProject, ROLE_NAMES, STAGE_ROLE, type OfficeSnapshot, type HumanAction, type Role, type TeamMessage, type TicketJob } from '../../src/shared';
 import { githubMailboxFailureMatchesProject, pendingGitHubMailbox } from '../../src/work/github-mailbox';
@@ -143,10 +142,6 @@ export function projectOutbox(state: OfficeSnapshot, at = new Date(), reads?: Fr
         if (!slackRequestSettled(state, n.id) && ['blocked', 'uncertain'].includes(n.status) && !awaitingSlack.has(n.id))
             item(`merge-notice:${n.id}`, n.kind === 'goal' ? `Check the Slack message about “${n.goalTitle}”` : n.kind === 'maintenance' ? 'Check the maintenance message on Slack' : `Check the Slack message about ${n.key}`, recoveryLanguage(n.detail), 'pm', n.key, n.prUrl);
     }
-    for (const t of state.coordination?.time?.entries || [])
-        // An hours write the Office is still reading back by itself is not yet a person's.
-        if (t.status === 'uncertain' && !hoursReadbackPending(state.coordination?.time, t, at))
-            item(`time:${t.id}`, `Check the recorded hours for ${t.key}`, recoveryLanguage(t.detail), 'pm', t.key, t.url);
     for (const c of state.coordination?.checkpoints || [])
         if (!state.maintenance?.runs.some(run => run.id === c.runId && run.retirement) && ['blocked', 'interrupted'].includes(c.status) && (c.repairResume?.needsFollowup || !state.maintenance?.runs.some(r => r.id === c.runId && !localVendorReadback(state, r, true) && (r.blockerFollowup || r.readbackRetry && !r.readbackRetry.exhausted && ['blocked', 'interrupted'].includes(r.status)))))
             if (!checkpointSuperseded(state, c) && !sourceRechecked(state, c.runId) && !checkpointHasMaintenanceAlert(state, c) && !awaitingRepair('checkpoint', c.id))
@@ -294,6 +289,10 @@ ${recoveryLanguage(d.error || '')}`, 'pm', state.messages.find(m => m.id === d.r
     const matchingMailbox = githubMailboxFailureMatchesProject(state) &&
         (state.github?.error ? githubFailureMatchesProject(state) : githubInventoryMatchesProject(state));
     for (const old of outbox) {
+        if (old.id.startsWith('time:')) {
+            old.title = 'Historical hours sync';
+            old.nextAction = 'External time logging has been retired. No action is required.';
+        }
         const scoped = vendorReadbackAction(state, old.id);
         if (scoped && old.id === `maintenance:${scoped.id}`) old.maintenanceReadback = 'original-vendor';
         else delete old.maintenanceReadback;

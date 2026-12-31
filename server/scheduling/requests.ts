@@ -42,7 +42,6 @@ import type { Store } from '../store/store';
 import type { Engine } from './engine';
 import type { Coordinator } from './coordination';
 import { GitHubDelivery } from '../delivery/pipeline/github-delivery';
-import { TimeLedger } from '../time/time-ledger';
 import { fileLessonIssue } from '../knowledge/file-lesson-issue';
 import { readyPendingLessonIssues } from '../knowledge/lesson-issue-ready';
 import { graduateLessons } from '../knowledge/lesson-exits';
@@ -55,7 +54,7 @@ import { currentGitHubSource, withGitHubSource } from '../github/call-scope';
 import { quotaLow, type QuotaHold } from '../github/quota-governor';
 import { itRecoveryRequest } from '../it/recovery-request';
 import { ReleaseMarkerRefusal } from '../delivery/publication/release-marker-stop';
-const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-time', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
+const actions = new Set(['admit-improvement', 'apply-time-scope', 'reconcile-activation', 'repair-pr-conflicts', 'reconcile-scope-repair', 'cleanup-merged-candidate', 'reconcile-validation', 'resume-discovery', 'correct-recovery-time', 'reconcile-implementation', 'refresh', 'poll', 'observe-dependencies', 'check-it', 'reconcile-cost', 'retry-checkpoint', 'reconcile-maintenance', 'reconcile-preparation', 'approve-merge', 'reconcile-review', 'reconcile-base-update', 'reconcile-closeout', 'reconcile-pr-link', 'defer-non-ready', 'reconcile-native-refresh', 'reconcile-native-delivery', 'reconcile-native-checkpoint', 'check-lesson-issues', 'file-lesson-issue']);
 export const deterministicActions = new Set([ 'retire-incomplete-history', 'admit-improvement', 'apply-time-scope', 'correct-recovery-time', 'refresh', 'poll', 'observe-dependencies', 'reconcile-time', 'reconcile-cost', 'check-lesson-issues', 'file-lesson-issue']);
 export function enqueueRequest(store: Store, action: string, key = '', head = '', lane: HarnessRequest['lane'] = 'delivery', admittedAssignees?: string[], expectedBoardId?: string, lessonRevision?: number, lessonCoverageId?: string, lessonReadBackOnly?: boolean): HarnessRequest {
     if (!actions.has(action))
@@ -121,10 +120,10 @@ export function enqueueCloseoutReconciliation(store:Store,key:string,head:string
  return store.transaction(()=>{const request=enqueueRequest(store,'reconcile-closeout',key,head);if(descriptor)request.closeoutSupervisionProof=descriptor;store.save();return request;});
 }
 export async function executeRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
-    // A request IT saved as its recovery is IT's work, whatever it calls (server/github/call-scope.ts). Otherwise an
-    // hours or cost reconciliation no scope owns is counted as time or cost.
+    // A request IT saved as its recovery is IT's work, whatever it calls (server/github/call-scope.ts).
+    // Otherwise a cost reconciliation no scope owns is counted as cost.
     const pin = itRecoveryRequest(store.state, request.id), current = currentGitHubSource();
-    const source = pin ? 'it' : current === 'other' && request.action === 'reconcile-time' ? 'time' : current === 'other' && request.action === 'reconcile-cost' ? 'cost' : current;
+    const source = pin ? 'it' : current === 'other' && request.action === 'reconcile-cost' ? 'cost' : current;
     return withGitHubSource(source, () => runRequest(store, engine, coordinator, request, checkIT), { project: store.project.id, pin });
 }
 async function runRequest(store: Store, engine: Engine, coordinator: Coordinator, request: HarnessRequest, checkIT?: () => Promise<void>): Promise<void> {
@@ -218,7 +217,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 await checkIT?.();
                 break;
             case 'reconcile-time':
-                await new TimeLedger(store).sync(request.key);
+                // A request persisted before retirement may finish without dispatch.
                 break;
             case 'reconcile-cost':
                 await reconcileCost(store, request.key, request.head as CostDecision);
@@ -323,7 +322,7 @@ async function runRequest(store: Store, engine: Engine, coordinator: Coordinator
                 completedReviewCitation(store, request.key, request.head) === request);
         if (!completedReviewRecovery && (request.action !== 'reconcile-base-update' || request.status === 'working')) {
             request.status = 'completed';
-            request.detail = deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';
+            request.detail = request.action === 'reconcile-time' ? 'External time logging retired. No provider action taken.' : deferred ? quotaLow(deferred) : 'Harness operation finished; provider and work records contain the verified disposition.';
         }
     }
     catch (error) {

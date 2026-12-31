@@ -33,7 +33,7 @@ export function recover(this: Store, fenced = false): void  {
         for (const e of coordination?.time?.entries || [])
             if (e.status === 'posting') {
                 e.status = 'uncertain';
-                e.detail = 'Time update interrupted; read back the board before continuing. No automatic replay.';
+                e.detail = 'Historical time update interrupted. External logging retired.';
             }
         for (const j of coordination?.jobs || []) {
             if (restoreBlockedDecision(this, j, 'The service stopped before writer admission.', 'startup')) continue;

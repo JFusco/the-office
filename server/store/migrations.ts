@@ -91,10 +91,18 @@ export function migrateSnapshot(state: OfficeSnapshot, project: OfficeProject, n
     bindLegacyRetries(coordination.jobs);
     for (const run of state.maintenance?.runs || [])
         run.timing ??= [];
+    // Retire old requests even on paused projects. Preserve the original outcome and provider evidence.
+    for (const request of coordination.requests || [])
+        if (request.action === 'reconcile-time' && request.status !== 'completed') {
+            request.detail = 'External time logging retired without a new provider action. Previous state ' + request.status + '. ' + request.detail;
+            request.status = 'completed';
+        }
     if (coordination.time) {
         coordination.time.publications ??= [];
         // Existing ledgers keep their original scope until a previewed correction is applied.
         coordination.time.scopePolicy ??= 'legacy';
+        coordination.time.githubField = false;
+        coordination.time.jiraEnabled = false;
         coordination.time.cost ??= { githubField: false, entries: [], baselines: {} };
         for (const entry of coordination.time.entries)
             entry.revision ??= 1;
