@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2027-01-01-supply-complete-project-instructions-for-dependency-qa-850685b4ca.md]
+issue: 'https://github.com/jfusco/the-office/issues/2705'
+issues: ['https://github.com/jfusco/the-office/issues/2705']
 ---
 
 # Supply the target guide to dependency reviewers
