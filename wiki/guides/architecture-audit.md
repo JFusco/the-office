@@ -1,0 +1,137 @@
+# Architecture checks and baseline
+
+Run `pnpm check:architecture` from the repository root before pushing code.
+It compares working files, including staged, unstaged and new non-ignored
+paths, with the merge base of `HEAD` and `origin/main`. Fetch first if the
+remote tracking ref is stale. Supply another ref explicitly with
+`pnpm check:architecture <ref>`. Missing or ambiguous ancestry fails the check.
+
+Run `pnpm audit:architecture` to print the current JSON inventory, including
+file paths for every group, candidate write and missing direct test. The
+inventory is descriptive. Use the comparison command for a pass or fail.
+
+## What blocks a change
+
+| Area | Check | How to address it |
+| --- | --- | --- |
+| Instructions | Root, server, UI and discovered scopes need a nonempty `AGENTS.md` and sibling `CLAUDE.md` starting with `@AGENTS.md` after comments. | Link each local agreement from the root. Keep one copy of the rules. |
+| Layout | No `helpers`, `utils`, `services` or `types` folders or files named `helpers` or `utils` in the scanned code. | Name the operation and its domain. Reviewers check the actual owner. |
+| Dependencies | Browser code cannot reach server code. Shared contracts cannot import React or React DOM or reference the checked browser globals. | Pass a contract or a value. Use explicit type imports where only a type is needed. |
+| Static cycles | No new self-import, cycle, joining of separate cycles or additional member in a cycle. | Move the required input to the caller or use an existing lower-level operation. |
+| Shared definitions | No new top-level declarations in `src/shared.ts`, including another declaration with the same name. | Extend the owning definition or re-export from `src/contracts/`. Review compatibility separately. |
+| Size | A new module with function bodies or one crossing the threshold cannot exceed 300 physical lines. | Split at a real responsibility. Comments and blank lines count except trailing whitespace. |
+| Unit evidence | New modules with function bodies need a test. Removing the last recognized test also fails. | Import the module in an active test file and exercise the behavior. For indirect coverage, follow the procedure below. |
+
+For a test through a public caller, add a key to
+[`exceptions.json`](../../scripts/architecture/exceptions.json) with the exact
+source path. Its value must contain a `test` path and a nonempty `reason`
+describing which outcome the test verifies. The test must have an import path
+to the source. Explain it in the PR. A redundant entry, missing file or broken
+path fails. Remove the entry when the module gains a direct test. There is no
+blanket exemption for a directory.
+
+Launching a worker or subprocess does not establish an import path. Keep a new
+entry point to top-level wiring, pass in handlers from an importable module
+and test those handlers directly. Retain a process test for startup and wiring.
+
+The [Quality workflow](../../.github/workflows/quality.yml) checks instruction
+pairs even on documentation changes. For code, its architecture job compares
+the checked-out PR merge with its first parent. It runs even when prior build
+and test results can be reused. Main pushes compare with the prior tip. Each
+merge becomes the next baseline. Git-recognized moves retain their previous
+identity. Stage moves before checking locally.
+
+## What needs review
+
+Address every `REVIEW` warning in the PR. Inspect growth in existing large
+modules, new edges inside a cycle, new explicit `any` types, deleted shared
+definitions, identical substantial function bodies and candidate provider
+writes. Review checker, exception and build configuration edits against the
+base. A warning does not grant permission to break a rule.
+
+The [scanner](../../scripts/architecture/audit.ts) covers TypeScript and
+JavaScript under `server/`, `src/` and `scripts/`, excluding vendored wiki
+code and script tests. It recognizes Vitest `tests/unit/**/*.test.ts` and
+the registered Node wiki reconciliation test as test inputs. An import and
+a recognizable test call show a connection. Review the assertions, failure
+cases, historical readers and isolation. A module with only top-level data
+or calls can still need a behavioral test.
+
+The import graph uses TypeScript resolution within the scanned files. Explicit
+type-only edges are excluded. Ordinary imports are treated as values even
+when the compiler can erase them. Literal dynamic imports affect the browser
+boundary but do not form static cycles. Computed imports, external packages,
+unscanned files and custom loaders can escape this analysis. The browser names
+checked are `document`, `window`, `location`, `navigator`, `localStorage` and
+`sessionStorage`. A change to compiler resolution needs a matching fixture.
+
+## Baseline on 2027-01-01
+
+Measured at [41d95496](https://github.com/JFusco/the-office/commit/41d954965bf2359c88c8143ecc918daddb6100eb)
+before adding the checker. These figures describe the original tree and
+are never used as permanent allowances.
+
+| Observation | Result |
+| --- | --- |
+| Source inventory | 2,079 files, including 1,990 with implemented functions |
+| Prohibited names, browser-to-server paths and contract violations detected | 0 |
+| Static cycles | Six groups of 3, 3, 3, 4, 20 and 202 files, all in the server |
+| Files over 300 lines | 25 total across 16 server, 6 UI and 3 script files, including type-heavy modules |
+| Shared declarations | 82 in `src/shared.ts` across 1,593 lines |
+| Modules lacking a recognized direct test import | 403 across 314 server, 69 UI and 20 script files. Some have indirect coverage. |
+| Explicit `any` annotations and assertions | 635 occurrences in 189 files |
+| Repeated bodies | One pair of exact matches with at least three statements and 150 characters |
+| Literal write candidates | 27 Git or GitHub operations and three Office CLI requests |
+
+### Interpreting the 403 test findings
+
+Following recognized imports from tests reached 363 of these files indirectly.
+A path through a large cycle may exist even when a test never calls the module.
+The remaining 40 include 16 UI files, 17 scripts and seven server files.
+Browser scenarios and CLI invocations need separate inspection.
+
+Six of the seven server files have relevant tests outside the import graph.
+[Startup](../../tests/unit/office/runtime-startup.test.ts) exercises the entry
+point and service lock. [CLI requests](../../tests/unit/conversations/recheck-cli.test.ts)
+and [CMS handoff](../../tests/unit/office/http/cms-source-handoff-cli.test.ts)
+exercise both command paths. [Thread messages](../../tests/unit/workers/session-context-thread.test.ts)
+and [document extraction](../../tests/unit/knowledge/artifacts/extraction.test.ts)
+exercise the worker and extraction child. The remaining
+[CMS handover script](../../server/office/handover-cms.ts) names a single
+project and an absolute local path. It performs file writes on load. Confirm
+its current owner and use before changing it. Avoid importing it in a test
+against a real home directory.
+
+### Findings to act on when touching these paths
+
+1. **Avoid expanding delivery cycles.** The largest group grew from 199 to 202
+   files across the five code merges ending at this baseline. Replaying the
+   checks flagged [2652](https://github.com/JFusco/the-office/pull/2652),
+   [2662](https://github.com/JFusco/the-office/pull/2662) and
+   [2670](https://github.com/JFusco/the-office/pull/2670) for joining that
+   group. All five met the size and test evidence checks. A smaller cycle runs
+   from [projects](../../server/office/projects.ts) through
+   [ticket keys](../../server/office/ticket-key.ts) and
+   [project bindings](../../server/office/project-bindings.ts) back to projects.
+2. **Keep coordinators small.** [GitHub delivery](../../server/delivery/pipeline/github-delivery.ts)
+   has 104 distinct local static dependencies and 147 branch points.
+   [App](../../src/office/App.tsx) has 159 branch points despite being under
+   300 lines. These counts include conditionals, loops, cases and catches.
+   Use them to locate decisions during review.
+3. **Reuse comment lookup.** [Closeout](../../server/delivery/closeout/closeout.ts)
+   and [parking](../../server/delivery/parking/park.ts) repeat the paginated
+   lookup by marker. The markers and write guards differ. When changing this
+   behavior, share the lookup and keep the guards with their owners.
+4. **Check provider evidence.** The 27 detected provider operations have
+   corresponding harness or GitHub Effect paths. The three HTTP POSTs go to
+   Office endpoints. For example, [assignment](../../server/github/assign-unowned-issue.ts)
+   dispatches through the [GitHub write boundary](../../server/github/identity/write-boundary.ts)
+   and [Effects](../../server/store/effects.ts). Literal CLI and fetch checks
+   cannot prove that every caller, wrapper, GraphQL operation or injected runner
+   uses Effects. Inspect changed writes and their read-back tests directly.
+5. **Check older records and UI decisions.** [Previous release tests](../../tests/unit/store/previous-release-state.test.ts)
+   exercise multiple storage readers. [Provider observation tests](../../tests/unit/ui/work/provider-observation.test.ts)
+   check consistent views of one snapshot. Retain the existing
+   [ticket identity](../../tests/unit/tooling/ticket-identity-ratchet.test.ts)
+   and [UI source](../../tests/unit/ui/ui-source-guard.test.ts) checks. These
+   samples cannot certify every domain, control or historical record.

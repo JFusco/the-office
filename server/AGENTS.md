@@ -15,6 +15,10 @@ Apply the [root agreement](../AGENTS.md) to server code and its tests.
   `store.clock` for store time. For a write, test the result and dispatch count
   on a failed preflight or an uncertain read-back. See
   [Effects tests](../tests/unit/store/effects.test.ts).
+- For each new provider write, trace the caller through the Effect to dispatch
+  and read-back. Cite the owning operation and its test in the PR. The
+  [architecture check](../wiki/guides/architecture-audit.md) flags common
+  literal writes for review. It cannot verify the call chain.
 - For persisted changes, read an older record in a test and check what happens
   after save and reopen. Keep compatibility in the owning reader or migration.
   Put shared shapes in the [contract domain](../src/AGENTS.md).

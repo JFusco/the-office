@@ -21,8 +21,8 @@ governs that scope. A read error does not establish absence.
 
 Local rules supplement this agreement. They cannot expand write or release
 authority. Add another file only for a recurring decision unique to a subtree.
-Link it here and keep shared rules in one place. See the
-[examples and rationale](wiki/guides/coding-standards.md).
+Link it here and pair it with a sibling `CLAUDE.md` that imports `@AGENTS.md`.
+Keep the rules in one place. See the [examples](wiki/guides/coding-standards.md).
 
 ## File standards
 
@@ -53,6 +53,15 @@ Link it here and keep shared rules in one place. See the
   stores and injected runners as applicable. Never call live providers in unit
   tests. Mirror the domain in `tests/unit/<domain>/` or `tests/unit/ui/<domain>/`.
   Run focused tests from the root with `pnpm exec vitest run <test-path>`.
+
+## Architecture checks
+
+Run `pnpm check:architecture` from the root before pushing code. Use
+`pnpm audit:architecture` for the [full inventory](wiki/guides/architecture-audit.md).
+Keep new modules with function bodies at or below 300 lines. Test them directly
+or record the existing indirect test and reason in `scripts/architecture/exceptions.json`.
+Address each `REVIEW` item and explain any exceptions in the PR. Check changes
+to the rules, their tests and CI against the review base.
 
 ## Code Review Rules
 
