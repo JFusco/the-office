@@ -1,31 +1,13 @@
+import { laneEffectKey, type LaneOperation } from './lane-operation';
 import { EffectUncertainError } from '../../store/effects';
 import { reconcileOrdinaryLaneWrite } from './base-preflight-status';
 import { activeEffectId, effectIdGuard, harnessEffect } from '../harness/effect';
-import { cardStatus, setCardStatus, type Execute, type ProjectCard, type StatusField } from './project-graphql';
-import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt, type StatusTarget, type StatusWriteReceipt } from './status-write-receipt';
+import { cardStatus, setCardStatus, type Execute, type StatusField } from './project-graphql';
+import { hasStatusWriteReceipt, verifyStatusWrite, writeStatusWithReceipt, type StatusWriteReceipt } from './status-write-receipt';
 import type { Store } from '../../store/store';
 import type { BoardUpdate, TicketJob } from '../../../src/shared';
 
-/** A stable identity for one harness lane operation, such as closeout's move to Done bound to its merge commit. */
-export interface LaneOperation {
-    id: string;
-    retainIntent?: boolean;
-    /** Bind each discovered card to its exact Status mutation receipt. */
-    captureStatusReceipt?: boolean;
-    readCardStatus?: (card: ProjectCard, cards: ProjectCard[], field: StatusField, read: () => Promise<string | undefined>) => Promise<string | undefined>;
-    pickupFrom?: { item: string; option: string };
-    claim?: () => void;
-    readBackGuard?: () => void;
-    beforeCardWrite?: (item: string, effectId: string) => Promise<void>;
-    /** A resumed base update binds its remaining card move to the mutation revision. */
-    boundCard?: StatusTarget;
-    /** A recovered card is already accounted for and must never be written again in this operation. */
-    settledCard?: string;
-    /** The complete membership of an already settled board operation. Reading it grants no writes. */
-    settledCards?: string[];
-}
-
-export const laneEffectKey = (operation: LaneOperation, item: string) => `${operation.id}:lane:${item}`;
+export { laneEffectKey, type LaneOperation } from './lane-operation';
 
 /** Where this operation's write for one card stands: sent and awaiting read-back, already verified, or never sent. */
 export function laneWrite(store: Store, job: Pick<TicketJob, 'id'>, operation: LaneOperation, item: string): 'unread' | 'verified' | undefined {

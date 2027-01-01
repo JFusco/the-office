@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { activeEffectId } from '../harness/effect';
-import { laneEffectKey } from './lane-effect';
+import { laneEffectKey } from './lane-operation';
 import { hasStatusWriteReceipt, type StatusTarget } from './status-write-receipt';
 import { statusRevision } from '../stopped-card/status-revision';
 import { reconcileGitHubWrite } from '../../github/identity/write-boundary';

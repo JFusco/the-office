@@ -478,34 +478,43 @@ test('an employee board recovery with a current grant retries a transient read a
     expect(o.writes()).toEqual({pushes:0,creates:0,comments:0,cards:0,edits:0});
 });
 
-test.each(['dispatching','uncertain'] as const)('an employee recovery can read the original %s card after revocation without continuing publication',async status=>{
+test.each([
+    ['dispatching', ''], ['uncertain', ''], ['uncertain', ':retry-1'],
+] as const)('an employee recovery can read the original %s card%s after revocation without continuing publication',async (status, suffix)=>{
     const { f, job, o }=gh407();
     await o.original();
     job.improvementId='employee-revoked';
     const store=f.store;
     store.state.knowledge!.improvements=[{id:job.improvementId,providerId:job.key,origin:'initiative',status:'open',
         repository:store.project.repository,destination:store.project.id} as never];
-    const key='draft:'+HEAD+':in-review:lane:pr-card',id='harness:'+job.id+':'+key;
+    const key='draft:'+HEAD+':in-review:lane:pr-card',base='harness:'+job.id+':'+key,id=base+suffix;
     const stamp=store.clock.now().toISOString();
     store.putEffect({id,operation:'github-project-status',attemptId:job.id,target:'project:pr-card',authorization:'office-harness',
         work:{kind:'delivery',id:job.id,projectId:store.project.id},status,createdAt:stamp,dispatchedAt:stamp,
         expectedState:{key},verifiedAt:'',receipt:null,error:'gh HTTP 499',elapsedMs:null,
         payload:{project:'project',item:'pr-card',field:'status',option:'review',head:HEAD}});
+    if (suffix) store.putEffect({ ...store.getEffect(id)!, id: base, status: 'rejected', dispatchedAt: '', error: 'Preflight refused' });
     o.plan();
     expect(featureGate(store,job.key).allowed).toBe(false);
     const projection=o.projection();
     expect(projection.eligibility,job.detail).toMatchObject({state:'runnable'});
     expect(projection.claimEligible?.()).toBe(true);
+    const binding = job.retry!.binding!, head = binding.head;
+    binding.head = 'stale';
+    expect(projection.claimEligible?.()).toBe(false);
+    binding.head = head;
     const original=store.getEffect(id)!;
     store.putEffect({...original,id:id+'-unrelated'});
     expect(projection.claimEligible?.()).toBe(false);
     store.putEffect({...original,id:id+'-unrelated',status:'verified'});
+    expect(projection.claimEligible?.()).toBe(true);
     store.putEffect({...original,target:'project:other'});
     expect(projection.claimEligible?.()).toBe(false);
     store.putEffect(original);
     const before=o.calls.length;
     await new Scheduler(officeCapacity(),store.clock).pump([{store,items:[projection]}]);
     expect(store.getEffect(id)?.status,job.detail).toBe('verified');
+    if (suffix) expect(store.getEffect(base)).toMatchObject({ status: 'rejected', dispatchedAt: '' });
     expect(o.calls[before]?.input).toMatchObject({variables:{item:'pr-card'}});
     expect(job.boardUpdates!.every(update=>update.status==='verified')).toBe(true);
     expect(job.stage).toBe('draft');

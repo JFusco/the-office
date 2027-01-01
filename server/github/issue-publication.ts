@@ -1,3 +1,4 @@
+import { hasIssueBody } from './issue-body';
 import { savedAuthor } from './identity/office-authors';
 import { readVendorIssueCreator, weeklyAppCreate } from '../maintenance/vendor-issue-creator';
 import { IncompleteIssueInventory, readVendorIssueOperator } from '../maintenance/vendor-issue-operator';
@@ -12,12 +13,13 @@ import { command } from '../workers/process';
 import { cardStatus, projectCards, projectGraphql, setCardStatus, statusField } from '../delivery/board/project-graphql';
 import type { FeaturePublisher, PublicationReceipt } from '../features/publication';
 
+export { hasIssueBody } from './issue-body';
+
 const Content = z.object({ title: z.string().min(1), body: z.string().min(1), labels: z.array(z.string()), assignees: z.array(z.string()) }).strict();
 const Assign = z.object({ assignees: z.array(z.string()).min(1) }).strict();
 const Board = z.object({ action: z.enum(['add', 'status']), projectId: z.string().min(1), fieldId: z.string().min(1), optionId: z.string(), name: z.string() }).strict();
 const number = (key: string) => { if (!/^GH-[1-9][0-9]*$/.test(key)) throw new Error('Invalid GitHub feature ticket'); return key.slice(3); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-export const hasIssueBody = (issue: { body?: unknown } | null | undefined) => issue?.body === null || typeof issue?.body === 'string';
 export class GitHubIssuePublisher implements FeaturePublisher {
     constructor(private store: Store, private provenance: { id: string; sourceTicket?: string; marker(itemId: string): string }, private execute: typeof command = command) {}
     private async api(path: string, method = 'GET', body?: unknown) {

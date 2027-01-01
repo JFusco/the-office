@@ -1,3 +1,4 @@
+import { activeEffectId } from './active-effect-id';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 import type { WriteQualification } from '../../../src/contracts/write-identity';
@@ -59,15 +60,7 @@ export function effectIdGuard(guard: (activeEffectId?: string) => void | Promise
 const runGuard = (guard: () => void | Promise<void>, id: string) =>
     NEEDS_EFFECT_ID in guard ? (guard as (activeEffectId?: string) => void | Promise<void>)(id) : guard();
 
-/** A rejected preflight never dispatched, and an attempt read back as never landed is settled: a later attempt may use a fresh intent id. */
-export function activeEffectId(store: Pick<Store, 'getEffect'>, base: string): string {
-    for (let attempt = 0; ; attempt++) {
-        const id = attempt ? `${base}:retry-${attempt}` : base;
-        const intent = store.getEffect(id);
-        if (!intent || intent.status !== 'rejected' || intent.dispatchedAt && !intent.notLandedAt)
-            return id;
-    }
-}
+export { activeEffectId } from './active-effect-id';
 
 /**
  * One durable write with read-back. Uncertain attempts are reconciled by reading, never resent. The one

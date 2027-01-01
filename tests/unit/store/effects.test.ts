@@ -2,6 +2,8 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createFeature } from '../../../server/features/commands';
+import { featureGate } from '../../../server/features/enrollment-gate';
 import { projectById } from '../../../server/office/projects';
 import { Effects, WriterRefused } from '../../../server/store/effects';
 import { Store } from '../../../server/store/store';
@@ -20,6 +22,30 @@ function operation() {
         preflight: vi.fn(async () => {}), dispatch: vi.fn(async () => ({ number: 7 })), verify: async () => true,
     };
 }
+
+test('a started feature still requires the delivery approval binding before claiming a write', async () => {
+    const key = 'GH-1', stamp = store.clock.now().toISOString();
+    const feature = createFeature(store, { action: 'create', requestId: 'create', title: 'Feature', intent: 'Check enrollment' });
+    feature.phase = 'delivery';
+    feature.publication.push({ id: 'item', key, url: '', approvalId: 'approved', startedApprovalId: 'approved',
+        verified: true, queued: true, effects: [], fence: false });
+    store.state.tickets.push({
+        key, summary: 'Unbound delivery', type: 'task', status: 'open', statusId: '', assignee: '', subtask: false,
+        boardMember: true, url: '', updated: stamp, stage: 'implement', activity: 'working', blocker: '', runId: 'owner',
+        attempt: 1, commit: '', branch: '', worktree: '', previewUrl: '', prId: 0, results: {}, findings: [],
+        evidence: [], pilot: true, observedAt: stamp,
+    });
+    expect(featureGate(store, key).allowed).toBe(true);
+
+    const op = operation(), claim = vi.fn(() => undefined);
+    op.work.id = key;
+    const reason = 'Feature delivery must bind approval before any effect';
+    await expect(new Effects(store).execute({ ...op, claim })).rejects.toThrow(reason);
+    expect(op.preflight).toHaveBeenCalledOnce();
+    expect(claim).not.toHaveBeenCalled();
+    expect(op.dispatch).not.toHaveBeenCalled();
+    expect(store.getEffect(op.id)).toMatchObject({ status: 'rejected', dispatchedAt: '', error: expect.stringContaining(reason) });
+});
 
 test.each([
     ['work', { work: { projectId: 'brain', kind: 'delivery' as const, id: 'other' } }],

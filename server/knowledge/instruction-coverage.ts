@@ -2,7 +2,7 @@ import type { Lesson } from '../../src/contracts/knowledge';
 import { writerSuccessor } from '../github/identity/writer-successor';
 import type { Store } from '../store/store';
 import { installedLesson } from './lesson-procedures';
-import { hasIssueBody } from '../github/issue-publication';
+import { hasIssueBody } from '../github/issue-body';
 import { improvementRepository, instructionKey, instructionOverlap, possibleOverlap, relatedInstruction, type InstructionWording } from './recommendation-match';
 
 export interface LessonIssuePayload {
