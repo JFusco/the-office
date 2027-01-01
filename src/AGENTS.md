@@ -10,6 +10,10 @@ Apply the [root agreement](../AGENTS.md) to `src/` and its tests.
 - Keep shared code usable in both environments. Never import `server/` at
   runtime in browser code. Keep React and browser globals out of shared
   contracts. Change the producer, readers and compatibility tests together.
+- Use explicit `import type` or `export type` for type-only dependencies.
+  The [architecture check](../wiki/guides/architecture-audit.md) follows
+  re-exports and literal lazy imports across the browser boundary. It also
+  rejects new top-level definitions in `shared.ts`.
 
 ## UI changes
 

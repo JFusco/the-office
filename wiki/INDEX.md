@@ -5,7 +5,7 @@ The Office keeps its guides, decisions, plans and change history here. Run comma
 ## Get started
 
 - [Requirements and setup](./guides/setup.md) · [GitHub App](./guides/setup.md#office-github-app) · [Jira and Azure](./guides/setup.md#add-a-jiraazure-project)
-- [Coding standards and examples](./guides/coding-standards.md)
+- [Coding standards and examples](./guides/coding-standards.md) · [Architecture checks and baseline](./guides/architecture-audit.md)
 - [Development and verification](./guides/development.md) · [Office QA](./guides/development.md#office-qa) · [Frontend styling](./guides/frontend-styling.md)
 - [File an issue and deliver a pull request](./guides/git-delivery.md)
 

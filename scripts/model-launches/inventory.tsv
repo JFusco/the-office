@@ -1,6 +1,6 @@
 .github/workflows/commitlint.yml	entry	55663f7b2c9bb13c	automation	commitlint	shell-or-package	automation
 .github/workflows/graphify-refresh.yml	entry	8d72dc86cbac2fff	automation	graphify-refresh	shell-or-package	automation
-.github/workflows/quality.yml	entry	6818cd6f552f48e8	automation	quality	shell-or-package	automation
+.github/workflows/quality.yml	entry	5576fdedb4836c20	automation	quality	shell-or-package	automation
 .github/workflows/unit-feedback.yml	entry	50b99fd72968cd08	automation	unit-feedback	shell-or-package	automation
 .github/workflows/wiki-check.yml	entry	bdb1a5a4286b1e1d	automation	wiki-check	shell-or-package	automation
 .github/workflows/wiki-issue-sync.yml	entry	1bd6101cb010abe8	automation	wiki-issue-sync	shell-or-package	automation
@@ -11,7 +11,11 @@
 .husky/post-commit	entry	9122feb68208ce38	automation	post-commit	shell-or-package	automation
 .husky/pre-commit	entry	943851d0b1b01b29	automation	pre-commit	shell-or-package	automation
 .husky/pre-push	entry	9935792b38732754	automation	pre-push	shell-or-package	automation
-package.json	entry	5e76ac78701e8408	automation	package	shell-or-package	automation
+package.json	entry	5552ddd029350f31	automation	package	shell-or-package	automation
+scripts/architecture/instruction-pairs.mjs	transport	import	transport	instruction-pairs	child_process	import
+scripts/architecture/instruction-pairs.mjs	process	62751fa8a5f4ddfa	support	instruction-pairs	non-model	local-or-service-operation
+scripts/architecture/snapshot.ts	transport	import	transport	snapshot	child_process	import
+scripts/architecture/snapshot.ts	process	a263fd8daeec2209	support	snapshot	non-model	local-or-service-operation
 scripts/capture-session-clone.py	foreign	a61734a76fd8a003	support	capture-session-clone	python3	non-model
 scripts/ci/reuse-quality.mjs	transport	import	transport	reuse-quality	child_process	import
 scripts/ci/reuse-quality.mjs	process	afb8fcdee94f1a12	support	reuse-quality	non-model	local-or-service-operation

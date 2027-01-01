@@ -41,6 +41,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify scoped agent instructions
+        run: node scripts/architecture/instruction-pairs.mjs
       - name: Keep Office documentation in the wiki
         run: |
           if [ -e docs ] || [ -L docs ]; then
@@ -149,10 +151,31 @@ jobs:
       - name: Run pnpm test${{ github.event_name == 'pull_request' && format(' for PR {0} at {1}', github.event.pull_request.number, github.sha) || '' }}
         run: pnpm test
 
+  architecture:
+    name: architecture
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *setup-node
+      - *setup-pnpm
+      - *pnpm-store
+      - *cache
+      - *install
+      - name: Compare with the base of the tested revision
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || (github.ref == 'refs/heads/main' && 'HEAD^1' || 'origin/main') }}
+        run: pnpm check:architecture "$BASE"
+
   quality:
     name: quality
     if: ${{ always() && (github.event_name != 'push' || github.event.deleted == false) }}
-    needs: [scope, build, unit-tests]
+    needs: [scope, build, unit-tests, architecture]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -162,12 +185,13 @@ jobs:
           CODE_CHANGED: ${{ needs.scope.outputs.code }}
           REUSED: ${{ needs.scope.outputs.reused }}
           BUILD_RESULT: ${{ needs.build.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture.result }}
           TEST_RESULT: ${{ needs.unit-tests.result }}
         run: |
           if [ "$SCOPE_RESULT" = 'success' ]; then
-            case "$CODE_CHANGED:$REUSED:$BUILD_RESULT:$TEST_RESULT" in
-              true:true:skipped:skipped|true:*:success:success|false:*:skipped:skipped) exit 0 ;;
+            case "$CODE_CHANGED:$REUSED:$BUILD_RESULT:$TEST_RESULT:$ARCHITECTURE_RESULT" in
+              true:true:skipped:skipped:success|true:*:success:success:success|false:*:skipped:skipped:skipped) exit 0 ;;
             esac
           fi
-          echo "Quality incomplete: scope=$SCOPE_RESULT code=$CODE_CHANGED build=$BUILD_RESULT tests=$TEST_RESULT"
+          echo "Quality incomplete: scope=$SCOPE_RESULT code=$CODE_CHANGED build=$BUILD_RESULT tests=$TEST_RESULT architecture=$ARCHITECTURE_RESULT"
           exit 1

@@ -60,8 +60,8 @@ For repository changes that include delivery, complete this sequence:
    request names), and read the saved issue back before creating downstream
    artifacts.
 3. Create `codex/<issue-number>-<short-slug>` from that updated `main`.
-4. Implement only the issue scope. Before pushing, run the type-check and the
-   test suites the change touches. Run the full `pnpm run verify:ci` (`pnpm build`
+4. Implement only the issue scope. Before pushing code, run the [architecture check](architecture-audit.md),
+   the type-check and the test suites the change touches. Address review warnings in the PR. Run the full `pnpm run verify:ci` (`pnpm build`
    and `pnpm test`) locally when the machine can finish it in reasonable time;
    otherwise hosted CI is the full gate, and the pull request says so. Never run
    two gates at once on this machine. Update `wiki/guides/office-process.md` in the same

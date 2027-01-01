@@ -8,6 +8,8 @@
     "start": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "check:architecture": "node scripts/architecture/instruction-pairs.mjs && tsx scripts/architecture/check.ts",
+    "audit:architecture": "tsx scripts/architecture/check.ts --audit",
     "test:changed": "node scripts/ci/unit-test-scope.mjs",
     "verify:ci": "pnpm build && pnpm test",
     "lint:pr": "node scripts/validate_pr_body.cjs",
