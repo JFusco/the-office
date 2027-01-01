@@ -36,7 +36,7 @@ import { withRecoveryReader } from '../repairs/bot-redo/recovery-reader';
 import { FreshMergeReview } from '../readiness/refresh-merge-review';
 import { assertFeatureGate } from '../../features/enrollment-gate';
 import { bindDelivery } from '../../features/delivery-binding';
-import { scopeRepairResumeInstruction, scopeRepairResumeNextStage } from '../recovery/scope-repair/scope-repair-resume';
+import { scopeRepairResumeInstruction } from '../recovery/scope-repair/scope-repair-resume';
 import { retireUnstartedDelivery } from '../recovery/retire-unstarted-delivery';
 import { requireSavedPrerequisites } from '../recovery/implementation/saved-prerequisite-handoff';
 import { CurrentChecksFailed, selectedFailureSummary } from '../readiness/current-checks-failed';
@@ -110,6 +110,7 @@ import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
 import { assertAttestedSelection, currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
+export { deliveryNextStage } from './delivery-next-stage';
 export { hasUncertainEffects };
 export { closeoutReceipt } from '../closeout/closeout-receipt';
 
@@ -120,11 +121,7 @@ export function pendingPreparationCheck(f: StageResult['findings'][number], chec
         return checksPending; // Only complete current-head provider observations may defer checks.
     return false; // Unknown findings block this stage, regardless of narrative wording.
 }
-export function deliveryNextStage(job: TicketJob): TicketJob['stage'] {
-    const resumed = scopeRepairResumeNextStage(job); if (resumed) return resumed;
-    if (job.implementationContinuation?.phase === 'acceptance' && ['review', 'validate'].includes(job.stage)) return job.stage === 'review' ? 'validate' : 'draft';
-    return nextJobStage(job);
-}
+
 // Durable stages share the same Office lane as intake and maintenance. An
 // interrupted writer is never implicitly retried by an observation or restart.
 export class GitHubDelivery {
