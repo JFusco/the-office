@@ -8,7 +8,7 @@ import { assessDeliveryEligibility } from '../harness/delivery-authority';
 import { adoptionFor, botOf, redoOf } from '../repairs/bot-redo/ledger';
 import { observeRedos } from '../repairs/bot-redo/reconcile';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
-import { automationMergePolicy } from './automation-merge';
+import { automationMergePolicy } from './automation-merge-policy';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { BotRedo, TicketJob } from '../../../src/shared';
 

@@ -1,3 +1,4 @@
+import { automationMergePolicy } from './automation-merge-policy';
 import { currentHumanStop } from '../repairs/bot-redo/stale-publisher';
 import { readBackRequests } from '../repairs/bot-redo/reconcile';
 import { majorBranch } from '../intake/dependency-bots/major-lane';
@@ -6,11 +7,8 @@ import { supplementalEnabled, supplementalGuard } from './major-upgrades/supplem
 import { candidateReady, recheckDue } from './major-upgrades/recheck';
 import { majorOwner, needsMajorReview, replacementHead, watchReplacement } from './major-upgrades/candidate';
 import { routeMajor } from './major-upgrades/gate';
-import { refusal as dependabotRefusal } from '../intake/dependabot/qualify';
-import { pinCourier } from '../intake/dependency-bots/pin-courier';
 import { observeAutomaticReturn } from '../stopped-card/automation-return';
 import { adoptionFor, restoreRedos } from '../repairs/bot-redo/ledger';
-import { LinkObservationConflict } from '../repairs/bot-redo/link-wait';
 import { digest } from '../../store/readback-evidence';
 import { nativeLinked } from '../repairs/bot-redo/recovery-reader';
 import { assertDeliveryMayMutate } from '../harness/guards';
@@ -24,24 +22,7 @@ import { openJobOwner } from '../intake/open-job-owner';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 
-/** Existing native bot qualification remains authoritative; titles alone never waive review. */
-export async function automationMergePolicy(delivery: GitHubDelivery, job: TicketJob, pr: any): Promise<string | null> {
-    const { store } = delivery;
-    const records = store.state.coordination?.adoptions?.filter(a => a.pr === job.pr && `GH-${a.issue}` === job.key && a.status === 'adopted') || [];
-    if (records.length !== 1 || !job.existingPR) return null;
-    const bot = records[0].bot || 'dependabot';
-    if (!['dependabot', 'pin-courier'].includes(bot)) return null;
-    if (pr.number !== job.pr || !/^[a-f0-9]{40}$/.test(pr.head?.sha || '') || pr.head.sha !== job.head || pr.base?.ref !== store.project.target || pr.base?.repo?.full_name !== store.project.repository)
-        throw Error('Automation PR head or target changed');
-    if (bot === 'dependabot' && pr.user?.login !== 'dependabot[bot]') throw Error('Dependabot author changed');
-    const refusal = await (bot === 'dependabot' ? dependabotRefusal(store, delivery.execute, pr) : pinCourier.refusal(store, delivery.execute, pr));
-    if (refusal) {
-        const detail = `Automation merge is blocked: ${refusal}`;
-        if (bot === 'pin-courier') throw new LinkObservationConflict(detail);
-        throw new Error(detail);
-    }
-    return bot;
-}
+export { automationMergePolicy } from './automation-merge-policy';
 
 /** Keep the hosted-check shortcut for ordinary automation only. */
 export async function routeAutomationMerge(delivery: GitHubDelivery, job: TicketJob, stores?: () => import('../pipeline/dependencies').DependencyStores) {
