@@ -1,4 +1,4 @@
-import { sizeLimit, type Audit } from './audit';
+import type { Audit } from './audit';
 import { indirectTests } from './exceptions';
 
 function additions(current: string[], before: string[]) {
@@ -51,11 +51,6 @@ export function compare(base: Audit, current: Audit, moved = new Map<string, str
         const hadTest = base.tested.has(original(path)) || former.has(original(path));
         if (file.behavior && !current.tested.has(path) && !indirect.has(path) && (!prior?.behavior || hadTest))
             errors.push(path + ' needs a focused unit test. Import the module or cite its indirect test in scripts/architecture/exceptions.json.');
-        if (file.behavior && file.lines > sizeLimit && (!prior?.behavior || file.lines > prior.lines)) {
-            const message = path + ' grew from ' + (prior?.lines ?? 0) + ' to ' + file.lines + ' lines.';
-            if (!prior?.behavior || prior.lines <= sizeLimit) errors.push(message + ' Split by responsibility.');
-            else review.push(message + ' Check that new behavior lives outside this large module.');
-        }
         if (file.any > (prior?.any ?? 0)) review.push(path + ' added explicit any. Narrow the input.');
         const addedWrites = additions(file.writes.map(w => w.operation), prior?.writes.map(w => w.operation) ?? []);
         for (const operation of addedWrites) review.push(path + ' added ' + operation + '. Trace dispatch through Effects.');

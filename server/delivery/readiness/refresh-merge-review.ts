@@ -7,7 +7,7 @@ import { matchingOwner } from '../intake/admitted-assignees';
 import { deliveryHumanInputs, deliveryInputSha256 } from '../../github/github-context';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import type { TicketJob } from '../../../src/shared';
 

@@ -4,7 +4,7 @@ import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { holdReason } from '../../office/project-holds';
 import { currentAssignment } from '../../workers/assignment-context';
 import { assessDeliveryEligibility, resolveDeliveryWork } from '../harness/delivery-authority';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { resolveLane } from '../board/move-lane';
 import { verifyRepairCandidate } from '../repairs/delivery-repairs';
 import { statusRevision } from '../stopped-card/status-revision';

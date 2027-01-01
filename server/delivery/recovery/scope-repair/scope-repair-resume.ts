@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {currentAssignment} from '../../../workers/assignment-context';
 import { holdReason } from '../../../office/project-holds';
 import {continuationWorkerProof,assertContinuationWorker,continuationWorktree} from '../implementation/continuation-evidence';

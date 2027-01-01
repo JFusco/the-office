@@ -9,7 +9,7 @@ import { reconcileReviewCitation } from './review-citation/reconcile';
 import { reconcileTechnicalReviewRepair } from './technical-review/reconcile';
 import { resolve } from 'node:path';
 import { recordJobApproach, acceptConflictRepair } from '../pipeline/approach';
-import { ResultSchema } from '../../workers/agents';
+import { ResultSchema } from '../../workers/stage-result-schema';
 import { containedFile } from '../../jira-azure/workflow';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
 import { deliveryNextStage, hasUncertainEffects, pendingPreparationCheck } from '../pipeline/github-delivery';

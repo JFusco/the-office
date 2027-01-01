@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readValidationProviderContext, validationProviderVersion } from './validation-provider-context';
 import { currentAssignment } from '../../../workers/assignment-context';
-import { ResultSchema } from '../../../workers/agents';
+import { ResultSchema } from '../../../workers/stage-result-schema';
 import { holdReason } from '../../../office/project-holds';
 import { recoveredFindingsResolved } from '../implementation/implementation-recovery';
 import { GitOperations } from '../../../github/git-operations';

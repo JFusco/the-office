@@ -6,7 +6,7 @@ import { firstPlanWriter, independentPlan } from './planning-reroute';
 import { hasUncertainEffects } from './uncertain-effects';
 import { deliveryHumanInputs } from '../../github/github-context';
 import { digest } from '../../store/readback-evidence';
-import { ResultSchema } from '../../workers/agents';
+import { ResultSchema } from '../../workers/stage-result-schema';
 import type { StageContext } from './accept-stage-result';
 import type { GitHubDelivery } from './github-delivery';
 import { assertPlanIssue, assertPlanOwner, planBinding, planWorker, unchangedPlanResult } from './plan-handoff';

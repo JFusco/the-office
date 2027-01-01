@@ -6,7 +6,7 @@ import { holdReason } from '../../office/project-holds';
 import { harnessDelivers } from '../harness/scope';
 import { teamReviewedHead } from '../readiness/team-review';
 import { findingsBlock } from '../findings/advisory';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';
 

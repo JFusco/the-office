@@ -19,7 +19,6 @@ inventory is descriptive. Use the comparison command for a pass or fail.
 | Dependencies | Browser code cannot reach server code. Shared contracts cannot import React or React DOM or reference the checked browser globals. | Pass a contract or a value. Use explicit type imports where only a type is needed. |
 | Static cycles | No new self-import, cycle, joining of separate cycles or additional member in a cycle. | Move the required input to the caller or use an existing lower-level operation. |
 | Shared definitions | No new top-level declarations in `src/shared.ts`, including another declaration with the same name. | Extend the owning definition or re-export from `src/contracts/`. Review compatibility separately. |
-| Size | A new module with function bodies or one crossing the threshold cannot exceed 300 physical lines. | Split at a real responsibility. Comments and blank lines count except trailing whitespace. |
 | Unit evidence | New modules with function bodies need a test. Removing the last recognized test also fails. | Import the module in an active test file and exercise the behavior. For indirect coverage, follow the procedure below. |
 
 For a test through a public caller, add a key to
@@ -43,8 +42,13 @@ identity. Stage moves before checking locally.
 
 ## What needs review
 
-Address every `REVIEW` warning in the PR. Inspect growth in existing large
-modules, new edges inside a cycle, new explicit `any` types, deleted shared
+Review responsibilities when a feature changes. Keep code for one behavior
+together and separate decisions that have independent reasons to change.
+File length and growth produce no failures or warnings. The inventory retains
+`over300` for comparison with the original audit.
+
+Address every `REVIEW` warning in the PR. Inspect new edges inside a cycle,
+new explicit `any` types, deleted shared
 definitions, identical substantial function bodies and candidate provider
 writes. Review checker, exception and build configuration edits against the
 base. A warning does not grant permission to break a rule.
@@ -64,6 +68,28 @@ boundary but do not form static cycles. Computed imports, external packages,
 unscanned files and custom loaders can escape this analysis. The browser names
 checked are `document`, `window`, `location`, `navigator`, `localStorage` and
 `sessionStorage`. A change to compiler resolution needs a matching fixture.
+
+## Delivery imports after Phase 2 began
+
+Import an existing schema or policy from its owner. For example, use
+[stage-result-schema.ts](../../server/workers/stage-result-schema.ts) for worker
+result validation and [uncertain-effects.ts](../../server/delivery/pipeline/uncertain-effects.ts)
+for the receipt check. Use `import type` when only the coordinator type is
+needed. Keep related decisions together. A smaller file or fewer imports
+alone do not justify a new boundary.
+
+The [first delivery changes](../journal/2027-01-01-delivery-dependency-cycles.md)
+took 178 of the original 202 files out of static cycles. The other 24 form
+groups of 13, 3, 3, 3 and 2. Recompute membership before the
+[next change](../plans/2027-01-01-reduce-the-delivery-dependency-cycle-by-importing-from-the-owner-3e30b841b3.md#next-decisions).
+Start with the closeout receipt readers. Preserve historical action labels,
+target matching and the handling of uncertain receipts. Check the public
+exports and exercise the affected recovery paths before comparing the graphs.
+
+Each smaller group becomes part of the baseline on merge. Restoring a
+dependency that joins or grows a cycle fails the check. A new edge between
+different members of the same group prompts review. An edge outside a cycle
+can pass without a finding.
 
 ## Baseline on 2027-01-01
 

@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
 import type { TicketJob, StageResult } from '../../../src/shared';
 import { recordJobApproach } from '../pipeline/approach';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { adoptedReviewCandidate } from './adopted-review-candidate';
 import { reconcileMergeScannerRetry, retryMergeScanner } from './merge-scanner-retry';
 import { firstDiagnosticAssignment, watchCurrentMergeActions } from './workflow-log/assignment';

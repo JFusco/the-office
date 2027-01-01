@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { digest } from '../../store/readback-evidence';
 import { completedExecution } from '../../workers/worker-completion';
 import { continuationWorkerProof } from './implementation/continuation-evidence';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { harnessDelivers } from '../harness/scope';
 import type { Store } from '../../store/store';
 import type { HarnessRequest, TicketJob } from '../../../src/shared';
