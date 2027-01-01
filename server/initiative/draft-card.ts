@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from '../store/store';
 import type { BoardUpdate, TicketJob } from '../../src/shared';
-import { activeEffectId } from '../delivery/harness/effect';
+import { activeEffectId } from '../delivery/harness/active-effect-id';
 import { laneEffectKey } from '../delivery/board/lane-operation';
 import { queuedRetry, bindingChanged } from '../delivery/attempts/retry-binding';
 import { unsettledEffects } from '../operations/unsettled-effects';
