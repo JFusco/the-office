@@ -1,6 +1,8 @@
 ---
 topics: [delivery-and-recovery]
 plans: [2027-01-01-separate-brain-dependency-delivery-from-nightly-observations-8e8a217479.md]
+issue: 'https://github.com/jfusco/the-office/issues/2690'
+issues: ['https://github.com/jfusco/the-office/issues/2690']
 ---
 
 # Separate Brain dependency delivery from nightly observations
