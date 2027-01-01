@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2027-01-01-baseline-audit-and-first-architecture-checks-c87d78f804.md]
+issue: 'https://github.com/jfusco/the-office/issues/2684'
+issues: ['https://github.com/jfusco/the-office/issues/2684']
 ---
 
 # 2027-01-01 — Check feature changes against their base
