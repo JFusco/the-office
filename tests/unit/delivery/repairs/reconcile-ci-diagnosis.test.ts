@@ -1,3 +1,4 @@
+import { instructionEntry } from '../support/instruction-reads';
 import { verifyMergeActions } from '../../../../server/delivery/closeout/closeout';
 import { qualityScript } from '../../../fixtures/quality-script';
 import { mergeRetry } from '../../../fixtures/merge-retry';
@@ -120,7 +121,7 @@ test.each(['native session', 'reader verdict', 'log cache'])('closeout rejects c
 test('the read-back carries AGENTS.md from the fetched target and names that copy at launch', async () => {
     const f = setup(), execute = f.delivery.execute, audit = f.engine.agents.run;
     f.delivery.execute = (async (program: string, args: string[], options?: any) => {
-        if (program === 'git' && args[0] === 'ls-tree') return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+        if (program === 'git' && args[0] === 'ls-tree') return instructionEntry('# Brain rules\n');
         if (program === 'git' && args[0] === 'show') return '# Brain rules\n';
         return execute(program, args, options);
     }) as typeof execute;

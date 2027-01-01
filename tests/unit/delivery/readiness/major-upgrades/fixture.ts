@@ -1,6 +1,7 @@
 import { afterEach, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { instructionEntry, SUPPLIED_AGENTS } from '../../support/instruction-reads';
 import { BASE, HEAD, fakeGitHub } from '../../support/fake-github';
 import { claimedDelivery } from '../../../../fixtures/delivery-claim';
 import { currentAssignment } from '../../../../../server/workers/assignment-context';
@@ -41,7 +42,12 @@ export function majorFixture(select?: (evidence: StageResult['evidence']) => voi
         throw Error(path);
     };
     delivery.execute = async (program, args, options) => {
-        if (program === '/usr/bin/git') return pr.merge_commit_sha;
+        if (program === '/usr/bin/git') {
+            if (args.includes('refs/heads/accepted-base')) return live.base;
+            if (args.includes('ls-tree')) return instructionEntry(SUPPLIED_AGENTS);
+            if (args.includes('show')) return SUPPLIED_AGENTS;
+            return pr.merge_commit_sha;
+        }
         if (program === '/usr/bin/tar') {
             writeFileSync(resolve(options!.cwd!, args.at(-1)!, 'package.json'), '{"packageManager":"pnpm@12.29.0"}');
             writeFileSync(resolve(options!.cwd!, args.at(-1)!, 'usage.test.ts'), 'test code');

@@ -312,3 +312,9 @@ The [subscription report](https://github.com/JFusco/the-office/blob/75e1e100e520
 The [Brain maintenance assignment](../../server/maintenance/brain/brain-dependency-merges.ts) supersedes older automerge wording. Office delivery owns both Pin Courier and retained Dependabot PRs. Nightly maintenance records observations without treating bot identity as proof of who merged. Unattributed observations stay distinct from the run's own uncertain writes. See the [delivery process](../guides/office-process.md). The revised prompt takes effect when this change is deployed.
 
 [Decision and evidence](../journal/2027-01-01-brain-dependency-ownership.md)
+
+## Dependency review instructions
+
+The [major review assignment](../../server/delivery/readiness/major-upgrades/assignment.ts) uses the accepted target guide while keeping the worker in its evidence directory. The [instruction reader](../../server/delivery/pipeline/fresh-instructions.ts) verifies the full Git blob before supplying a root guide. A partial read cannot establish absence.
+
+[Decision and evidence](../journal/2027-01-01-dependency-project-instructions.md)
