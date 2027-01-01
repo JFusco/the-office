@@ -12,7 +12,8 @@ import { recordJobApproach, acceptConflictRepair } from '../pipeline/approach';
 import { ResultSchema } from '../../workers/stage-result-schema';
 import { containedFile } from '../../jira-azure/workflow';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
-import { hasUncertainEffects, pendingPreparationCheck } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
+import { pendingPreparationCheck } from '../readiness/preparation-checks';
 import { deliveryNextStage } from '../pipeline/delivery-next-stage';
 
 export async function reconcileWrongLink(this: GitHubDelivery, key: string) {
