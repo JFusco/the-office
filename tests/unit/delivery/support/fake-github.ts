@@ -1,3 +1,4 @@
+import { instructionEntry, SUPPLIED_AGENTS } from './instruction-reads';
 import { existsSync, realpathSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -134,8 +135,8 @@ export function fakeGitHub(issueNumber = 5, options: { onDisk?: boolean; reposit
             if (cmd === 'rev-parse') return rest[0] === 'HEAD' ? state.local.head : BASE;
             if (cmd === 'cat-file' && rest[0] === '-e') return '';
             // Repository instructions at the fetched target, read before a stage that starts in the primary checkout.
-            if (cmd === 'ls-tree' && rest.join(' ') === `${BASE} -- AGENTS.md`) return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
-            if (cmd === 'show' && rest[0] === `${BASE}:AGENTS.md`) return '# Synthetic repository instructions\n';
+            if (cmd === 'ls-tree' && rest.join(' ') === `${BASE} -- AGENTS.md`) return instructionEntry(SUPPLIED_AGENTS);
+            if (cmd === 'show' && rest[0] === `${BASE}:AGENTS.md`) return SUPPLIED_AGENTS;
             if (cmd === 'update-ref' && rest[0] === '--no-deref' && rest[1] === '-d') {
                 if (state.local.head !== rest[3]) throw Error('Branch changed');
                 state.localBranches.delete(rest[2].replace('refs/heads/', ''));

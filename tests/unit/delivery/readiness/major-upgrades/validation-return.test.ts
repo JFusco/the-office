@@ -57,14 +57,14 @@ test.each(['verified', 'moved', 'missing', 'head', 'merge', 'adoption', 'late mo
         }
         mkdirSync(resolve(store.dataRoot, 'ticket-work', job.id), { recursive: true });
         f.live.first = f.live.tip;
-        const prepare = vi.spyOn(sources, 'materializePair').mockImplementation(async () => {
+        const prepare = vi.spyOn(sources, 'prepareMajorSource').mockImplementation(async () => {
             if (mode === 'late move') revision.mockResolvedValue({ option: 's', revision: 'human' });
             if (mode === 'late head') pr.head.sha = 'd'.repeat(40);
             if (mode === 'late reassignment') f.state.issue.assignees = [{ login: 'new-owner' }];
             if (mode === 'late ticket claim')
                 expect(store.claimWork({ projectId: store.project.id, kind: 'delivery', id: 'ticket:' + job.key },
                     'other', 'validate', 'delivery')).toBeTruthy();
-            return f.root;
+            return { root: f.root, instructions: { target: 'main', sha: f.live.tip, text: null, byteLength: 0 } };
         });
         const worker = vi.spyOn(f.engine.agents, 'run').mockRejectedValue(Error('fixture QA dispatch'));
         await expect(claimedDelivery(store, job, () => routeAutomationMerge(f.delivery, job))).rejects.toThrow(
