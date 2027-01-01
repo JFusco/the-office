@@ -31,10 +31,12 @@ Keep the rules in one place. See the [examples](wiki/guides/coding-standards.md)
   Keep one implementation of a rule across commands, background work and UI.
   For a new domain, store, queue or dependency, explain in the PR why existing
   options cannot meet the requirement.
-- **Split by responsibility.** Give a new operation, policy check or projection a
-  small module in its domain. Limit changes to large modules and coordinators
-  to the call site for new behavior. If the feature requires extracting existing
-  logic, make the smallest extraction, cover its behavior and explain why.
+- **Organize by responsibility.** Keep code that implements one behavior together.
+  Split when operations or decisions have independent reasons to change.
+  File length alone is never a reason to split. Keep domain policy in its
+  owner and limit coordinator changes for new behavior to the call site.
+  If a feature requires extracting existing logic, make the smallest extraction,
+  cover its behavior and explain why.
   Leave unrelated moves, renames and structural cleanup out of feature changes.
 - **Name files for what they do.** Use names like `publish-pr.ts` or `move-lane.ts`.
   Never create layer folders such as `utils/`, `services/`, `helpers/` or `types/`,
@@ -58,7 +60,7 @@ Keep the rules in one place. See the [examples](wiki/guides/coding-standards.md)
 
 Run `pnpm check:architecture` from the root before pushing code. Use
 `pnpm audit:architecture` for the [full inventory](wiki/guides/architecture-audit.md).
-Keep new modules with function bodies at or below 300 lines. Test them directly
+Give new modules with function bodies a focused direct test
 or record the existing indirect test and reason in `scripts/architecture/exceptions.json`.
 Address each `REVIEW` item and explain any exceptions in the PR. Check changes
 to the rules, their tests and CI against the review base.

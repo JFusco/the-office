@@ -19,7 +19,6 @@ inventory is descriptive. Use the comparison command for a pass or fail.
 | Dependencies | Browser code cannot reach server code. Shared contracts cannot import React or React DOM or reference the checked browser globals. | Pass a contract or a value. Use explicit type imports where only a type is needed. |
 | Static cycles | No new self-import, cycle, joining of separate cycles or additional member in a cycle. | Move the required input to the caller or use an existing lower-level operation. |
 | Shared definitions | No new top-level declarations in `src/shared.ts`, including another declaration with the same name. | Extend the owning definition or re-export from `src/contracts/`. Review compatibility separately. |
-| Size | A new module with function bodies or one crossing the threshold cannot exceed 300 physical lines. | Split at a real responsibility. Comments and blank lines count except trailing whitespace. |
 | Unit evidence | New modules with function bodies need a test. Removing the last recognized test also fails. | Import the module in an active test file and exercise the behavior. For indirect coverage, follow the procedure below. |
 
 For a test through a public caller, add a key to
@@ -43,8 +42,13 @@ identity. Stage moves before checking locally.
 
 ## What needs review
 
-Address every `REVIEW` warning in the PR. Inspect growth in existing large
-modules, new edges inside a cycle, new explicit `any` types, deleted shared
+Review responsibilities when a feature changes. Keep code for one behavior
+together and separate decisions that have independent reasons to change.
+File length and growth produce no failures or warnings. The inventory retains
+`over300` for comparison with the original audit.
+
+Address every `REVIEW` warning in the PR. Inspect new edges inside a cycle,
+new explicit `any` types, deleted shared
 definitions, identical substantial function bodies and candidate provider
 writes. Review checker, exception and build configuration edits against the
 base. A warning does not grant permission to break a rule.

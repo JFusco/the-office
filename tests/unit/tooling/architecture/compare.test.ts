@@ -26,14 +26,16 @@ test('compares definitions as a multiset, permitting a field edit and re-export'
     for (const extra of ['interface Work {}', 'type Other = Work', 'const x = 2; export {x}'])
         expect(compare(base, shared('export interface Work {} ' + extra)).errors[0]).toContain('src/contracts/');
 });
-test('blocks newly oversized code and flags growth in an existing oversized implementation', () => {
-    const sized = (n: number) => scan({ [subject]: '// context\n'.repeat(n - 1) + fn, [unit]: imported });
-    expect(compare(empty, sized(300)).errors).toEqual([]);
-    expect(compare(sized(300), sized(301)).errors[0]).toContain('301 lines');
-    expect(compare(sized(301), sized(302))).toMatchObject({errors: [], review: [expect.stringContaining('grew')]});
-    expect(compare(empty, scan({ [subject]: 'export type X = 1;\n'.repeat(315) })).errors).toEqual([]);
+test('length alone never blocks or flags a change, and long modules still need unit evidence', () => {
+    const source = (lines: number) => '// context\n'.repeat(lines - 1) + fn;
+    const tested = (lines: number) => scan({ [subject]: source(lines), [unit]: imported });
+    const clean = { errors: [], review: [] };
+    expect(compare(empty, tested(500))).toEqual(clean);
+    expect(compare(tested(300), tested(301))).toEqual(clean);
+    expect(compare(tested(301), tested(500))).toEqual(clean);
+    expect(compare(empty, scan({ [subject]: source(500) })).errors).toEqual([expect.stringContaining('focused unit test')]);
 });
-test('rejects growth and joins of static cycles, even when an old group disappears', () => {
+test('rejects a new or expanded static cycle, even when an old group disappears', () => {
     const pair = { 'server/a.ts': "import './b'", 'server/b.ts': "import './a'" };
     const base = scan(pair);
     expect(compare(empty, base).errors).toHaveLength(1);
@@ -44,6 +46,21 @@ test('rejects growth and joins of static cycles, even when an old group disappea
     expect(compare(base, scan({ 'server/x.ts': "import './x'" })).errors).toHaveLength(1);
     const renamed = scan({ 'server/a.ts': "import './c'", 'server/c.ts': "import './a'" });
     expect(compare(base, renamed, new Map([['server/c.ts','server/b.ts']])).errors).toEqual([]);
+});
+test('allows splitting a cycle, flags internal edges and blocks rejoining the groups', () => {
+    const separate = {
+        'server/a.ts': "import './b'", 'server/b.ts': "import './a'",
+        'server/c.ts': "import './d'", 'server/d.ts': "import './c'",
+    };
+    const oneWay = { ...separate, 'server/b.ts': "import './a'; import './c'" };
+    const joined = { ...oneWay, 'server/d.ts': "import './c'; import './a'" };
+    const internal = { ...joined, 'server/a.ts': "import './b'; import './d'" };
+    expect(compare(scan(separate), scan(oneWay))).toEqual({ errors: [], review: [] });
+    expect(compare(scan(joined), scan(oneWay))).toEqual({ errors: [], review: [] });
+    expect(compare(scan(oneWay), scan(joined)).errors).toEqual([expect.stringContaining('expanded static cycle')]);
+    expect(compare(scan(joined), scan(internal))).toEqual({
+        errors: [], review: [expect.stringContaining('server/a.ts -> server/d.ts')],
+    });
 });
 test('flags repeated bodies, explicit any and candidate writes for review', () => {
     const body = 'function call(x:any) { const text = "' + 'a'.repeat(160) +
