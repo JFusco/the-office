@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2027-01-01-reduce-the-delivery-dependency-cycle-by-importing-from-the-owner-3e30b841b3.md]
+issue: 'https://github.com/jfusco/the-office/issues/2689'
+issues: ['https://github.com/jfusco/the-office/issues/2689']
 ---
 
 # Delivery imports and responsibility-based file standards
