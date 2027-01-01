@@ -1,10 +1,10 @@
 import { literalProposal } from './literal-proposal';
-import { correctionSource } from './review-correction';
+import { pairedEvidence } from './paired-receipt';
 import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, ownedPath, readArtifact, terminationObservation } from '../../../store/readback-evidence';
 import { completedExecution } from '../../../workers/worker-completion';
-import { continuationWorkerProof } from '../../recovery/implementation/continuation-evidence';
+import { continuationArtifacts, continuationWorkerProof } from '../../recovery/implementation/continuation-evidence';
 import type { Store } from '../../../store/store';
 import type { StageResult, TicketJob, WorkTime } from '../../../../src/shared';
 import type { Candidate } from './candidate';
@@ -12,6 +12,9 @@ import { ProposalValidationError, proposalEvidence, requiredProposal } from './s
 import { pairedStage } from './qa-process';
 import { PairedQAError } from './qa-stop';
 
+// Ordinary and supplemental pairs share one verifier. A review correction
+// reopens the previous QA seal, which can itself cover supplemental attempts.
+type Step = TicketJob['steps'][number];
 export type Attempt = NonNullable<TicketJob['steps'][number]['supplementalQA']>;
 export const allowance = 2;
 const attempts = (job: TicketJob, input: Candidate) => job.steps.flatMap(s =>
@@ -194,4 +197,73 @@ export function verifySupplementalPair(store: Store, attempt: Attempt) {
     if (!['before.json', 'after.json', ...commands.map(name => 'diagnostics/' + name + '.json')].every(name => attempt.artifacts?.[name]))
         throw Error('Missing original supplemental pair artifacts');
     verifySupplementalArtifacts(store, attempt);
+}
+
+/** Require both actual test outputs or the independent reader's upstream, migration and usage analysis. */
+export function majorEvidence(store: Store, step: Step, input: Candidate) {
+    const { result, major } = step, review = step.stage === 'major-review';
+    if (!major || major.candidate !== input.candidate || result.outcome !== 'passed' || result.commit !== input.head ||
+        !result.summary.trim() || result.blocker || result.resolution || result.findings.some(f => f.status !== 'verified') ||
+        result.receipts.length || result.paidRuns || result.prerequisites?.length)
+        throw Error('Major review is incomplete or has unresolved findings');
+    if (!review) return pairedEvidence(store, major.root, result, input);
+    const ids = ['upstream', 'migration', 'usage', 'regression'];
+    const files = ids.map(id => {
+        const entries = result.evidence.filter(e => e.id === id), item = entries[0];
+        const commit = input.head;
+        if (entries.length !== 1 || item.kind !== 'review' || !item.summary.trim() ||
+            item.commit !== commit || dirname(item.path) !== major.root ||
+            id === 'upstream' && !/^https:\/\/[^/]+\/.+/.test(item.url))
+            throw Error('Missing major upgrade evidence for ' + id);
+        const { file, bytes } = readArtifact(store, item.path);
+        if (!bytes.toString().trim() || bytes.toString() !== result.summary) throw Error('Invalid major evidence file');
+        return file;
+    });
+    return { files, supplemental: false };
+}
+
+/** Reopen the Office worker receipts and artifacts, including at the final merge preflight. */
+export function majorSeal(store: Store, job: TicketJob, step: Step, input: Candidate, qa?: Step) {
+    const review = step.stage === 'major-review', root = step.major!.root;
+    const workers = store.state.workLog?.filter(w => w.id === step.workerId) ?? [], worker = workers[0];
+    if (dirname(root) !== resolve(store.dataRoot, 'ticket-work', job.id) || workers.length !== 1 ||
+        worker.status !== 'completed' || worker.stage !== 'github-' + step.stage || worker.role !== (review ? 'lead' : 'qa') ||
+        !completedExecution(store, worker)) throw Error('Missing completed major assignment');
+    const proof = continuationWorkerProof(store, job, worker, true, root);
+    if (!isDeepStrictEqual(proof.result, step.result) || review && (!qa?.major ||
+        store.state.workLog?.find(w => w.id === qa.workerId)?.claimId === worker.claimId))
+        throw Error('Major review requires a separate assignment and unchanged native result');
+    const { files, supplemental } = majorEvidence(store, step, input);
+    if (!review && !supplemental && job.steps.some(s => s.supplementalQA?.candidate === input.candidate &&
+        s.supplementalQA.claim === worker.claimId))
+        throw Error('Supplemental QA requires its proposal and versioned receipts');
+    return digest([input, worker.id, worker.claimId, proof.files, files, qa?.major?.seal,
+        ...(supplemental ? [supplementalSeal(store, job, input, worker, root)] : [])]);
+}
+
+/** Reopen the reviewer and the exact passing pair that review rejected. Before insertion,
+ * use the whole history. When verifiedAttempts reopens a recorded correction,
+ * recurse only into the steps preceding it so the old seal covers its original history. */
+export function correctionSource(store: Store, job: TicketJob, input: Candidate, entry: Step) {
+    const index = job.steps.indexOf(entry);
+    const prior = { ...job, steps: index < 0 ? job.steps : job.steps.slice(0, index) };
+    const qa = prior.steps.filter(s => s.stage === 'major-checks').at(-1);
+    const attempts = prior.steps.filter(s => s.supplementalQA?.candidate === input.candidate);
+    const last = attempts.at(-1)?.supplementalQA;
+    const worker = store.state.workLog?.find(w => w.id === entry.workerId);
+    const { result } = entry, [finding] = result.findings;
+    if (entry.stage !== 'major-review-gap' || prior.steps.some(s => s.stage === entry.stage && s.result.commit === input.head) ||
+        !qa?.major || qa.major.candidate !== input.candidate || last?.state !== 'passed' || last.worker !== qa.workerId ||
+        !worker || worker.role !== 'lead' || worker.stage !== 'github-major-review' || worker.status !== 'blocked' ||
+        !worker.claimId || last.claim === worker.claimId || !completedExecution(store, worker) ||
+        result.outcome !== 'blocked' || result.commit !== input.head || !result.blocker || result.findings.length !== 1 ||
+        finding.status !== 'open' || !/^(?:[a-z0-9-]+-)?regression-coverage$/.test(finding.id) || !finding.expected.trim() ||
+        result.receipts.length || result.paidRuns || result.resolution || result.prerequisites?.length)
+        throw Error('Missing independent coverage objection to a passing pair');
+    const originRoot = continuationArtifacts(store, worker.id, ['assignment.json'])[0].value.scope.worktree;
+    const proof = continuationWorkerProof(store, job, worker, true, originRoot);
+    if (!isDeepStrictEqual(proof.result, result) || majorSeal(store, prior, qa, input) !== qa.major.seal)
+        throw Error('Reviewed QA evidence changed');
+    return { source: digest([qa.major.seal, worker.id, worker.claimId, proof.files]), originRoot,
+        origin: worker.id, number: attempts.length + 1, candidate: input.candidate };
 }

@@ -88,11 +88,19 @@ The dispatcher still owns execution.
 The [first delivery changes](../journal/2027-01-01-delivery-dependency-cycles.md)
 took 178 of the original 202 files out of static cycles. The
 [closeout and scheduling changes](../journal/2027-01-01-delivery-closeout-cycle.md)
-removed the 13-file group. The remaining 11 files from the original group
-form three triplets (conflict repair, major-upgrade evidence and automation)
-and a pair in conversations. Recompute membership before the next change.
-Start with the conflict-repair triplet. Trace how published draft conflicts
-retain evidence across a retry before deciding whether any rule can move.
+removed the 13-file group. The [last four changes](../journal/2027-01-01-delivery-cycle-completion.md)
+took the remaining 11 files out of cycles. Recompute membership before
+working on another group.
+
+- Use [conflict assessment](../../server/delivery/repairs/conflict-assessment.ts)
+  to classify findings. Recovery still checks the original publication and
+  repair still verifies the evidence for a retry.
+- Keep ordinary and supplemental [major-upgrade verification](../../server/delivery/readiness/major-upgrades/supplemental-evidence.ts)
+  together. Reopening a saved correction verifies the earlier QA seal against
+  the history preceding that correction.
+- Use [automation merge policy](../../server/delivery/readiness/automation-merge-policy.ts)
+  to recheck bot qualification. The merge operation retains the final
+  [write preflight](../../server/delivery/readiness/automation-authority.ts).
 
 Each smaller group becomes part of the baseline on merge. Restoring a
 dependency that joins or grows a cycle fails the check. A new edge between

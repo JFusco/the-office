@@ -4,8 +4,7 @@ import { sanitize } from '../office/security';
 import { ROLE_NAMES, type Role, type TeamMessage } from '../../src/shared';
 import { acceptedGoalReport } from '../leadership/goal-reporting';
 import { queueGoalNotice } from '../leadership/queue-goal-notice';
-import type { Conversations } from './conversations';
-import { GoalChangeSchema, ReplySchema } from './conversations';
+import type { Conversations, GoalChangeSchema, ReplySchema } from './conversations';
 
 export function saveGoals(this: Conversations, changes: z.infer<typeof GoalChangeSchema>[], role: Role, requestId: string, routed = false) {
     if (!routed && role === 'cto' && this.projectOffice) {

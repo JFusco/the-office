@@ -6,6 +6,9 @@ import { stoppedAt } from '../../../../../server/delivery/stopped-card/eligible'
 import { majorCandidate } from '../../../../../server/delivery/readiness/major-upgrades/candidate';
 import { selectionReturn } from '../../../../../server/delivery/readiness/major-upgrades/selection-return';
 import { reviewCorrection } from '../../../../../server/delivery/readiness/major-upgrades/review-correction';
+import { artifact, digest, rootArtifact } from '../../../../../server/store/readback-evidence';
+import { continuationArtifacts, continuationWorkerProof } from '../../../../../server/delivery/recovery/implementation/continuation-evidence';
+import { pairedStage } from '../../../../../server/delivery/readiness/major-upgrades/qa-process';
 import { supplementalFixture } from './fixture';
 
 afterEach(cleanupFakes);
@@ -32,6 +35,28 @@ async function rejected(two: boolean) {
     return { ...f, entry, input };
 }
 
+// Rebuild the stored digests independently of the verifier, before inserting the correction.
+function historicalCorrection({ store, job, input, entry }: Awaited<ReturnType<typeof rejected>>) {
+    const qa = job.steps.at(-1)!, { root, seal } = qa.major!;
+    const log = store.state.workLog!;
+    const worker = log.find(w => w.id === qa.workerId)!;
+    const proof = continuationWorkerProof(store, job, worker, true, root);
+    const files = [artifact(store, resolve(root, 'before.json')), artifact(store, resolve(root, 'after.json')),
+        rootArtifact(root, resolve(root, 'supplemental.json'))];
+    const rows = job.steps.flatMap(s => s.supplementalQA?.candidate === input.candidate ? [s.supplementalQA] : []);
+    expect(rows.map(row => row.state)).toEqual(['failed', 'passed']);
+    const runs = log.filter(w => w.claimId === rows[1].execution && w.stage.startsWith(pairedStage + '-'));
+    expect(runs).toHaveLength(4);
+    const history = digest([rows, runs.map(w => w.id)]);
+    const expected = digest([input, worker.id, worker.claimId, proof.files, files, undefined, history]);
+    expect(seal).toBe(expected);
+
+    const reviewer = log.find(w => w.id === entry.workerId)!;
+    const assignment = continuationArtifacts(store, reviewer.id, ['assignment.json'])[0].value;
+    const review = continuationWorkerProof(store, job, reviewer, true, assignment.scope.worktree);
+    return digest([expected, reviewer.id, reviewer.claimId, review.files]);
+}
+
 test.each(['pass', 'off', 'prior receipt', 'review', 'worker', 'another objection', 'failed correction'])(
     'only one supplemental correction backed by review and the original pair (%s)', async mode => {
         const f = await rejected(mode !== 'another objection'), { store, job, entry, input, live } = f;
@@ -40,7 +65,9 @@ test.each(['pass', 'off', 'prior receipt', 'review', 'worker', 'another objectio
             return expect(selectionReturn(store, job)).toBeUndefined();
         }
         const original = job.steps.at(-1)!.major!;
+        const expectedSource = mode === 'pass' ? historicalCorrection(f) : undefined;
         const step = reviewCorrection(store, job, input, entry);
+        if (mode === 'pass') expect(step.supplementalQA?.source).toBe(expectedSource);
         job.steps.push(step);
         job.stage = 'validate';
         job.status = 'queued';

@@ -7,7 +7,7 @@ import {artifact,rootArtifact,digest} from '../../../store/readback-evidence';
 import {continuationWorkerProof,assertContinuationWorker,continuationWorktree} from '../implementation/continuation-evidence';
 import {claudeExecution,completedExecution} from '../../../workers/worker-completion';
 import {acceptedNativeGate} from './preparation-gates';
-import {conflictFindingClassification} from '../../repairs/conflict-repair';
+import {conflictFindingClassification} from '../../repairs/conflict-assessment';
 import {currentAssignment} from '../../../workers/assignment-context';
 import {deliveryInputSha256} from '../../../github/github-context';
 import {verifyRepairCandidate} from '../../repairs/delivery-repairs';

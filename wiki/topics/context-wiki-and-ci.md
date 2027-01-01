@@ -16,6 +16,9 @@ Review file boundaries by responsibility. File length has no effect on CI.
 The [closeout and admission changes](../journal/2027-01-01-delivery-closeout-cycle.md)
 show how to verify a reduction against the previous commit and check
 on-demand imports separately.
+The [final four delivery changes](../journal/2027-01-01-delivery-cycle-completion.md)
+removed the last cycles in the original 202-file group. Check recursive
+evidence readers against independently reconstructed historical records.
 
 ## Shared code-map refresh
 

@@ -5,7 +5,7 @@ import { assessDeliveryEligibility } from '../../harness/delivery-authority';
 import { readRepo } from '../../intake/dependabot/qualify';
 import { PinCourierCommitHeadMismatch } from '../../intake/dependency-bots/pin-courier';
 import { LINK_RESTORED_AWAITING_OBSERVATION, LinkObservationConflict, linkRepairEpisode, linkWaitCandidate, lostLinkStop, missingNativeLink, verifiedLinkRedo, waitForLink } from './link-wait';
-import { automationMergePolicy } from '../../readiness/automation-merge';
+import { automationMergePolicy } from '../../readiness/automation-merge-policy';
 import { adoptionFor, matchesRedo, redoEffects, restoreRedos, retirePreparation, type RedoPayload } from './ledger';
 import { readBackRedo } from './read-back';
 import { nativeLinked } from './recovery-reader';
