@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2027-01-01-finish-the-original-delivery-cycles-starting-with-conflict-repair-5c343b8b32.md]
+issue: 'https://github.com/jfusco/the-office/issues/2704'
+issues: ['https://github.com/jfusco/the-office/issues/2704']
 ---
 
 # Completing the original delivery cycle cleanup
