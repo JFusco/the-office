@@ -9,13 +9,16 @@ import { z } from 'zod';
 import type { Store } from '../store/store';
 import type { Engine } from '../scheduling/engine';
 import { SlackMessages } from './slack';
+import { noticeState } from './notice-state';
 import type { MergeNotice } from '../../src/shared';
 import { sendGoalNotice } from '../leadership/send-goal-notice';
 import { sendMaintenanceNotice } from '../maintenance/brain/send-maintenance-notice';
 import { channelNoticeAuthorized, queueChannelNotice } from './channel-notice';
 import { shippedSummary, type MergedPR } from './merge-summary';
+
+export { noticeState };
+
 export const NoticeSettings = z.object({ enabled: z.boolean(), recipients: z.enum(['assignee', 'reporter', 'both']), workspace: z.string().trim().min(1).max(100), mappings: z.string().max(6000) }).strict();
-export function noticeState(store: Store) { return store.state.coordination!.notices ??= { policy: { enabled: false, recipients: 'both', workspace: 'Verndale', mappings: '', enabledAt: '' }, entries: [] }; }
 export function configureNotices(store: Store, input: unknown) { const state = noticeState(store), settings = NoticeSettings.parse(input); state.policy = { ...state.policy, ...settings, enabledAt: settings.enabled ? (state.policy.enabled ? state.policy.enabledAt : new Date().toISOString()) : '' }; store.emit('merge-notices-configured', `${store.project.name} merge Slack notices ${settings.enabled ? 'enabled' : 'disabled'}.`, 'pm'); }
 export function queueMergeNotice(store: Store, input: {
     key: string;

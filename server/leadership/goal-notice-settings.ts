@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Store } from '../store/store';
-import { noticeState } from '../conversations/notifications';
+import { noticeState } from '../conversations/notice-state';
 
 const Settings = z.object({ enabled: z.boolean(), targetId: z.string().regex(/^U[A-Z0-9]+$/), targetName: z.string().trim().min(1).max(100), workspaceId: z.string().regex(/^T[A-Z0-9]+$/) }).strict();
 export function configureGoalNotices(store: Store, input: unknown) {

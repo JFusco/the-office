@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MergeNotice } from '../../src/shared';
 import type { Store } from '../store/store';
+import { noticeState } from './notice-state';
 
 /** A channel post for every merge, mentioning a fixed set of people. IDs come from Slack, never a lookup. */
 export const ChannelSettings = z.object({
@@ -11,14 +12,10 @@ export const ChannelSettings = z.object({
     mentionIds: z.array(z.string().trim().regex(/^[UW][A-Z0-9]+$/, 'Slack member IDs start with U or W')).max(20, 'Tag at most 20 people'),
 }).strict();
 
-function notices(store: Store) {
-    return store.state.coordination!.notices ??= { policy: { enabled: false, recipients: 'both', workspace: 'Verndale', mappings: '', enabledAt: '' }, entries: [] };
-}
-
 export function configureChannelNotices(store: Store, input: unknown) {
     const parsed = ChannelSettings.safeParse(input);
     if (!parsed.success) throw new Error(`Invalid merge channel: ${parsed.error.issues.map(issue => issue.message).join('; ')}`);
-    const settings = parsed.data, state = notices(store), old = state.policy.channel;
+    const settings = parsed.data, state = noticeState(store), old = state.policy.channel;
     const mentionIds = [...new Set(settings.mentionIds)];
     if (old && old.enabled === settings.enabled && old.channelId === settings.channelId && old.channelName === settings.channelName && old.workspaceId === settings.workspaceId && JSON.stringify(old.mentionIds) === JSON.stringify(mentionIds)) return;
     state.policy.channel = { ...settings, mentionIds, enabledAt: settings.enabled ? (old?.enabled ? old.enabledAt : store.clock.now().toISOString()) : '', version: crypto.randomUUID() };
@@ -30,7 +27,7 @@ export function configureChannelNotices(store: Store, input: unknown) {
 
 /** One post per merge; queued beside the person notices in the same saved change. */
 export function queueChannelNotice(store: Store, input: { key: string; prUrl: string; mergeCommit: string; mergedAt: string; text: string; deliveryId?: string }) {
-    const state = notices(store), channel = state.policy.channel;
+    const state = noticeState(store), channel = state.policy.channel;
     if (!channel?.enabled || !channel.enabledAt || !Number.isFinite(Date.parse(input.mergedAt)) || Date.parse(input.mergedAt) < Date.parse(channel.enabledAt)) return;
     const event = `${store.project.repository}:${input.prUrl}:${input.mergeCommit}:channel:${channel.channelId}`;
     if (state.entries.some(notice => notice.event === event)) return;

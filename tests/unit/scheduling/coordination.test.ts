@@ -10,6 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Store } from '../../../server/store/store';
+import { savedState } from '../store/saved-state-fixture';
 import { Engine } from '../../../server/scheduling/engine';
 import { projectById, officeCapacity } from '../../../server/office/projects';
 import { Coordinator, checkpointWindow, dueAt } from '../../../server/scheduling/coordination';
@@ -44,6 +45,41 @@ test('checkpoint windows use Eastern wall time, DST and CEC weekdays; activation
     expect(checkpointWindow(checkpoint('cec'), new Date('2026-10-28T14:00:00Z'), '2026-10-28T13:30:00Z').due).toBeUndefined();
     expect(checkpointWindow(checkpoint('brain'), new Date('2026-11-03T23:00:00Z'), '2026-10-28T12:00:00Z').due?.date).toBe('2026-11-03');
 });
+test('only an active tick applies a saved Slack confirmation, without sending', async () => {
+    const execute = vi.fn(async () => { throw new Error('Unexpected command'); });
+    const { store, c, engine } = setup('brain', officeCapacity(), execute);
+    const send = vi.spyOn(engine.agents, 'sendSlack').mockRejectedValue(new Error('Unexpected send'));
+    const at = '2026-10-28T12:01:00Z', permalink = 'https://fixture.slack.com/archives/D123/p1793188860000000';
+    c.state.listener.nextCheckAt = '2026-10-28T12:02:00Z';
+    c.state.notices = {
+        policy: { enabled: false, recipients: 'both', workspace: 'Fixture', mappings: '', enabledAt: '' },
+        entries: [{
+            id: 'notice', event: 'merged', key: 'GH-7', identity: 'user', email: '', text: 'Delivered',
+            prUrl: 'https://example.invalid/pull/7', mergeCommit: 'a'.repeat(40), createdAt: at,
+            status: 'uncertain', detail: 'Waiting',
+        }],
+    };
+    store.state.slackDeliveries = [{
+        id: 'delivery', requestId: 'notice', status: 'confirmed', channelId: 'D123', messageTs: '1793188860.000000',
+        targetType: 'person', targetId: 'U123', targetName: 'Person', workspaceId: 'T123', text: 'Delivered',
+        createdAt: at, updatedAt: at, sessionId: '', error: '', permalink,
+    }];
+    const reconciled = () => store.state.events.filter(event => event.kind === 'notices-reconciled');
+    for (const [enabled, paused] of [[false, false], [true, true]]) {
+        c.state.enabled = enabled;
+        store.state.paused = paused;
+        await c.tick(new Date(at));
+        expect(c.state.notices.entries[0]).toMatchObject({ status: 'uncertain', detail: 'Waiting' });
+        expect(reconciled()).toHaveLength(0);
+    }
+    store.state.paused = false;
+    await c.tick(new Date(at));
+    expect(savedState(store).coordination?.notices?.entries[0]).toMatchObject({ status: 'sent', detail: permalink });
+    expect(reconciled()).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+});
+
 test('daily checkpoints are durable once per date, pause-aware and coalesce missed days', async () => {
     const { c, engine, store } = setup('cec');
     c.readAssignments = async () => [];
