@@ -13,7 +13,7 @@ import { reconcileReadRetries } from './read-retries';
 import { holdReason } from '../office/project-holds';
 import { captureTime } from '../time/time-accounting';
 import { captureCost } from '../telemetry/cost-entries';
-import { reconcileNoticeConfirmations } from '../conversations/notifications';
+import { reconcileNoticeConfirmations } from '../conversations/notice-state';
 import { BrainFollowup } from '../maintenance/brain/brain-followup';
 import type { Coordinator } from './coordination';
 import { checkpointWindow } from './coordination';
