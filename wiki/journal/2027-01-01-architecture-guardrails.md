@@ -25,3 +25,9 @@ validation to historical files. The checker now lets a change remove a stale
 entry. The [fixtures](../../tests/unit/tooling/architecture/compare.test.ts)
 exercise that repair. [Instruction pairing](../../scripts/architecture/instruction-pairs.mjs)
 also runs when the diff contains only Markdown.
+
+The full suite exposed two fixed quota deadlines in the
+[queue fixtures](../../tests/unit/scheduling/office-queue.test.ts). The refresh
+assertion also failed on the unchanged base after midnight UTC on January 1.
+The tests now derive an active hold from the isolated store clock. The
+assertions and provider behavior remain unchanged.

@@ -49,6 +49,7 @@ const stores: Store[] = [], roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); stores.splice(0).forEach(s => s.close()); roots.splice(0).forEach(r => rmSync(r, { recursive: true, force: true })); });
 afterEach(cleanupFakes);
 function store(id: string) { const root = mkdtempSync(resolve(tmpdir(), 'office-queue-')); roots.push(root); const s = new Store(':memory:', projectById(id), root); stores.push(s); return s; }
+const activeQuotaHold = (s: Store) => ({ until: new Date(s.clock.now().getTime() + 60_000).toISOString() });
 function offices(limit = 1) {
     // Exercise the real scheduler with isolated stores, never the live databases.
     const office = Object.create(Offices.prototype) as Offices;
@@ -750,7 +751,7 @@ test('the monitor can return normally on timeout, hold or concurrent polling wit
         if (args[1].includes('actions/runs')) return '{"workflow_runs":[]}';
         if (args[1].includes('actions/workflows')) return '{"workflows":[]}';
         throw new Error('Unexpected read');
-    }, { hold: () => held ? { until: '2027-01-01T00:00:00Z' } : undefined });
+    }, { hold: () => held ? activeQuotaHold(s) : undefined });
     const coordinator = new Coordinator(s, engine, engine.execute);
     vi.spyOn(engine.github, 'board').mockResolvedValue(undefined);
     const action = () => s.state.outbox.find(item => item.id === 'github');
@@ -810,7 +811,7 @@ test.each([
     { holdAt: 'during read', observationThrows: true },
 ])('a claimed poll records coverage with a hold at $holdAt and PR observation throwing=$observationThrows', async ({ holdAt, observationThrows }) => {
     const s = store('cms-field-vocabulary');
-    const hold = { until: '2027-01-01T00:00:00Z' };
+    const hold = activeQuotaHold(s);
     let held = holdAt === 'entry';
     const unexpected = vi.fn(async () => { throw new Error('Unexpected provider call'); });
     const engine = new Engine(s, undefined, undefined, undefined, undefined, unexpected, { hold: () => held ? hold : undefined });
