@@ -248,6 +248,12 @@ and content qualification allow routine Dependabot and Renovate
 PRs to use current-head provider checks and repository rules without an added
 model review or local QA cycle.
 
+For Brain, Office delivery alone merges eligible Pin Courier and retained
+Dependabot PRs. Nightly maintenance observes those merges and respects holds.
+It records unknown attribution when evidence is missing. It keeps attempted
+writes separate and stops for read-back when their outcome is uncertain.
+An open dependency PR alone does not block the native nightly workflow.
+
 Pin Courier majors use a separate review in the same delivery process.
 The shared preset marks the branch with `renovate/office-major-` and the
 GitHub-verified commit with `Office-Update-Type: major`. A mismatch stops

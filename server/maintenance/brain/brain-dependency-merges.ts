@@ -1,7 +1,5 @@
-/**
- * Brain maintenance guidance for dependency updates. Pin Courier (self-hosted Renovate) opens
- * Brain's bump PRs and Renovate merges them itself once checks pass (Brain AGENTS.md step 7),
- * so a merge by pin-courier[bot] is an external merge, never unverified Office work
- * (the-office#43). The CMS vendor workflow and its maintenance-merge rules stay out of Brain.
- */
-export const BRAIN_DEPENDENCY_MERGES = 'Do not use the CMS vendor workflow or its maintenance-merge rules. Pin Courier (pin-courier[bot], renovate/* branches) opens Brain dependency bump PRs and Renovate merges them itself once checks pass, per Brain AGENTS.md step 7: treat such a merge as an external merge, record it as observed in the ledger, and never re-merge, revert, re-verify it as Office work or report it as unverified Office effects.';
+// Brain's Git delivery flow separates dependency delivery from nightly maintenance.
+// Keep this after the historical handover so it also resolves older automerge instructions.
+export const BRAIN_DEPENDENCY_MERGES = `BRAIN DEPENDENCIES: This rule supersedes any retained dependency merge or follow-up instructions. Only Office delivery merges Brain dependency PRs opened by Pin Courier (pin-courier[bot]) or retained Dependabot. Respect Office holds and checks. Do not use the CMS vendor workflow or its maintenance-merge rules.
+During maintenance, only observe these dependency PRs. Never merge, re-merge or revert these dependency PRs, or enable automerge on them. A dependency PR awaiting Office delivery alone does not block nightly completion.
+Reconcile the exact PR, merger and merge commit with Office delivery and run records. Use that evidence, never the PR author, branch name or bot identity alone, to attribute a merge. Record observed merges as observations in the ledger, with unknown attribution when evidence is missing. Observing a merge does not create a write receipt. Preserve receipts for every attempted write by this run. For an unknown outcome set uncertain=true and stop for read-back. Never dismiss unresolved prior writes as external merges.`;
