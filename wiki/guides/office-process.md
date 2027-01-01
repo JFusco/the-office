@@ -3927,6 +3927,10 @@ While the fence is held:
 Only the token that acquired the fence releases it; the stored row keeps a digest, never the token.
 The fence grants no authority and changes no recovery budget.
 
+[Request admission](../../server/scheduling/enqueue-request.ts) checks for
+duplicates and records new requests. The [dispatcher](../../server/scheduling/requests.ts)
+executes admitted work under the scheduler's existing ownership checks.
+
 Each project database keeps an append-only admission journal (`server/store/admission-journal.ts`).
 It records new scheduler claims, effect intents, and queued harness and delivery requests in the
 same transaction as that write and outside the saved state. The journaled writers are

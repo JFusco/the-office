@@ -20,7 +20,7 @@ import { harnessMayMerge } from '../readiness/merge-ceiling';
 import { assertScopeRepairResumeFindings } from '../recovery/scope-repair/scope-repair-resume';
 import { handoffSavedPrerequisites, savedPrerequisiteFindingsResolved, savedPrerequisiteJobEligible } from '../recovery/implementation/saved-prerequisite-handoff';
 import { routeReadyPostConflictPublication } from '../recovery/preparation/post-conflict-preparation';
-import {enqueueRequest} from '../../scheduling/requests';
+import {enqueueRequest} from '../../scheduling/enqueue-request';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import { holdReason } from '../../office/project-holds';
 import { handsOff, harnessDelivers } from '../harness/scope';

@@ -3,7 +3,7 @@ import { retainLesson } from './lesson-history';
 import type { Store } from '../store/store';
 import type { command } from '../workers/process';
 import { easternDay } from '../office/clock';
-import { enqueueRequest } from '../scheduling/requests';
+import { enqueueRequest } from '../scheduling/enqueue-request';
 
 /** Retires the current record, if it still qualifies. */
 function retire(store: Store, lessonId: string, eligible: (lesson: Lesson) => boolean, retiredBy: 'expired' | 'graduated', reason: string): void {

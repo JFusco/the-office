@@ -69,7 +69,7 @@ unscanned files and custom loaders can escape this analysis. The browser names
 checked are `document`, `window`, `location`, `navigator`, `localStorage` and
 `sessionStorage`. A change to compiler resolution needs a matching fixture.
 
-## Delivery imports after Phase 2 began
+## Choosing delivery imports
 
 Import an existing schema or policy from its owner. For example, use
 [stage-result-schema.ts](../../server/workers/stage-result-schema.ts) for worker
@@ -78,13 +78,21 @@ for the receipt check. Use `import type` when only the coordinator type is
 needed. Keep related decisions together. A smaller file or fewer imports
 alone do not justify a new boundary.
 
+Use [closeout receipts](../../server/delivery/closeout/closeout-receipt.ts)
+to match saved evidence, [stage selection](../../server/delivery/pipeline/delivery-next-stage.ts)
+to advance a job and [preparation checks](../../server/delivery/readiness/preparation-checks.ts)
+to decide which findings may wait. Producers that only queue work can use
+[request admission](../../server/scheduling/enqueue-request.ts) directly.
+The dispatcher still owns execution.
+
 The [first delivery changes](../journal/2027-01-01-delivery-dependency-cycles.md)
-took 178 of the original 202 files out of static cycles. The other 24 form
-groups of 13, 3, 3, 3 and 2. Recompute membership before the
-[next change](../plans/2027-01-01-reduce-the-delivery-dependency-cycle-by-importing-from-the-owner-3e30b841b3.md#next-decisions).
-Start with the closeout receipt readers. Preserve historical action labels,
-target matching and the handling of uncertain receipts. Check the public
-exports and exercise the affected recovery paths before comparing the graphs.
+took 178 of the original 202 files out of static cycles. The
+[closeout and scheduling changes](../journal/2027-01-01-delivery-closeout-cycle.md)
+removed the 13-file group. The remaining 11 files from the original group
+form three triplets (conflict repair, major-upgrade evidence and automation)
+and a pair in conversations. Recompute membership before the next change.
+Start with the conflict-repair triplet. Trace how published draft conflicts
+retain evidence across a retry before deciding whether any rule can move.
 
 Each smaller group becomes part of the baseline on merge. Restoring a
 dependency that joins or grows a cycle fails the check. A new edge between

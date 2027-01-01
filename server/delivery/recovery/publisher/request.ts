@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { HarnessRequest } from '../../../../src/shared';
 import { assertFeatureGate } from '../../../features/enrollment-gate';
 import { deliveryInputSha256 } from '../../../github/delivery-inputs';
-import { enqueueRequest } from '../../../scheduling/requests';
+import { enqueueRequest } from '../../../scheduling/enqueue-request';
 import { digest } from '../../../store/readback-evidence';
 import type { Store } from '../../../store/store';
 import { jobMayRun } from '../../../triage/work-authority';
