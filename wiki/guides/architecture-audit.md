@@ -120,6 +120,62 @@ Use these imports when a reader needs only the shared rule.
 | Whether an issue response includes its body | [issue-body.ts](../../server/github/issue-body.ts) | Explicit null counts as present. An omitted body leaves the inventory incomplete. |
 | A typed feature refusal | [feature-error.ts](../../server/features/feature-error.ts) | Recovery still owns classification. Effects still requires an approval binding for enrolled delivery. |
 
+## Review ownership across the project
+
+Start with one decision. Trace where a caller gets its answer, who can
+change that answer and which test proves the outcome. Keep one rule with
+the domain that owns it. Share it when another caller needs the same rule.
+Keep separate actions with different permissions or failure handling
+independent. A cycle can point to an ownership problem. Its presence alone
+does not establish one.
+
+### Organization review on 2027-01-01
+
+At [cca79b83](https://github.com/JFusco/the-office/commit/cca79b8379d7e1f6b3f59997c17efeba830f5a41),
+the three instruction pairs passed. The [server](../../server/AGENTS.md)
+and [UI](../../src/AGENTS.md) maps covered all 23 server and 15 source
+directories with scanned files. The inventory covered 1,767 server files,
+280 files under `src/` and 52 scripts. It found no prohibited names,
+browser-to-server dependencies or checked contract violations. Four
+existing groups had circular imports.
+
+Of 2,010 files with function bodies, 401 lacked a recognized direct unit
+test import. Some have other evidence. For example, the five initiative UI
+files had none, while the [browser scenario](../../tests/browser/initiative.spec.ts)
+exercises pausing and resuming. Of the tests under `tests/unit/ui/`, 53
+sat directly in that folder. Keep cross-cutting checks such as the
+[UI source guard](../../tests/unit/ui/ui-source-guard.test.ts) there.
+Put a domain test in its matching folder, as in
+[work](../../tests/unit/ui/work/provider-observation.test.ts). Check references
+in scripts and guides before relocating an older test.
+
+These are examples traced by hand. Other areas received static checks only.
+
+| Decision | Caller and owner | Evidence and review outcome |
+| --- | --- | --- |
+| Initial notice settings | At the review revision [channel](https://github.com/JFusco/the-office/blob/cca79b8379d7e1f6b3f59997c17efeba830f5a41/server/conversations/channel-notice.ts#L14) and [person](https://github.com/JFusco/the-office/blob/cca79b8379d7e1f6b3f59997c17efeba830f5a41/server/conversations/notifications.ts#L18) settings created the same saved defaults. Goal settings also used the person initializer. | Prioritize [one server initializer](https://github.com/JFusco/the-office/issues/2719). Check [both setup paths](../../tests/unit/conversations/notifications.test.ts) and preserve per-project state. The duplicate detector missed these one-statement functions. Search for creation of the field as well as the function name. |
+| Merge permission | [Stage acceptance](../../server/delivery/pipeline/accept-stage-result.ts) and [operator approval](../../server/delivery/readiness/approve-merge.ts) both use [the policy ceiling](../../server/delivery/readiness/merge-ceiling.ts). | Keep the rule in readiness. [Tests](../../tests/unit/delivery/readiness/merge-ceiling.test.ts) cover a human-only project even with an approval. |
+| Slack workspace shown in settings | [The form](../../src/office/settings/SlackNoticesForm.tsx) reads [the shared policy](../../src/shared.ts) and displays a fallback when absent. | The [settings test](../../tests/unit/ui/settings-panel.test.ts) checks the supplied workspace. When defaults change, also check a missing policy. Displaying a fallback must never authorize a send. |
+| Direct test recognition | [The comparison](../../scripts/architecture/compare.ts) uses imports recognized by [the audit](../../scripts/architecture/audit.ts). | [Fixtures](../../tests/unit/tooling/architecture/compare.test.ts) distinguish a runtime import in an active test from a type import or skipped test. Review the assertions separately. |
+
+### Follow-up priorities
+
+1. Review the common real-path check in [saving QA reports](../../server/qa/save-report.ts)
+   and [validating evidence](../../server/qa/report-evidence.ts). Preserve
+   their separate failure responses and [symlink coverage](../../tests/unit/qa/report-evidence.test.ts).
+2. Keep the rule for clickable URLs consistent across [Azure operations](../../src/work/AzureOperations.tsx),
+   [ticket details](../../src/work/TicketDetail.tsx) and [queue evidence](../../src/work/QueueTicketDetail.tsx).
+   Test the plain text fallback as well as supported links before sharing a component.
+3. Share the paginated marker lookup in [parking](../../server/delivery/parking/park.ts)
+   and [closeout](../../server/delivery/closeout/closeout.ts) when that behavior changes.
+   Each action retains its own guards and write.
+
+Leave [project key compatibility](../../tests/unit/office/ticket-key.test.ts),
+[worker failure handling](../../tests/unit/workers/provider-limit.test.ts)
+and [checkpoint timing](../../tests/unit/scheduling/coordination.test.ts)
+intact. Their import graphs alone do not justify changing the registry,
+error class or schedule.
+
 ## Baseline on 2027-01-01
 
 Measured at [41d95496](https://github.com/JFusco/the-office/commit/41d954965bf2359c88c8143ecc918daddb6100eb)
