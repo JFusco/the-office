@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2027-01-01-break-the-board-and-effects-cycle-in-four-increments-456f73a175.md]
+issue: 'https://github.com/jfusco/the-office/issues/2714'
+issues: ['https://github.com/jfusco/the-office/issues/2714']
 ---
 
 # Separating board recovery from write dispatch
