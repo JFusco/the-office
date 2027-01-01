@@ -1,3 +1,4 @@
+import { instructionEntry } from '../support/instruction-reads';
 import { test, expect, vi } from 'vitest';
 import { Agents } from '../../../../server/workers/agents';
 import { ciFixture, oldHead, plan } from '../../../fixtures/ci-repair';
@@ -13,7 +14,7 @@ function supplyInstructions(delivery: GitHubDelivery, fail?: 'fetch' | 'show') {
     const inner = delivery.execute;
     delivery.execute = (async (program: string, args: string[], options?: any) => {
         if (program === 'git' && args[0] === fail) throw new Error(`synthetic ${fail} failure`);
-        if (program === 'git' && args[0] === 'ls-tree') return `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+        if (program === 'git' && args[0] === 'ls-tree') return instructionEntry(RULES);
         if (program === 'git' && args[0] === 'show') return RULES;
         return inner(program, args, options);
     }) as typeof inner;

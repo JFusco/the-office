@@ -261,6 +261,19 @@ qualification. The Office saves the branch on adoption. Each project admits
 one major at a time. Following majors wait through any CI repair until the
 matching merge has a verified closeout. A verified withdrawal frees the slot.
 
+For major dependency updates, QA, supplemental QA and independent review
+start in Office evidence directories. The Office supplies the target
+project's complete root `AGENTS.md` from the verified base. Codex skips
+automatic project documents there. Read affected subsystem guides at that
+same commit. Keep proposed changes separate from the accepted guidance.
+The assignment remains read-only.
+
+The Office checks supplied root text against the Git blob before dispatch.
+A changed major base or an incomplete read stops the launch. A confirmed
+absence is explicit and cannot be filled from another checkout. When
+reading an additional guide, continue through the last line if a tool
+returns only part of the file. Report any gap before proceeding.
+
 The Outbox explains which earlier PR is holding later major upgrades, even
 if its delivery stopped or never started. A full Pin Courier poll saves a
 new explanation when the evidence changes. The Office reuses a matching open

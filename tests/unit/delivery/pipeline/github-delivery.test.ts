@@ -1,3 +1,4 @@
+import { instructionEntry } from '../support/instruction-reads';
 import { readReviewWait } from '../../../../server/delivery/readiness/review-wait';
 import * as harnessStage from '../../../../server/delivery/harness/run-harness-stage';
 import { assessDeliveryEligibility } from '../../../../server/delivery/harness/delivery-authority';
@@ -48,7 +49,7 @@ function setup(repositoryInstructions: string | null = null) {
         if (args[0] === 'remote') return 'https://github.com/JFusco/brain.git\n';
         if (args[0] === 'fetch') return '';
         if (args[0] === 'ls-tree' && args[1] === pr.base.sha)
-            return repositoryInstructions === null ? '' : `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`;
+            return repositoryInstructions === null ? '' : instructionEntry(repositoryInstructions);
         if (args[0] === 'show' && args[1] === `${pr.base.sha}:AGENTS.md` && repositoryInstructions !== null)
             return repositoryInstructions;
         if (args[0] === 'pr')

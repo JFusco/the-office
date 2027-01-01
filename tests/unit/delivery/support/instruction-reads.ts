@@ -1,4 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { Store } from '../../../../server/store/store';
+
+export function instructionEntry(text: string) {
+    const id = createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+    return `100644 blob ${id}\tAGENTS.md\n`;
+}
 
 /** The AGENTS.md text the synthetic target holds. */
 export const SUPPLIED_AGENTS = '# Synthetic repository instructions\n';
@@ -13,7 +19,7 @@ export function instructionReads(project: Pick<Store['project'], 'repository' | 
         ['remote get-url origin', `https://github.com/${repository}.git\n`],
         [`fetch --no-tags --refmap= --no-prune --no-recurse-submodules --no-write-fetch-head origin +refs/heads/${target}:refs/remotes/origin/${target}`, ''],
         [`rev-parse refs/remotes/origin/${target}`, `${sha}\n`],
-        [`ls-tree ${sha} -- AGENTS.md`, `100644 blob ${'e'.repeat(40)}\tAGENTS.md\n`],
+        [`ls-tree ${sha} -- AGENTS.md`, instructionEntry(SUPPLIED_AGENTS)],
         [`show ${sha}:AGENTS.md`, SUPPLIED_AGENTS],
     ]);
     return (program: string, args: string[]): string | undefined => program === 'git' ? answers.get(args.join(' ')) : undefined;

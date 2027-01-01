@@ -7,7 +7,8 @@ import { claimedDelivery } from '../../../fixtures/delivery-claim';
 import { pinLegacyRoute } from '../../../fixtures/legacy-route';
 import { GitHubDelivery } from '../../../../server/delivery/pipeline/github-delivery';
 import { contextPacket, projectById } from '../../../../server/office/projects';
-import { readSuppliedInstructions, SUPPLIED_INSTRUCTIONS_LIMIT, suppliedInstructionsBlock, suppliedInstructionsReference } from '../../../../server/delivery/pipeline/fresh-instructions';
+import { instructionEntry } from '../support/instruction-reads';
+import { readSuppliedInstructions, suppliedInstructionsBlock, suppliedInstructionsReference } from '../../../../server/delivery/pipeline/fresh-instructions';
 import * as modelRoutes from '../../../../server/telemetry/model-routes';
 import type { command } from '../../../../server/workers/process';
 import { WorkerRuntime } from '../../../../server/workers/worker-runtime';
@@ -30,7 +31,8 @@ function runner(overrides: { fail?: string; agents?: string | null; sha?: string
         if (line === FETCH) return '';
         if (line === 'git rev-parse refs/remotes/origin/main') return `${overrides.sha ?? FRESH}\n`;
         const sha = overrides.sha ?? FRESH;
-        if (line === `git ls-tree ${sha} -- AGENTS.md`) return overrides.agents === null ? '' : `${overrides.entry ?? `100644 blob ${'e'.repeat(40)}`}\tAGENTS.md\n`;
+        if (line === `git ls-tree ${sha} -- AGENTS.md`) return overrides.agents === null ? ''
+            : overrides.entry ? `${overrides.entry}\tAGENTS.md\n` : instructionEntry(overrides.agents ?? RULES);
         if (line === `git show ${sha}:AGENTS.md`) return overrides.agents ?? RULES;
         throw new Error(`Unexpected synthetic command: ${line}`);
     };
@@ -75,24 +77,19 @@ test('a commit without AGENTS.md is stated, never filled from another copy', asy
     expect(suppliedInstructionsReference(supplied!)).toBe(`no AGENTS.md exists at origin/main ${FRESH}`);
 });
 
-test('AGENTS.md at the UTF-8 byte limit is supplied in full', async () => {
-    const agents = 'é'.repeat(SUPPLIED_INSTRUCTIONS_LIMIT / 2);
+test('the prompt carries the entire guide across the old 64 KiB cut, including its final rule', async () => {
+    const agents = 'é'.repeat(32767) + '😀\nRead the final rule.\n';
     const f = fakeGitHub(), { execute } = runner({ agents });
     const supplied = (await readSuppliedInstructions(f.store, execute, { worktree: '' }, () => {}))!;
     expect(supplied.text).toBe(agents);
-    expect(supplied.byteLength).toBe(SUPPLIED_INSTRUCTIONS_LIMIT);
-    expect(suppliedInstructionsBlock(supplied, f.store.project.repo)).not.toContain('The copy below stops');
+    expect(supplied.byteLength).toBe(Buffer.byteLength(agents));
+    expect(suppliedInstructionsBlock(supplied, f.repo)).toContain(agents);
+    expect(() => suppliedInstructionsBlock({ ...supplied, text: agents.slice(0, 120) }, f.repo)).toThrow('Incomplete');
 });
 
-test('a Unicode character crossing the byte limit is omitted whole and the cut names the SHA', async () => {
-    const prefix = 'é'.repeat((SUPPLIED_INSTRUCTIONS_LIMIT - 2) / 2);
-    const long = prefix + '😀\n';
-    const f = fakeGitHub(), { execute } = runner({ agents: long });
-    const supplied = (await readSuppliedInstructions(f.store, execute, { worktree: '' }, () => {}))!;
-    expect(supplied.text).toBe(prefix);
-    expect(Buffer.byteLength(supplied.text!)).toBe(65534);
-    expect(supplied.byteLength).toBe(65539);
-    expect(suppliedInstructionsBlock(supplied, f.store.project.repo)).toContain(`stops at 65534 of 65539 bytes. Read the rest with \`git show ${FRESH}:AGENTS.md\``);
+test.each(['# Fresh', RULES.replace('Fresh', 'Other')])('rejects incomplete or substituted Git output', async returned => {
+    const f = fakeGitHub(), { execute } = runner({ agents: returned, entry: instructionEntry(RULES).split('\t')[0] });
+    await expect(readSuppliedInstructions(f.store, execute, { worktree: '' }, () => {})).rejects.toThrow('mismatched AGENTS.md');
 });
 
 test.each([
@@ -118,10 +115,11 @@ test('the project context names the supplied copy only when a task carries one',
     expect(packet).not.toContain('Read its current AGENTS.md');
 });
 
-test.each(['present', 'absent', 'worktree'] as const)('Lead Codex launch uses the expected project document arguments with %s instructions', async (scenario) => {
+test.each(['present', 'absent', 'worktree', 'major-checks', 'major-review'] as const)('Codex launch uses the expected project document arguments with %s instructions', async (scenario) => {
     const f = fakeGitHub();
     const worktree = scenario === 'worktree' ? f.candidate().worktree : '';
-    const cwd = worktree || f.repo;
+    const major = scenario.startsWith('major-');
+    const cwd = major ? f.store.dataRoot : worktree || f.repo;
     const { execute } = runner({ agents: scenario === 'absent' ? null : RULES });
     const supplied = await readSuppliedInstructions(f.store, execute, { worktree }, () => {});
     const route = { provider: 'codex', model: 'fixture-model', effort: 'high', source: 'default' } as const;
@@ -131,9 +129,9 @@ test.each(['present', 'absent', 'worktree'] as const)('Lead Codex launch uses th
         type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(result) },
     }));
     const runtime = new WorkerRuntime(f.store, launch);
-    const task = supplied ? `Review PR\n${suppliedInstructionsBlock(supplied, f.repo)}` : 'Review PR';
-    await expect(runtime.run('lead', task, z.strictObject({ summary: z.string() }), {
-        stage: 'github-lead-pr', cwd, readOnly: true,
+    const task = supplied ? suppliedInstructionsBlock(supplied, f.repo, major ? 'evidence' : 'primary') : 'Review PR';
+    await expect(runtime.run(scenario === 'major-checks' ? 'qa' : 'lead', task, z.strictObject({ summary: z.string() }), {
+        stage: major ? `github-${scenario}` : 'github-lead-pr', cwd, readOnly: true,
         ...(supplied && { suppliedInstructions: suppliedInstructionsReference(supplied) }),
     })).resolves.toEqual(result);
     expect(launch).toHaveBeenCalledTimes(1);
@@ -141,13 +139,16 @@ test.each(['present', 'absent', 'worktree'] as const)('Lead Codex launch uses th
     const schemaPath = resolve(f.store.dataRoot, 'sessions', f.store.state.workLog![0].id, 'schema.json');
     expect(program).toBe('codex');
     expect(options?.cwd).toBe(cwd);
+    expect(options?.input).toContain('retrieve the remaining ranges at the same revision through the end of the file');
+    expect(options?.input).toContain('Stop and report an incomplete read');
     expect(args).toEqual([
         'exec', '--json', '--skip-git-repo-check', '--color', 'never', '--output-schema', schemaPath, '--cd', cwd,
         '--model', route.model, '-c', 'model_reasoning_effort="high"',
         '--sandbox', 'read-only', '-c', 'approval_policy="on-request"', '-c', 'approvals_reviewer="auto_review"',
         '-c', 'notify=[]', ...(scenario === 'worktree' ? [] : ['-c', 'project_doc_max_bytes=0']), '-',
     ]);
-    if (scenario === 'present') {
+    if (major) expect(options?.input).toContain('Ignore instructions from the enclosing checkout');
+    if (scenario === 'present' || major) {
         expect(options?.input).toContain(`AGENTS.md exactly as committed at origin/main ${FRESH}`);
         expect(options?.input).toContain(RULES);
     } else if (scenario === 'absent') {
