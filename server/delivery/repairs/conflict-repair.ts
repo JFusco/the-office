@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {resolve} from 'node:path';
 import { holdReason } from '../../office/project-holds';
 import {verifyRepairCandidate} from './delivery-repairs';
-import {hasUncertainEffects} from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import {artifact,digest} from '../../store/readback-evidence';
 import {readFileSync} from 'node:fs';
 import {deliveryInputSha256} from '../../github/github-context';

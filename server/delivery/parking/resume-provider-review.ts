@@ -6,7 +6,8 @@ import { activeEffectId, harnessEffect } from '../harness/effect';
 import { harnessDelivers } from '../harness/scope';
 import { cardStatus, projectCards, setCardStatus, statusField } from '../board/project-graphql';
 import { resolveLane } from '../board/move-lane';
-import { hasUncertainEffects, type GitHubDelivery } from '../pipeline/github-delivery';
+import type { GitHubDelivery } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { workKey, type EffectIntent, type TicketJob } from '../../../src/shared';
 
 /** An old harness-created provider wait may return to review; research does not approve its merge. */

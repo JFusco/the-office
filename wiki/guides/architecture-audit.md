@@ -69,6 +69,28 @@ unscanned files and custom loaders can escape this analysis. The browser names
 checked are `document`, `window`, `location`, `navigator`, `localStorage` and
 `sessionStorage`. A change to compiler resolution needs a matching fixture.
 
+## Delivery imports after Phase 2 began
+
+Import an existing schema or policy from its owner. For example, use
+[stage-result-schema.ts](../../server/workers/stage-result-schema.ts) for worker
+result validation and [uncertain-effects.ts](../../server/delivery/pipeline/uncertain-effects.ts)
+for the receipt check. Use `import type` when only the coordinator type is
+needed. Keep related decisions together. A smaller file or fewer imports
+alone do not justify a new boundary.
+
+The [first delivery changes](../journal/2027-01-01-delivery-dependency-cycles.md)
+took 178 of the original 202 files out of static cycles. The other 24 form
+groups of 13, 3, 3, 3 and 2. Recompute membership before the
+[next change](../plans/2027-01-01-reduce-the-delivery-dependency-cycle-by-importing-from-the-owner-3e30b841b3.md#next-decisions).
+Start with the closeout receipt readers. Preserve historical action labels,
+target matching and the handling of uncertain receipts. Check the public
+exports and exercise the affected recovery paths before comparing the graphs.
+
+Each smaller group becomes part of the baseline on merge. Restoring a
+dependency that joins or grows a cycle fails the check. A new edge between
+different members of the same group prompts review. An edge outside a cycle
+can pass without a finding.
+
 ## Baseline on 2027-01-01
 
 Measured at [41d95496](https://github.com/JFusco/the-office/commit/41d954965bf2359c88c8143ecc918daddb6100eb)

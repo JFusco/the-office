@@ -18,7 +18,8 @@ import {refreshDeliveryOwnership} from './delivery-ownership';
 import {recordJobApproach} from '../../pipeline/approach';
 import {workKey,type TicketJob,type StageResult} from '../../../../src/shared';
 import type {Store} from '../../../store/store';
-import {hasUncertainEffects,type GitHubDelivery} from '../../pipeline/github-delivery';
+import type { GitHubDelivery } from '../../pipeline/github-delivery';
+import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import {checkAdoption} from '../../publication/marker-adoption';
 type Ownership={complete:boolean;fresh:boolean;ownership?:{status:string}};
 function requireThat(value:unknown,message:string):asserts value{if(!value)throw new Error(message);}

@@ -5,7 +5,7 @@ import { runtimeRevision } from '../../office/revision';
 import { officeQAEvidenceGap, QA_GATE_REFUSALS } from '../../qa/report-evidence';
 import { withoutReviewAdvisories } from '../findings/review-advisories';
 import { harnessDelivers } from '../harness/scope';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import type { Store } from '../../store/store';
 import { deliveryEffectsSettled } from './delivery-effects-settled';
 import type { StageResult, TicketJob } from '../../../src/shared';

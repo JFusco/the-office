@@ -3,7 +3,7 @@ import { runtimeRevision } from '../../office/revision';
 import { deliveryHumanInputs, deliveryInputSha256 } from '../../github/github-context';
 import { harnessDelivers } from '../harness/scope';
 import { metadataAppliesToHead } from '../publication/metadata-context';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { conflictOnlyAssessment } from '../repairs/conflict-repair';
 import type { Store } from '../../store/store';
 import { deliveryEffectsSettled } from './delivery-effects-settled';

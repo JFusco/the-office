@@ -5,7 +5,7 @@ import { deliveryInputSha256 } from '../../github/github-context';
 import { currentAssignment } from '../../workers/assignment-context';
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessDelivers } from '../harness/scope';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { repairFindingIds, verifyRepairCandidate } from './delivery-repairs';
 import { conflictOnlyAssessment } from './conflict-repair';
 import { ciCheckout, finishCISetup, verifyCIHooks } from './ci-checkout';

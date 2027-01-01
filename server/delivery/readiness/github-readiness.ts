@@ -29,7 +29,7 @@ import { APPROACH_GUIDANCE, recordJobApproach, nextJobStage, reviewInstructions,
 import { command } from '../../workers/process';
 import { containedFile } from '../../jira-azure/workflow';
 import type { GitHubDelivery } from '../pipeline/github-delivery';
-import { hasUncertainEffects, closeoutReceipt } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { holdReason } from '../../office/project-holds';
 import { findingsBlock } from '../findings/advisory';
 import { refreshEligible } from '../repairs/refresh-conflicted';

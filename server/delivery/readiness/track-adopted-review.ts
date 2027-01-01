@@ -1,6 +1,6 @@
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { harnessDelivers } from '../harness/scope';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { workKey } from '../../../src/shared';
 import type { Store } from '../../store/store';
 import type { TicketJob } from '../../../src/shared';

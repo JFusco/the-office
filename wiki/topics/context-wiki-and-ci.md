@@ -10,6 +10,10 @@ Quality classifies the tested revision once. Each PR checks the instruction pair
 
 The unit suite checks malformed GitHub fields directly at the provider reader. Recovery tests exercise one issue and one comment failure on each side of the worker call. Tests for simulated retries advance a fake clock, while the Office HTTP test uses a real socket to check behavior during a stall. [Unit suite maintenance](../journal/2026-11-24-trim-unit-suite.md)
 
+The [delivery import changes](../journal/2027-01-01-delivery-dependency-cycles.md)
+reduced the largest cycle by reusing the existing owners of two rules.
+Review file boundaries by responsibility. File length has no effect on CI.
+
 ## Shared code-map refresh
 
 The shared Graphify map refreshes after mapped source reaches `main`. The

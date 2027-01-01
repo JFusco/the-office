@@ -1,6 +1,6 @@
 import { assertDeliveryMayMutate } from '../harness/guards';
 import { deliveryInputSha256 } from '../../github/github-context';
-import { hasUncertainEffects } from '../pipeline/github-delivery';
+import { hasUncertainEffects } from '../pipeline/uncertain-effects';
 import { currentAssignment } from '../../workers/assignment-context';
 import { harnessDelivers } from '../harness/scope';
 import type { GitHubDelivery } from '../pipeline/github-delivery';

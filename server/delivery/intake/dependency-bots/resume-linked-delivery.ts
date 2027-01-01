@@ -1,4 +1,4 @@
-import { hasUncertainEffects } from '../../pipeline/github-delivery';
+import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
 import type { Store } from '../../../store/store';
 import { workKey, type TicketJob } from '../../../../src/shared';
 
