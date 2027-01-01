@@ -1,6 +1,8 @@
 ---
 topics: [context-wiki-and-ci]
 plans: [2027-01-01-resolve-the-13-file-delivery-cycle-starting-with-closeout-receipts-bfedf199c6.md]
+issue: 'https://github.com/jfusco/the-office/issues/2699'
+issues: ['https://github.com/jfusco/the-office/issues/2699']
 ---
 
 # Delivery readers and request admission
