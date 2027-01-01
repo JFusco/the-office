@@ -14,7 +14,7 @@ import {continuationArtifacts,continuationWorkerProof,continuationNativeReview} 
 import {preparationGateEvidence} from '../preparation/preparation-gates';
 import {workerProfile} from '../../../workers/worker-profiles';
 import {containedFile} from '../../../jira-azure/workflow';
-import {closeoutReceipt} from '../../pipeline/github-delivery';
+import { closeoutReceipt } from '../../closeout/closeout-receipt';
 import type {Store} from '../../../store/store';
 import type {TicketJob,StageResult} from '../../../../src/shared';
 import type {GitHubDelivery} from '../../pipeline/github-delivery';

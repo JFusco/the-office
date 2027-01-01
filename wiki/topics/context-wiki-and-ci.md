@@ -13,6 +13,9 @@ The unit suite checks malformed GitHub fields directly at the provider reader. R
 The [delivery import changes](../journal/2027-01-01-delivery-dependency-cycles.md)
 reduced the largest cycle by reusing the existing owners of two rules.
 Review file boundaries by responsibility. File length has no effect on CI.
+The [closeout and admission changes](../journal/2027-01-01-delivery-closeout-cycle.md)
+show how to verify a reduction against the previous commit and check
+on-demand imports separately.
 
 ## Shared code-map refresh
 

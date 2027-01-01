@@ -36,7 +36,7 @@ import { withRecoveryReader } from '../repairs/bot-redo/recovery-reader';
 import { FreshMergeReview } from '../readiness/refresh-merge-review';
 import { assertFeatureGate } from '../../features/enrollment-gate';
 import { bindDelivery } from '../../features/delivery-binding';
-import { scopeRepairResumeInstruction, scopeRepairResumeNextStage } from '../recovery/scope-repair/scope-repair-resume';
+import { scopeRepairResumeInstruction } from '../recovery/scope-repair/scope-repair-resume';
 import { retireUnstartedDelivery } from '../recovery/retire-unstarted-delivery';
 import { requireSavedPrerequisites } from '../recovery/implementation/saved-prerequisite-handoff';
 import { CurrentChecksFailed, selectedFailureSummary } from '../readiness/current-checks-failed';
@@ -110,27 +110,14 @@ import { runCIRepair } from '../repairs/run-ci-repair';
 import { assertMetadataBinding, metadataAppliesToHead } from '../publication/metadata-context';
 import { assertAttestedSelection, currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
+
+export { deliveryNextStage } from './delivery-next-stage';
 export { hasUncertainEffects };
-export function pendingPreparationCheck(f: StageResult['findings'][number], checksPending = false) {
-    if (['source-acceptance', 'review', 'supporting-references'].includes(f.id))
-        return true; // Content and review gates carry into Lead review; metadata preparation never approves them.
-    if (f.id === 'checks')
-        return checksPending; // Only complete current-head provider observations may defer checks.
-    return false; // Unknown findings block this stage, regardless of narrative wording.
-}
-export function deliveryNextStage(job: TicketJob): TicketJob['stage'] {
-    const resumed = scopeRepairResumeNextStage(job); if (resumed) return resumed;
-    if (job.implementationContinuation?.phase === 'acceptance' && ['review', 'validate'].includes(job.stage)) return job.stage === 'review' ? 'validate' : 'draft';
-    return nextJobStage(job);
-}
+export { closeoutReceipt } from '../closeout/closeout-receipt';
+export { pendingPreparationCheck } from '../readiness/preparation-checks';
+
 // Durable stages share the same Office lane as intake and maintenance. An
 // interrupted writer is never implicitly retried by an observation or restart.
-// Legacy workers used descriptive labels. Accept only the known meanings and
-// canonical targets; live issue, board, comment and Actions checks still gate reconciliation.
-export function closeoutReceipt(result: StageResult, action: string, issueUrl: string, boardUrl: string) {
-    const aliases: Record<string, string> = { 'issue-close': 'Verify issue closure', 'issue-comment': 'Create focused issue closeout comment', 'board-status': 'Verify existing board card status' };
-    return result.receipts.find(r => r.verified && !r.uncertain && (r.id === action || r.action === action || r.action === aliases[action] && (action === 'issue-comment' ? new RegExp(`^${issueUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#issuecomment-\\d+$`).test(r.target) : r.target === (action === 'board-status' ? boardUrl : issueUrl))));
-}
 export class GitHubDelivery {
     constructor(public store: Store, public engine: Engine, public execute: typeof command = command,
         public sessionBridge?: Pick<import('../../workers/session-bridge').SessionBridge, 'refresh' | 'forProject'>) { }

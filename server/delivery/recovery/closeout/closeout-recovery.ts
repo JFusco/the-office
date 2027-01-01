@@ -12,7 +12,7 @@ import {continuationWorkerProof,assertContinuationWorker,continuationWorktree} f
 import {artifact,rootArtifact,digest,sha,ownedPath,terminationObservation} from '../../../store/readback-evidence';
 import {deliveryHumanInputs} from '../../../github/github-context';
 import {verifyRepairCandidate} from '../../repairs/delivery-repairs';
-import {closeoutReceipt} from '../../pipeline/github-delivery';
+import { closeoutReceipt } from '../../closeout/closeout-receipt';
 import {closeoutCheckpoint,closeoutRecoveryCandidate,closeoutProviderEvidence,closeoutScopeVersion,requireCloseout} from './closeout-recovery-evidence';
 import {readCloseoutSupervisionProof} from './closeout-supervision-proof';
 import type {GitHubDelivery} from '../../pipeline/github-delivery';
