@@ -1,4 +1,4 @@
-import {ResultSchema} from '../../workers/agents';
+import {ResultSchema} from '../../workers/stage-result-schema';
 import { holdReason } from '../../office/project-holds';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve,relative,sep} from 'node:path';

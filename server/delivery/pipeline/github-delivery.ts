@@ -87,7 +87,7 @@ import type { DependencyStores } from './dependencies';
 import { stageRole } from './stage-roles';
 import type { TicketJob, StageResult, Role } from '../../../src/shared';
 import { nextJobStage } from './approach';
-import { ResultSchema } from '../../workers/agents';
+import { ResultSchema } from '../../workers/stage-result-schema';
 import { command } from '../../workers/process';
 import { implementationContinuationInstruction } from '../recovery/implementation/prompts/implementation-continuation';
 import { discover, refreshDependencies, routeExisting } from '../intake/pr-discovery';

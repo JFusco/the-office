@@ -11,7 +11,7 @@ import type { Store } from '../../../store/store';
 import type { Engine } from '../../../scheduling/engine';
 import type { TicketJob, StageResult, Role } from '../../../../src/shared';
 import { APPROACH_GUIDANCE, recordJobApproach, nextJobStage, reviewInstructions, acceptConflictRepair } from '../../pipeline/approach';
-import { ResultSchema } from '../../../workers/agents';
+import { ResultSchema } from '../../../workers/stage-result-schema';
 import { command } from '../../../workers/process';
 import { containedFile } from '../../../jira-azure/workflow';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';

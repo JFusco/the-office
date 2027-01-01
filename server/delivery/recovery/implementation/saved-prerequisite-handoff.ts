@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {currentAssignment} from '../../../workers/assignment-context';
 import { holdReason } from '../../../office/project-holds';
 import {continuationWorkerProof,assertContinuationWorker,continuationWorktree} from './continuation-evidence';

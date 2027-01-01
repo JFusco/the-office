@@ -2,7 +2,7 @@ import {homedir} from 'node:os';
 import {resolve} from 'node:path';
 import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {rootArtifact} from '../../../store/readback-evidence';
 import {sanitizeObject} from '../../../office/security';
 import type {StageResult,WorkTime} from '../../../../src/shared';

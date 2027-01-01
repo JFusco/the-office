@@ -2,7 +2,7 @@ import type { ReleaseMarkerReturn } from '../../../src/contracts/release-marker'
 import type { Evidence, StageResult, TicketJob } from '../../../src/shared';
 import { digest } from '../../store/readback-evidence';
 import type { Store } from '../../store/store';
-import { ReleaseMarkerCorrectionResultSchema } from '../../workers/agents';
+import { ReleaseMarkerCorrectionResultSchema } from '../../workers/stage-result-schema';
 import { currentAssignment } from '../../workers/assignment-context';
 import { STAGE_STALL_LIMIT_MS } from '../../workers/stall-limit';
 import type { GitHubDelivery } from '../pipeline/github-delivery';

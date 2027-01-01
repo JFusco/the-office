@@ -2,7 +2,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {currentAssignment} from '../../../workers/assignment-context';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {continuationWorkerProof,assertContinuationWorker,continuationNativeReview,continuationReviewArtifacts} from './continuation-evidence';
 import {negativeTechnicalReview,implementationContinuationDecision} from './implementation-continuation';
 import {recordTechnicalBudget} from '../../../knowledge/record-trigger';

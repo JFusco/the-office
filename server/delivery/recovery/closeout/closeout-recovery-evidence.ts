@@ -8,7 +8,7 @@ import { holdReason } from '../../../office/project-holds';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {artifact,digest,readArtifact,sha,terminationObservation} from '../../../store/readback-evidence';
 import {continuationArtifacts,continuationWorkerProof,continuationNativeReview} from '../implementation/continuation-evidence';
 import {preparationGateEvidence} from '../preparation/preparation-gates';

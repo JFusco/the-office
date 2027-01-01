@@ -19,7 +19,7 @@ import { EffectUncertainError } from '../../../store/effects';
 import { redactEvidence } from '../../../incidents/redact-evidence';
 import { ownedPath, sha } from '../../../store/readback-evidence';
 import { currentAssignment } from '../../../workers/assignment-context';
-import { ResultSchema } from '../../../workers/agents';
+import { ResultSchema } from '../../../workers/stage-result-schema';
 import { STAGE_STALL_LIMIT_MS } from '../../../workers/stall-limit';
 import { assertDeliveryMayMutate } from '../../harness/guards';
 import { majorCandidate, type Candidate } from './candidate';

@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {z} from 'zod';
 import {isDeepStrictEqual} from 'node:util';
 import {currentAssignment} from '../../../workers/assignment-context';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {continuationWorkerProof,assertContinuationWorker,continuationJsonArtifact} from './continuation-evidence';
 import {claudeExecution,completedExecution,offlineNativeEvidence} from '../../../workers/worker-completion';
 import {artifact,rootArtifact,ownedPath,digest,terminationObservation} from '../../../store/readback-evidence';

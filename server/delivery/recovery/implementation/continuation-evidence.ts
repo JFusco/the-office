@@ -1,7 +1,7 @@
 import type { QuotaWriterProof } from '../../../workers/quota/writer-proof';
 import { proveBoundWriter } from '../../../workers/bound-writer-proof';
 import {executionProof} from '../../../workers/worker-completion';
-import {ResultSchema} from '../../../workers/agents';
+import {ResultSchema} from '../../../workers/stage-result-schema';
 import {negativeTechnicalReview} from './implementation-continuation';
 import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync,realpathSync,existsSync,readdirSync} from 'node:fs';
