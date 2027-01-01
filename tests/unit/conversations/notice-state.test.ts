@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'vitest';
 import type { MergeNotice, SlackDelivery } from '../../../src/shared';
 import { configureChannelNotices, queueChannelNotice } from '../../../server/conversations/channel-notice';
-import { configureNotices, noticeState as fromNotifications, reconcileNoticeConfirmations } from '../../../server/conversations/notifications';
-import { noticeState } from '../../../server/conversations/notice-state';
+import { configureNotices, noticeState as fromNotifications } from '../../../server/conversations/notifications';
+import { noticeState, reconcileNoticeConfirmations } from '../../../server/conversations/notice-state';
 import { coordination } from '../../../server/scheduling/coordination';
 import { Store } from '../../../server/store/store';
 import { savedState } from '../store/saved-state-fixture';

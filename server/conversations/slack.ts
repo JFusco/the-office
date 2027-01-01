@@ -1,7 +1,7 @@
 import { settleRequestedSlackReplacement } from './slack/settle-replacement';
 import { coherentSendReceipt } from './slack/send-receipt';
 import { labelIsUrl } from './slack-link-label';
-import { reconcileNoticeConfirmations } from './notifications';
+import { reconcileNoticeConfirmations } from './notice-state';
 import { z } from 'zod';
 import { slackMessageUrl, type SlackDelivery } from '../../src/shared';
 import type { Store } from '../store/store';

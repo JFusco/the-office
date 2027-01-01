@@ -22,6 +22,10 @@ evidence readers against independently reconstructed historical records.
 The [board and Effects changes](../journal/2027-01-01-board-effects-cycle.md)
 show how to remove a cycle while leaving write authorization in place.
 Test each reader with its own rules for settled and unsettled attempts.
+The [notice state change](../journal/2027-01-01-notice-state.md) shows how
+to share saved defaults across settings while keeping receipt matching
+independent of sending. Check short initializers by hand because they can
+fall outside the duplicate detector.
 
 ## Shared code-map refresh
 
