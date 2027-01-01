@@ -160,9 +160,13 @@ These are examples traced by hand. Other areas received static checks only.
 
 ### Follow-up priorities
 
-1. Review the common real-path check in [saving QA reports](../../server/qa/save-report.ts)
-   and [validating evidence](../../server/qa/report-evidence.ts). Preserve
-   their separate failure responses and [symlink coverage](../../tests/unit/qa/report-evidence.test.ts).
+1. [QA report paths](../journal/2027-01-01-qa-report-paths.md) now use
+   [one containment check](../../server/store/artifact-containment.ts).
+   Import it directly for an existing path that must resolve below a root.
+   Keep [report retention](../../server/qa/save-report.ts),
+   [evidence refusals](../../server/qa/report-evidence.ts) and
+   [sign-in record requirements](../../server/qa/sign-in-wait.ts) with
+   their callers. Containment alone does not prove ownership or allow access.
 2. Keep the rule for clickable URLs consistent across [Azure operations](../../src/work/AzureOperations.tsx),
    [ticket details](../../src/work/TicketDetail.tsx) and [queue evidence](../../src/work/QueueTicketDetail.tsx).
    Test the plain text fallback as well as supported links before sharing a component.

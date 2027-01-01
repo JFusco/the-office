@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { readSignInWait, SIGN_IN_WAIT_FILE, SIGN_IN_WAIT_RULE } from '../../../server/qa/sign-in-wait';
@@ -45,6 +45,15 @@ test('nothing is read without a run directory, or from outside the artifact root
     symlinkSync(resolve(other.qaRunDir, SIGN_IN_WAIT_FILE), resolve(linked.qaRunDir, SIGN_IN_WAIT_FILE));
     expect(readSignInWait({ qaRunDir: linked.qaRunDir }, linked.root)).toBeUndefined();
     expect(readSignInWait({ qaRunDir }, root)).toEqual(RECORD);
+});
+
+test('a sign-in record must be a regular file even when its link stays in the run', () => {
+    const { root, qaRunDir } = run(RECORD);
+    const file = resolve(qaRunDir, SIGN_IN_WAIT_FILE), target = resolve(qaRunDir, 'original.json');
+    expect(readSignInWait({ qaRunDir }, root)).toEqual(RECORD);
+    renameSync(file, target);
+    symlinkSync(target, file);
+    expect(readSignInWait({ qaRunDir }, root)).toBeUndefined();
 });
 
 test('the QA assignment tells the worker to write the record', () => {

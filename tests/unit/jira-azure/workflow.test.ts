@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { eligibility, ingest, resultGate, advance, containedFile } from '../../../server/jira-azure/workflow';
+import { containedFile as checkArtifactPath } from '../../../server/store/artifact-containment';
 import { Store, initialSnapshot } from '../../../server/store/store';
 import { LEGACY_JIRA_CONNECTION } from '../../../server/office/config';
 import { projectById } from '../../../server/office/projects';
@@ -41,6 +42,9 @@ describe('durability and ownership',()=>{
   test('event cursor resumes only new observations',()=>{const s=new Store(':memory:');const a=s.emit('test','one');s.emit('test','two');expect(s.replay(a.id).map(e=>e.message)).toEqual(['two']);s.close();});
 });
 describe('local boundaries',()=>{
+  test('workflow callers receive the shared containment check', () => {
+    expect(containedFile).toBe(checkArtifactPath);
+  });
   test('rejects cross-origin commands',()=>{expect(safeOrigin(new Request('http://127.0.0.1:4318/api/commands',{headers:{origin:'https://evil.example'}}))).toBe(false);expect(safeOrigin(new Request('http://127.0.0.1:4318/api/commands',{headers:{origin:'http://127.0.0.1:4318'}}))).toBe(true);});
   test('redacts credentials and does not expose arbitrary files',()=>{expect(sanitize('Bearer secret-token postgres://user:password@host/db')).not.toContain('password');const root=temp();expect(containedFile('/etc/passwd',root)).toBe(false);});
 });

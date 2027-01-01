@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { containedFile } from '../store/artifact-containment';
 import type { StageResult } from '../../src/shared';
-const contained = (path: string, root: string) => !!path && existsSync(path) && existsSync(root) && realpathSync(path).startsWith(realpathSync(root) + sep);
 /** The parsed file, or undefined when it is not JSON. */
 const parsed = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 /** The value as the result schema would hold it: text trimmed. Key order is not compared. */
@@ -20,10 +20,10 @@ export function saveQAReport(result: StageResult, directory: string, root: strin
     if (!result.qa) return;
     if (result.qaRunDir !== directory || !directory.startsWith(resolve(root) + sep)) throw new Error('Office QA report directory changed');
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    if (!contained(directory, root)) throw new Error('Office QA report directory escaped its assignment');
+    if (!containedFile(directory, root)) throw new Error('Office QA report directory escaped its assignment');
     const path = resolve(directory, 'report.json'), bytes = JSON.stringify(result.qa, null, 2);
     if (existsSync(path)) {
-        if (!contained(path, root)) throw new Error('Prior Office QA report retained; do not overwrite or replay it');
+        if (!containedFile(path, root)) throw new Error('Prior Office QA report retained; do not overwrite or replay it');
         const existing = parsed(readFileSync(path, 'utf8'));
         if (JSON.stringify(existing) === JSON.stringify(result.qa)) return;
         const same = isDeepStrictEqual(settled(existing), settled(result.qa));
