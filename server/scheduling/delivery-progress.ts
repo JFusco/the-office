@@ -11,7 +11,7 @@ import { deliveryRetryPending } from '../delivery/attempts/retry-pending';
 import { bindingChanged, queuedRetry } from '../delivery/attempts/retry-binding';
 import { retryableMarkerStop } from '../delivery/attempts/retryable-marker-stop';
 import { waitingForCard } from '../delivery/stopped-card/waiting-for-card';
-import { closeoutReceipt } from '../delivery/pipeline/github-delivery';
+import { closeoutReceipt } from '../delivery/closeout/closeout-receipt';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { repairFreeze } from '../incidents/repair/repair-freeze';
 import type { Store } from '../store/store';

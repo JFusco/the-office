@@ -15,7 +15,8 @@ import { ResultSchema } from '../../../workers/stage-result-schema';
 import { command } from '../../../workers/process';
 import { containedFile } from '../../../jira-azure/workflow';
 import type { GitHubDelivery } from '../../pipeline/github-delivery';
-import { hasUncertainEffects, closeoutReceipt } from '../../pipeline/github-delivery';
+import { hasUncertainEffects } from '../../pipeline/uncertain-effects';
+import { closeoutReceipt } from '../../closeout/closeout-receipt';
 export async function reconcileCloseout(this: GitHubDelivery, key: string) {
     const job = this.jobs.find(j => j.key === key && j.stage === 'closeout');
     let result = job?.steps.filter(s => ['closeout', 'closeout-readback'].includes(s.stage)).at(-1)?.result;

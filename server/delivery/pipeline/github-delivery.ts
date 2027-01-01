@@ -111,6 +111,8 @@ import { assertMetadataBinding, metadataAppliesToHead } from '../publication/met
 import { assertAttestedSelection, currentAttestedRecheck } from '../publication/attested-metadata-state';
 import { verifyAttestedReviewCard } from '../stopped-card/attested-card-readback';
 export { hasUncertainEffects };
+export { closeoutReceipt } from '../closeout/closeout-receipt';
+
 export function pendingPreparationCheck(f: StageResult['findings'][number], checksPending = false) {
     if (['source-acceptance', 'review', 'supporting-references'].includes(f.id))
         return true; // Content and review gates carry into Lead review; metadata preparation never approves them.
@@ -125,12 +127,6 @@ export function deliveryNextStage(job: TicketJob): TicketJob['stage'] {
 }
 // Durable stages share the same Office lane as intake and maintenance. An
 // interrupted writer is never implicitly retried by an observation or restart.
-// Legacy workers used descriptive labels. Accept only the known meanings and
-// canonical targets; live issue, board, comment and Actions checks still gate reconciliation.
-export function closeoutReceipt(result: StageResult, action: string, issueUrl: string, boardUrl: string) {
-    const aliases: Record<string, string> = { 'issue-close': 'Verify issue closure', 'issue-comment': 'Create focused issue closeout comment', 'board-status': 'Verify existing board card status' };
-    return result.receipts.find(r => r.verified && !r.uncertain && (r.id === action || r.action === action || r.action === aliases[action] && (action === 'issue-comment' ? new RegExp(`^${issueUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#issuecomment-\\d+$`).test(r.target) : r.target === (action === 'board-status' ? boardUrl : issueUrl))));
-}
 export class GitHubDelivery {
     constructor(public store: Store, public engine: Engine, public execute: typeof command = command,
         public sessionBridge?: Pick<import('../../workers/session-bridge').SessionBridge, 'refresh' | 'forProject'>) { }

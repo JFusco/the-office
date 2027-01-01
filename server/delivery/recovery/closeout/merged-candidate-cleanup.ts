@@ -12,7 +12,7 @@ import {deliveryHumanInputs} from '../../../github/github-context';
 import {verifyRepairCandidate} from '../../repairs/delivery-repairs';
 import {assertCoreCloseoutCoverage,closeoutClaim,type CloseoutOwnership} from './closeout-recovery';
 import {closeoutProviderEvidence,closeoutScopeVersion,requireCloseout} from './closeout-recovery-evidence';
-import {closeoutReceipt} from '../../pipeline/github-delivery';
+import { closeoutReceipt } from '../../closeout/closeout-receipt';
 import {finishVerifiedCloseout} from './github-closeout';
 import type {GitHubDelivery} from '../../pipeline/github-delivery';
 import {workKey} from '../../../../src/shared';
