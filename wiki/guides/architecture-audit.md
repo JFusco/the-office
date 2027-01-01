@@ -30,6 +30,10 @@ to the source. Explain it in the PR. A redundant entry, missing file or broken
 path fails. Remove the entry when the module gains a direct test. There is no
 blanket exemption for a directory.
 
+Launching a worker or subprocess does not establish an import path. Keep a new
+entry point to top-level wiring, pass in handlers from an importable module
+and test those handlers directly. Retain a process test for startup and wiring.
+
 The [Quality workflow](../../.github/workflows/quality.yml) checks instruction
 pairs even on documentation changes. For code, its architecture job compares
 the checked-out PR merge with its first parent. It runs even when prior build
@@ -78,6 +82,25 @@ are never used as permanent allowances.
 | Explicit `any` annotations and assertions | 635 occurrences in 189 files |
 | Repeated bodies | One pair of exact matches with at least three statements and 150 characters |
 | Literal write candidates | 27 Git or GitHub operations and three Office CLI requests |
+
+### Interpreting the 403 test findings
+
+Following recognized imports from tests reached 363 of these files indirectly.
+A path through a large cycle may exist even when a test never calls the module.
+The remaining 40 include 16 UI files, 17 scripts and seven server files.
+Browser scenarios and CLI invocations need separate inspection.
+
+Six of the seven server files have relevant tests outside the import graph.
+[Startup](../../tests/unit/office/runtime-startup.test.ts) exercises the entry
+point and service lock. [CLI requests](../../tests/unit/conversations/recheck-cli.test.ts)
+and [CMS handoff](../../tests/unit/office/http/cms-source-handoff-cli.test.ts)
+exercise both command paths. [Thread messages](../../tests/unit/workers/session-context-thread.test.ts)
+and [document extraction](../../tests/unit/knowledge/artifacts/extraction.test.ts)
+exercise the worker and extraction child. The remaining
+[CMS handover script](../../server/office/handover-cms.ts) names a single
+project and an absolute local path. It performs file writes on load. Confirm
+its current owner and use before changing it. Avoid importing it in a test
+against a real home directory.
 
 ### Findings to act on when touching these paths
 
