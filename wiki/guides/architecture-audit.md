@@ -107,6 +107,19 @@ dependency that joins or grows a cycle fails the check. A new edge between
 different members of the same group prompts review. An edge outside a cycle
 can pass without a finding.
 
+## Board reads and Effects
+
+The [board and Effects changes](../journal/2027-01-01-board-effects-cycle.md)
+keep registration, dispatch and verification with their existing owners.
+Use these imports when a reader needs only the shared rule.
+
+| Need | Import from | Boundary |
+| --- | --- | --- |
+| A lane operation and its exact card key | [lane-operation.ts](../../server/delivery/board/lane-operation.ts) | The lane writer still checks authority and moves the card. |
+| The current harness attempt ID | [active-effect-id.ts](../../server/delivery/harness/active-effect-id.ts) | The lookup grants no retry permission. |
+| Whether an issue response includes its body | [issue-body.ts](../../server/github/issue-body.ts) | Explicit null counts as present. An omitted body leaves the inventory incomplete. |
+| A typed feature refusal | [feature-error.ts](../../server/features/feature-error.ts) | Recovery still owns classification. Effects still requires an approval binding for enrolled delivery. |
+
 ## Baseline on 2027-01-01
 
 Measured at [41d95496](https://github.com/JFusco/the-office/commit/41d954965bf2359c88c8143ecc918daddb6100eb)

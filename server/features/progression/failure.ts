@@ -1,12 +1,11 @@
+import { FeatureError } from '../feature-error';
 import { ZodError } from 'zod';
 import { CommandFailure } from '../../workers/process';
 import { EffectUncertainError } from '../../store/effects';
 import type { FeatureWait } from '../../../src/contracts/features';
 
-export type FeatureErrorCode = 'source-unavailable' | 'review-state' | 'stale-round' | 'revision-change' | 'changed-precondition' | 'invalid-content' | 'unsupported' | 'ownership' | 'stale-command' | 'harness-action-required' | 'policy-disabled';
-export class FeatureError extends Error {
-    constructor(public code: FeatureErrorCode, message: string) { super(message); }
-}
+export { FeatureError, type FeatureErrorCode } from '../feature-error';
+
 export type RecoveryDecision = { kind: 'wait'; wait: FeatureWait } | { kind: 'retry'; diagnostic: boolean } | { kind: 'rework' } | { kind: 'question' } | { kind: 'reconcile' };
 /** State takes precedence over error text. An uncertain write never becomes a retry. */
 export function classifyFeatureFailure(error: unknown, state: { uncertainEffect: boolean; liveProcesses: boolean; paused: boolean; replaySafe: boolean }): RecoveryDecision {

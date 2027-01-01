@@ -19,6 +19,9 @@ on-demand imports separately.
 The [final four delivery changes](../journal/2027-01-01-delivery-cycle-completion.md)
 removed the last cycles in the original 202-file group. Check recursive
 evidence readers against independently reconstructed historical records.
+The [board and Effects changes](../journal/2027-01-01-board-effects-cycle.md)
+show how to remove a cycle while leaving write authorization in place.
+Test each reader with its own rules for settled and unsettled attempts.
 
 ## Shared code-map refresh
 

@@ -1,7 +1,7 @@
 import type { TicketJob } from '../../src/shared';
 import { FEATURE_PLANNING } from '../office/config';
 import { featurePolicy } from './progression/policy';
-import { FeatureError } from './progression/failure';
+import { FeatureError } from './feature-error';
 import { improvementIntakeGate } from '../knowledge/improvement-intake-gate';
 import type { Feature, FeatureApproval, FeatureBinding } from '../../src/contracts/features';
 import type { Store } from '../store/store';
