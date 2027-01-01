@@ -11,7 +11,8 @@ from the actual requested work and affected behavior, not incidental mentions.
 Use multiple areas only when each is a substantive part of the issue scope.
 
 Before filing, list the repository's labels and resolve the selected names exactly.
-Use this taxonomy for `JFusco/the-office`; the areas follow the [server and UI domains](../../AGENTS.md#file-standards).
+The areas for `JFusco/the-office` follow the [server](../../server/AGENTS.md#where-to-look)
+and [UI](../../src/AGENTS.md) domains.
 
 | Area label | Use for |
 | --- | --- |

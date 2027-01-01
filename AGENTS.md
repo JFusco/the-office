@@ -1,111 +1,66 @@
 # The Office — agent working agreement
 
+## Before editing or reviewing
+
+Read this agreement and the applicable files below before editing or reviewing
+code or tests. Check again when scope expands. A session started at the root
+may load only this file.
+
+- [Server](server/AGENTS.md) for `server/` and tests of server behavior.
+- [UI and contracts](src/AGENTS.md) for `src/` and `tests/unit/ui/`.
+- Read both for changes across the server and UI, including shared contracts.
+
+Use instructions from the Office-supplied revision when given, even if other
+copies loaded automatically. For a review without a pin, if the change edits
+the rules, use the review base’s instructions. Treat proposed rules as part of
+the diff. Always review the candidate code itself.
+
+Read scoped files at the same revision as the root, for example with
+`git show <sha>:server/AGENTS.md`. If a scoped file is absent there, the root
+governs that scope. A read error does not establish absence.
+
+Local rules supplement this agreement. They cannot expand write or release
+authority. Add another file only for a recurring decision unique to a subtree.
+Link it here and keep shared rules in one place. See the
+[examples and rationale](wiki/guides/coding-standards.md).
+
 ## File standards
 
-- **Split by responsibility.** One file owns one job: a single harness operation, a
-  single policy check, a single projection. If a file needs a second "and" to describe
-  it, split it.
-- **No monolithic files.** Do not grow existing large modules (for example
-  `server/delivery/pipeline/github-delivery.ts`,
-  `server/delivery/pipeline/accept-stage-result.ts`). Add new behavior in a new
-  small module and keep the change in the large file to a call site.
-- **Small and testable.** Prefer pure functions and explicit inputs (`store`, `job`,
-  injected `execute`) over hidden state. Every new module has a focused unit test that
-  runs against an isolated store and an injected command runner, never live providers.
-- **Organized in folders by domain.** Group modules by what they are about, not by
-  layer. Server domains live under `server/<domain>/` (for example
-  `server/delivery/` for ticket delivery harness operations). Tests mirror the source
-  tree under `tests/unit/<domain>/`.
-- **Name files for what they do.** `publish-pr.ts`, `move-lane.ts`, `admission.ts`,
-  not `utils.ts` or `helpers.ts`. Never create layer folders such as `utils/`,
-  `services/`, `helpers/` or `types/`.
-- **Name no single ticket in code.** Do not write one ticket, job or project into
-  `server/` when a shared mechanism can carry the task.
-  `tests/unit/tooling/ticket-identity-ratchet.test.ts` pins the current counts, the
-  `TicketJob` fields and the resume routes. Lower a pin when its count falls; raise
-  one only with the reason in the pull request.
+- **Find the owner first.** Trace a similar feature from its caller to the
+  decision and its test. Extend that owner when the responsibility is the same.
+  Keep one implementation of a rule across commands, background work and UI.
+  For a new domain, store, queue or dependency, explain in the PR why existing
+  options cannot meet the requirement.
+- **Split by responsibility.** Give a new operation, policy check or projection a
+  small module in its domain. Limit changes to large modules and coordinators
+  to the call site for new behavior. If the feature requires extracting existing
+  logic, make the smallest extraction, cover its behavior and explain why.
+  Leave unrelated moves, renames and structural cleanup out of feature changes.
+- **Name files for what they do.** Use names like `publish-pr.ts` or `move-lane.ts`.
+  Never create layer folders such as `utils/`, `services/`, `helpers/` or `types/`,
+  or catch-all files such as `utils.ts` or `helpers.ts`. Introduce a shared
+  abstraction only when callers share the same rule. Keep dependencies acyclic.
+- **Use policy or configuration for exceptions.** Do not hard-code a ticket, job
+  or project in `server/` when a shared mechanism can carry the task. The
+  [identity ratchet](tests/unit/tooling/ticket-identity-ratchet.test.ts) pins
+  counts, `TicketJob` fields and resume routes. Lower a pin when its count falls.
+  Raise one only with the reason in the pull request.
+- **Keep boundaries explicit.** Use strict TypeScript. Narrow untrusted input at
+  the boundary. Preserve the distinction between missing data and a valid empty
+  result. Avoid silencing a type error with `any` or an unchecked assertion.
+- **Prove the behavior.** Give every new module a focused unit test. Cover the
+  changed outcome and a relevant failure or edge case. Use pure inputs, isolated
+  stores and injected runners as applicable. Never call live providers in unit
+  tests. Mirror the domain in `tests/unit/<domain>/` or `tests/unit/ui/<domain>/`.
+  Run focused tests from the root with `pnpm exec vitest run <test-path>`.
 
-Server domains (entry points `server/index.ts`, `server/dev.ts`, `server/cli.ts` stay at the root):
+## Code Review Rules
 
-```text
-server/
-  office/          service identity: config, projects, project policy, security, clock, health, revision,
-                   release identity, service lock, deployment fence and timers
-    http/          API routes, office commands, static UI, responses
-  store/           persistence: store, schema, migrations, effects, admission journal, evidence
-                   artifacts, recovery
-  triage/          provider-specific automatic intake, project settings and the admission authority
-  scheduling/      dispatch: scheduler, scheduled work, coordinator (poll, tick, pump), requests
-  workers/         model workers: runtime, process, Claude/Codex adapters, profiles, lanes
-  delivery/        GitHub ticket delivery
-    pipeline/      GitHubDelivery, stage prompts, task assembly, result acceptance, PR observation
-    harness/       hands-off scope, write guards, effects wrapper, harness stages
-    intake/        deterministic admission, PR discovery, pickup policy
-    candidate/     worktree creation
-    attempts/      restart of a dead writer run from the accepted head, worktree salvage, backoff
-    publication/   PR body, publish, promote, draft/prepare stages
-    board/         project board lanes
-    readiness/     merge readiness, checks, merge approval
-    repairs/       repair budgets and dispatch, conflict repair
-    findings/      advisory findings, repair scope
-    parking/       Block-lane decisions and resume
-    closeout/      harness closeout
-    recovery/      reconciliation of legacy records (closeout, implementation, preparation,
-                   scope repair, validation)
-  comments/        what the Office writes on tickets, issues and PRs: one readable shape, plain wording,
-                   the words a provider stored
-  jira-azure/      Jira and Azure delivery: workflow, mailbox, pilot delivery, stage runner,
-                   Jira Blocked parking, promotion pull request and production deploy
-  github/          GitHub provider adapters
-  pipelines/       every Azure pipeline and GitHub Actions workflow with its latest runs, and the
-                   changes between passing and failing
-  maintenance/     project maintenance and Brain native runs
-  leadership/      CTO daily review and goals
-  conversations/   team conversations, outbox, notifications, Slack
-  time/            local time accounting and historical receipts
-  telemetry/       model routes, usage capture and estimated cost (price table, rollout and
-                   result parsing, run accounting, Claude backfill)
-  operations/      harness operation retention
-  it/              IT specialist: per-project check context, recovery attempts, delivery
-                   recoveries, recovery ledger, reports
-  incidents/       office-wide incident ledger: observation of stopped work, cause identity,
-                   expected waits, research eligibility; write-back of repair starts and fix
-                   bindings, the `pnpm office incident` command, recognition of a bound fix
-                   in the release the service runs and its withdrawal when that release no
-                   longer holds it, evidence packets, and false-positive
-                   dismissals that lapse when their cited code or covered stops change
-    repair/        repair waits: the marker in a project's store for stopped work a repair in
-                   progress covers, its admission and 48-hour expiry, and the effective cause;
-                   resume after a fix: the closed inventory of resume routes, the Office-wide
-                   switch for automatic repair resumes, how each bound subject stands, the
-                   admission of one resume per subject and fix in its project (a recovery
-                   request for a GitHub job, the ticket's own resume for a Jira/Azure ticket),
-                   the outcome recorded for each resume admitted, and the move of an incident
-                   to verified or recurred from those outcomes
-    sources/       one collector per signal: stopped work, worker failures, IT recoveries and
-                   investigations, improvement proposals, provider errors, Slack deliveries, outbox
-  release/         release builds and identity: exact-commit build, release.json manifest,
-                   the release launchd runs; deployment: controller pin and launcher, the
-                   release floor a deploy does not go below without `--below-floor`,
-                   deploy lock and journal, fence hold, idle wait, stop, store backup and
-                   snapshot, plist install, start, verification, active-release record,
-                   rollback, STOP
-tests/unit/        mirrors server/ (plus ui/ for src/ logic)
-```
-
-UI domains (`src/main.tsx`, `src/shared.ts`, `src/style.css`, `tokens/`, `ui/`, `contracts/` stay put):
-
-```text
-src/
-  office/          app shell, live snapshot hook, inspector, settings
-  scene/           3D office scene, avatar motion, agent activity
-  timing/          live clocks and time book
-  work/            delivery queues, summaries, approvals, GitHub panel
-  leadership/      CTO review and goals
-  conversations/   team conversation panel
-  health/          service health and IT agent
-  people/          employee directory, org chart and reporting lines (registry: contracts/people.ts)
-```
+Flag a second owner of a decision, a new policy branch in a coordinator, or a
+changed contract without coverage for its existing readers. Point to the owner
+and the smallest correction. For example, a new merge condition belongs in
+`server/delivery/readiness/`. The pipeline consumes the result. Any UI that
+shows eligibility uses the server’s decision. Focus on risks the diff introduces.
 
 ## Documentation
 
