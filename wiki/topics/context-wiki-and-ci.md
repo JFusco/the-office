@@ -26,6 +26,9 @@ The [notice state change](../journal/2027-01-01-notice-state.md) shows how
 to share saved defaults across settings while keeping receipt matching
 independent of sending. Check short initializers by hand because they can
 fall outside the duplicate detector.
+The [QA report change](../journal/2027-01-01-qa-report-paths.md) shares one
+path check across callers. Test matching report bytes on both sides of the
+root to distinguish a path refusal from a content mismatch.
 
 ## Shared code-map refresh
 

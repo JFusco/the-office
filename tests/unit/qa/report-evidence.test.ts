@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { StageResult, WorkApproach } from '../../../src/shared';
@@ -17,6 +17,59 @@ function fixture(browser=false) {
 test('accepts exact-head complete independent coverage and refuses overwriting a prior report',()=>{
     const f=fixture();expect(f.gap()).toContain('missing');f.save();expect(f.gap()).toBe('');f.save();f.r.qa!.nextAction='Changed';expect(()=>f.save()).toThrow('Prior Office QA');
 });
+test('a mismatched assignment is refused before the report directory is created', () => {
+    const f = fixture();
+    f.r.qaRunDir = resolve(f.root, 'other');
+    expect(f.save).toThrow('Office QA report directory changed');
+    expect(existsSync(f.directory)).toBe(false);
+});
+
+test.each(['inside', 'outside'])('a matching report linked %s the artifact root keeps its original bytes', location => {
+    const f = fixture(), targetRoot = location === 'inside' ? f.root : fixture().root;
+    const path = resolve(f.directory, 'report.json'), target = resolve(targetRoot, 'saved.json');
+    const bytes = JSON.stringify(f.r.qa);
+    mkdirSync(f.directory, { recursive: true });
+    writeFileSync(target, bytes);
+    symlinkSync(target, path);
+
+    if (location === 'inside') {
+        f.save();
+        expect(f.gap()).toBe('');
+    } else {
+        expect(f.save).toThrow('Prior Office QA report retained; do not overwrite or replay it');
+        expect(f.gap()).toBe('Saved Office QA report is missing');
+    }
+    expect(readlinkSync(path)).toBe(target);
+    expect(readFileSync(target, 'utf8')).toBe(bytes);
+});
+
+test('saving through a dangling report link never creates its target', () => {
+    const f = fixture(), target = resolve(fixture().root, 'missing.json');
+    const path = resolve(f.directory, 'report.json');
+    mkdirSync(f.directory, { recursive: true });
+    symlinkSync(target, path);
+    expect(f.save).toThrow();
+    expect(readlinkSync(path)).toBe(target);
+    expect(existsSync(target)).toBe(false);
+});
+
+test('case evidence and focused output must each belong to this assignment', () => {
+    const f = fixture(), outside = fixture().r.evidence[0].path;
+    f.save();
+    const evidence = f.r.evidence[0], original = evidence.path;
+    evidence.path = outside;
+    expect(f.gap()).toBe('Each QA case needs saved current-head evidence');
+
+    // Both cases now have valid evidence. Only the separate check output is outside.
+    evidence.path = original;
+    evidence.kind = 'review';
+    const checks = { ...evidence, id: 'output', kind: 'checks' as const, path: outside };
+    f.r.evidence.push(checks);
+    expect(f.gap()).toBe('Saved focused check output is required');
+    checks.path = original;
+    expect(f.gap()).toBe('');
+});
+
 test.each(['blocked','failed','not-tested'] as const)('does not turn %s coverage into a pass',status=>{const f=fixture();f.r.qa!.cases[0].status=status;f.save();expect(f.gap()).toContain('untested');});
 test('setup block names owner/action; omission, missing evidence and changed identities cannot pass',()=>{
     const f=fixture();f.r.qa!.setup.status='blocked';f.r.qa!.setup.nextAction='Sign in to the visible browser';f.save();expect(f.gap()).toContain('Setup needed: Sign in');
@@ -25,7 +78,12 @@ test('setup block names owner/action; omission, missing evidence and changed ide
 test('browser passes need actual browser, actor, ownership and saved screenshot in addition to checks',()=>{
     const f=fixture(true);f.save();expect(f.gap()).toContain('browser');
     const g=fixture(true);g.r.qa!.setup={...g.r.qa!.setup,url:'http://127.0.0.1:3000',actor:'Synthetic test actor',resources:['Synthetic owned resource']};
-    g.r.evidence.push({...g.r.evidence[0],id:'browser',kind:'browser',url:g.r.qa!.setup.url},{...g.r.evidence[0],id:'png',kind:'screenshot'});g.save();expect(g.gap()).toBe('');
+    const screenshot = { ...g.r.evidence[0], id: 'png', kind: 'screenshot' as const };
+    g.r.evidence.push({ ...g.r.evidence[0], id: 'browser', kind: 'browser', url: g.r.qa!.setup.url }, screenshot);
+    g.save();
+    expect(g.gap()).toBe('');
+    screenshot.path = fixture().r.evidence[0].path;
+    expect(g.gap()).toBe('Real browser, actor, resource and screenshot evidence is required');
 });
 test('a browser observation inside the application the setup names counts; one on another origin does not',()=>{
     const make=(url:string)=>{const g=fixture(true);g.r.qa!.setup={...g.r.qa!.setup,url:'http://127.0.0.1:3000',actor:'Synthetic test actor',resources:['Synthetic owned resource']};

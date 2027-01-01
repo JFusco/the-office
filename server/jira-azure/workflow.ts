@@ -3,8 +3,9 @@ import { officeQAEvidenceGap } from '../qa/report-evidence';
 import { applyIntakeObservation } from './intake-observation';
 import { externalPlanGap } from '../features/jira-plan-gate';
 import { MISSING_INTAKE, reconcileMailbox } from './reconcile-mailbox';
-import { existsSync, realpathSync, readFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { containedFile } from '../store/artifact-containment';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { holdReason } from '../office/project-holds';
 import { jiraBinding } from '../office/project-bindings';
 import { validTicket } from '../office/ticket-key';
@@ -63,12 +64,7 @@ export function ingest(project: OfficeProject, state: OfficeSnapshot, incoming: 
         }
 }
 export function nextStage(stage: Stage): Stage { return STAGES[Math.min(STAGES.indexOf(stage) + 1, STAGES.length - 1)]; }
-export function containedFile(path: string, root: string) {
-    if (!path || !existsSync(path) || !existsSync(root))
-        return false;
-    const p = realpathSync(path), r = realpathSync(root);
-    return p.startsWith(r + sep);
-}
+export { containedFile };
 export function resultGate(t: Ticket, stage: Stage, r: StageResult, artifactRoot: string): string {
     return stageResultGap(t, stage, r, artifactRoot, true);
 }
