@@ -1,7 +1,7 @@
 import { officeUrl, type OfficeSnapshot, type TicketJob } from '../shared';
 import { Section, SectionTitle, TextLink } from '../ui';
 import { currentJob } from './timeline/ticket-progress';
-import { Link } from './TicketDetail';
+import { WorkLink } from './WorkLink';
 import { pmQueueItems } from './pm-queue';
 
 export function queueTicketRecord(snapshot: OfficeSnapshot, key: string) {
@@ -41,6 +41,6 @@ export function QueueTicketDetail({ job }: { job?: TicketJob }) {
   if (!job?.prUrl) return null;
   return <Section>
     <SectionTitle className="mb-3">Pull request</SectionTitle>
-    <Link url={job.prUrl}>PR #{job.pr}</Link>
+    <WorkLink url={job.prUrl}>PR #{job.pr}</WorkLink>
   </Section>;
 }

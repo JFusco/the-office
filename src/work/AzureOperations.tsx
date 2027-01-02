@@ -3,7 +3,7 @@ import { azureInventoryMatchesProject, azureReadMatchesProject } from '../shared
 import { officeTime } from '../contracts/office-time';
 import { pipelineHeadline, pipelineRows } from './pipeline-view';
 import { PanelHeader } from '../ui/PanelHeader';
-import { ExternalLink, GitPullRequest, AlertCircle } from '../ui/icons';
+import { GitPullRequest, AlertCircle } from '../ui/icons';
 import {
   Button,
   Card,
@@ -13,26 +13,16 @@ import {
   SectionTitle,
   StatusDot,
   Tag,
-  TextLink,
   cx,
   mutedCopy,
   noticeIcon,
 } from '../ui';
 import { PipelineList } from './PipelineList';
+import { WorkLink } from './WorkLink';
 import { PipelineTiming } from '../timing/TimeBook';
 import { DrawerTopic } from '../office/drawer/DrawerTopic';
 import type { InspectorProps } from '../office/drawer/inspector-props';
 const pipelineHeader = 'flex flex-wrap items-start justify-between gap-2.5';
-function Link({ url, children }: { url: string; children: React.ReactNode }) {
-  return /^https:\/\//.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url) ? (
-    <TextLink href={url} target="_blank" rel="noreferrer">
-      {children}
-      <ExternalLink size={12} />
-    </TextLink>
-  ) : (
-    <span>{children}</span>
-  );
-}
 export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
   const notice = providerNotice(snapshot);
   const matches = azureInventoryMatchesProject(snapshot);
@@ -86,7 +76,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
                 </Tag>
               </div>
               <div className="self-start text-10">
-                <Link url={b.url}>Build {b.id}</Link>
+                <WorkLink url={b.url}>Build {b.id}</WorkLink>
               </div>
               <small className="block text-8 leading-relaxed text-card-detail">
                 {b.branch.replace('refs/heads/', '')}
@@ -103,7 +93,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
           {prs.slice(0, 10).map((p) => (
             <Card key={p.id}>
               <div className={pipelineHeader}>
-                <Link url={p.url}>PR {p.id}</Link>
+                <WorkLink url={p.url}>PR {p.id}</WorkLink>
                 <Tag>{p.draft ? 'Draft' : p.status}</Tag>
               </div>
               <h4 className="text-11 leading-relaxed font-semibold">{p.title}</h4>
@@ -131,7 +121,7 @@ export function AzureOperations({ snapshot, act, busy }: InspectorProps) {
               <Card key={d.environment}>
                 <strong className="text-11 leading-relaxed">{d.environment}</strong>
                 <div className="self-start text-10">
-                  <Link url={d.url}>Open application</Link>
+                  <WorkLink url={d.url}>Open application</WorkLink>
                 </div>
               </Card>
             ))
