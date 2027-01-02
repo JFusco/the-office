@@ -35,7 +35,7 @@ import { recoverCTOInput } from '../../conversations/recover-cto-input';
 import { recoverItHandoff } from '../../conversations/recover-it-handoff';
 import { DATA, ROOT } from '../config';
 import { releaseIdentity } from '../release-identity';
-import { closeOfficeImprovement } from '../../knowledge/close-office-improvement';
+import { closeOfficeImprovement, recordOfficeReferral } from '../../knowledge/close-office-improvement';
 import { assertHarnessMayMerge } from '../../delivery/readiness/merge-ceiling';
 import { runAppTrial } from '../../github/identity/app-trial/trial-route';
 import { configureTriage } from '../../triage/configure';
@@ -90,10 +90,16 @@ export async function commandRoute(req: Request, url: URL, context: ServiceConte
                 }
                 return json(await decideClosedJob(new GitHubDelivery(store, engine, coordinator.execute, coordinator.sessionBridge),
                     key, action, parsed.confirmation, () => coordinator.dependencyStores(), () => offices.fenced(), parsed.resolution));
-            case 'close-office-improvement':
-                if (url.searchParams.get('project') !== store.project.id) return json({ error: 'An exact project is required' }, 400);
-                return json(await closeOfficeImprovement(store, parsed.resolution, command, () => offices.fenced() ? null :
-                    releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: context.loadedRevision.hash })));
+            case 'record-office-referral':
+            case 'close-office-improvement': {
+                if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id)
+                    return json({ error: 'An exact project is required' }, 400);
+                const identity = () => offices.fenced() ? null :
+                    releaseIdentity({ root: ROOT, dataRoot: DATA, loadedHash: context.loadedRevision.hash });
+                return json(action === 'record-office-referral'
+                    ? await recordOfficeReferral(store, parsed.resolution, command, identity, id => offices.incidents.get(id))
+                    : await closeOfficeImprovement(store, parsed.resolution, command, identity));
+            }
             case 'restart-expired-quota-writer':
                 if (url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== store.project.id || !coordinator)
                     throw new Error('An exact GitHub project is required for a quota restart');

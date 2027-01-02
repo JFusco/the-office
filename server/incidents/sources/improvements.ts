@@ -1,3 +1,4 @@
+import { officeImprovement } from '../office-repository';
 import { workKey } from '../../../src/contracts/work';
 import { boundedEvidence } from '../bounded-evidence';
 import type { IncidentCollector } from '../observation';
@@ -10,7 +11,7 @@ import type { IncidentCollector } from '../observation';
  */
 export const improvements: IncidentCollector = ({ projectId, provider, repository, state, unsettled }) => (state.knowledge?.improvements ?? [])
     // In the Office's own project a proposal for the Office is saved under that project's ID.
-    .filter(improvement => (improvement.destination === 'office-harness' || repository.endsWith('/the-office') && improvement.destination === projectId) && improvement.status !== 'closed')
+    .filter(improvement => officeImprovement(improvement.destination, projectId, repository) && improvement.status !== 'closed')
     .map(improvement => ({
         subject: { projectId, kind: 'improvement', id: improvement.id, episode: improvement.digest, stage: improvement.status, stop: null, lastWorker: '', head: '', unsettledEffect: unsettled.workKeys.has(workKey({ projectId, kind: 'issue', id: improvement.id })) },
         cause: { source: 'improvement' as const, provider, stage: 'improvement', kind: 'office-harness', text: '', author: 'model' as const },

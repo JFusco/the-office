@@ -18,7 +18,7 @@ import { pendingIssueAssignment, previouslyAssigned } from '../github/pending-is
 import { executeGitHubWrite, reconcileGitHubWrite } from '../github/identity/write-boundary';
 import { writerSuccessor } from '../github/identity/writer-successor';
 import type { Store } from '../store/store';
-import { command } from '../workers/process';
+import { command, CommandFailure } from '../workers/process';
 import { candidateOwner } from './candidate-ownership';
 import { invalidVendorIssueOperatorIntent } from './vendor-issue-operator';
 import { scannerAuthored, issueLines, issueSource, type SourceIssue } from './scanner-issue-evidence';
@@ -111,7 +111,9 @@ export async function reconcileSourceEffects(store: Store, run: MaintenanceRun, 
             }
             if (effect.operation === 'github-issue-assign') {
                 const number = Number(effect.target.split('/').at(-1));
-                const issue = await new GitHubOperations(store, execute).issue(number);
+                const issue = await new GitHubOperations(store, execute).issue(number).catch(error => {
+                    throw readFailure(`Source assignment read-back GET repos/${store.project.repository}/issues/${number}`, error);
+                });
                 const expected = effect.expectedState as { nodeId: string; marker: string; additive?: boolean };
                 const { assignees } = effect.payload as { assignees: string[] };
                 return {
@@ -167,12 +169,69 @@ function assignedAsExpected(rows: { login: string }[], expected: string[], addit
     return additive ? expected.every(login => owners.includes(login)) : JSON.stringify(owners) === JSON.stringify([...expected].sort());
 }
 
+function readFailure(request: string, error: unknown): Error {
+    if (error instanceof CommandFailure) {
+        error.message = `${request}: ${error.message}`;
+        return error;
+    }
+    return new Error(`${request}: ${String(error)}`, { cause: error });
+}
+
+const sourceInventory = z.array(z.object({
+    number: z.number().int().positive(),
+    node_id: z.string().min(1),
+    state: z.enum(['open', 'closed']),
+    pull_request: z.object({}).nullish(),
+    user: z.object({ login: z.string().min(1), id: z.number().int().positive() }).nullable(),
+    body: z.string().nullable().default(null),
+}));
+
+/** One extra GET across the entire handoff. The caller can only select one of these two reads. */
+function handoffReads(store: Store, run: MaintenanceRun, result: MaintenanceResult, execute: typeof command) {
+    const repository = store.project.repository;
+    const reader = new GitHubOperations(store, execute);
+    let spent = false;
+    const current = () => !store.state.paused && !store.state.draining && store.state.mode === 'live' &&
+        store.project.repository === repository && store.state.maintenance?.runs.find(item => item.id === run.id) === run &&
+        run.stage === 'source-handoff' && run.status === 'working' && !run.retirement;
+    async function read<T>(path: string, get: () => Promise<T>): Promise<T> {
+        const request = `Source handoff GET repos/${repository}/${path}`;
+        for (let attempt = 1; ; attempt++) {
+            try {
+                const value = await get();
+                if (attempt > 1) {
+                    if (!current()) throw new Error('Source handoff changed during retry');
+                    result.summary += ' Retry succeeded.';
+                }
+                return value;
+            } catch (error) {
+                const context = `${request} (attempt ${attempt})`;
+                if (!spent && error instanceof CommandFailure && error.category === 'transient-read' && error.timedOut &&
+                    error.dispatched && !error.interrupted && !error.code && current()) {
+                    spent = true;
+                    result.summary = `${context}: ${error.message}. Retrying this read once.`;
+                    continue;
+                }
+                throw readFailure(context, error);
+            }
+        }
+    }
+    const inventory = 'issues?state=all&per_page=100';
+    return {
+        inventory: () => read(inventory, async () => {
+            const rows = sourceInventory.safeParse(await readRepo(store, execute, inventory, true));
+            if (!rows.success) throw new Error('Invalid GitHub issue inventory row', { cause: rows.error });
+            return rows.data;
+        }),
+        issue: (number: number) => read(`issues/${number}`, () => reader.issue(number)),
+    };
+}
+
 async function handoffIssue(store: Store, run: MaintenanceRun, finding: Finding, nodeId: string, execute: typeof command,
-    assertEvidence: (issue: SourceIssue) => Promise<void>, verifyWait: boolean): Promise<string> {
+    reads: ReturnType<typeof handoffReads>, assertEvidence: (issue: SourceIssue) => Promise<void>, verifyWait: boolean): Promise<string> {
     const number = finding.issue, key = `GH-${number}`;
-    const issueReader = new GitHubOperations(store, execute);
     const loadIssue = async () => {
-        const issue = await issueReader.issue(number);
+        const issue = await reads.issue(number);
         if (!scannerAuthored(issue)) throw new Error(`${key} does not have the trusted scanner author`);
         const lines = issueLines(issue);
         if (issue.state !== 'open' || issue.node_id !== nodeId || !lines.includes(finding.marker) || issueSource(lines) !== finding.source)
@@ -278,7 +337,8 @@ export async function sourceHandoff(store: Store, run: MaintenanceRun, assessmen
             || new Set(findings.map(finding => finding.issue)).size !== findings.length)
             throw new Error('Source review did not return a read-only disposition for each matched issue');
         await reconcileSourceEffects(store, run, execute);
-        const issues: SourceIssue[] = await readRepo(store, execute, 'issues?state=all&per_page=100', true);
+        const reads = handoffReads(store, run, result, execute);
+        const issues = await reads.inventory();
         const proposed = new Map(findings.map(finding => [finding.issue, finding]));
         const matches = new Map<string, SourceIssue>();
         for (const issue of issues) {
@@ -342,7 +402,7 @@ export async function sourceHandoff(store: Store, run: MaintenanceRun, assessmen
         const ledger: string[] = [];
         for (const { finding, issue, evidence } of bound) {
             const wait = finding.disposition === 'leave-unchanged' && evidence?.wait === 'full-observation' ? evidence.scan : null;
-            const observed = await handoffIssue(store, run, finding, issue.node_id, execute,
+            const observed = await handoffIssue(store, run, finding, issue.node_id, execute, reads,
                 fresh => assertEvidence(fresh, evidence, finding), !!wait);
             const missing = evidence?.comparison.gaps.map(gap => gap.key) ?? [];
             const note = missing.length ? ` · unresolved source evidence ${missing.join(', ')}` : '';

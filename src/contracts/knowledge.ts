@@ -314,6 +314,12 @@ export interface KnowledgeImprovement {
         at: string; repository: string; digest: string; incident: string; completion: string;
         fixRepository: string; pullRequest: number; head: string; commit: string; release: string; reason: string; previousDetail: string;
     };
+    /** Only the routing question is settled. The original maintenance checkpoint remains incomplete. */
+    officeReferral?: {
+        at: string; repository: string; digest: string; incident: string; checkpoint: string;
+        repair: string; issue: number; fixRepository: string; pullRequest: number; head: string; commit: string;
+        release: string; reason: string; previousDetail: string;
+    };
     /** Additional observations cannot change a reserved grant or its published specification. */
     corroboration?: { incident: string; evidence: LessonEvidence[] }[];
     repository?: string;
