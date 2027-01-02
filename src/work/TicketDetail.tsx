@@ -5,8 +5,9 @@ import { withoutIdentifiers } from '../office/without-identifiers';
 import { prerequisiteKeys } from './pm-queue';
 import { DependencyNotice } from './DependencyNotice';
 import { WorkSummary } from './WorkSummary';
+import { WorkLink } from './WorkLink';
 import { selectedTicketProgress } from './timeline/ticket-progress';
-import { Check, ChevronRight, ExternalLink, FileText, GitPullRequest, AlertCircle, Camera } from '../ui/icons';
+import { Check, ChevronRight, FileText, GitPullRequest, AlertCircle, Camera } from '../ui/icons';
 import {
   Button,
   Card,
@@ -14,7 +15,6 @@ import {
   Section,
   SectionTitle,
   Tag,
-  TextLink,
   cx,
   eyebrow,
   interactive,
@@ -37,16 +37,6 @@ const STEP_MARK = {
   skipped: 'border-dashed border-step-line bg-step',
   pending: 'border-step-line bg-step',
 };
-export function Link({ url, children }: { url: string; children: React.ReactNode }) {
-  return /^https:\/\//.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(url) ? (
-    <TextLink href={url} target="_blank" rel="noreferrer">
-      {children}
-      <ExternalLink size={12} />
-    </TextLink>
-  ) : (
-    <span>{children}</span>
-  );
-}
 function EvidenceCard({ e }: { e: Evidence }) {
   return (
     <Card tone="finding" className="mt-2.5">
@@ -90,7 +80,7 @@ export function TicketHeading({
     <div className={cx('flex items-center justify-between text-10 text-ticket-heading', className)} data-ticket-heading>
       <span>{ticket}</span>
       <span className="text-9">
-        <Link url={url}>{label}</Link>
+        <WorkLink url={url}>{label}</WorkLink>
       </span>
     </div>
   );
@@ -199,8 +189,8 @@ export function TicketDetail({
             />
             {job.prUrl || failedJobUrl ? (
               <div className="flex flex-wrap gap-3">
-                {job.prUrl ? <Link url={job.prUrl}>PR #{job.pr}</Link> : null}
-                {failedJobUrl ? <Link url={failedJobUrl}>Failed Quality job</Link> : null}
+                {job.prUrl ? <WorkLink url={job.prUrl}>PR #{job.pr}</WorkLink> : null}
+                {failedJobUrl ? <WorkLink url={failedJobUrl}>Failed Quality job</WorkLink> : null}
               </div>
             ) : null}
             {job.stage === 'lead-pr' && ['blocked', 'interrupted', 'watching'].includes(job.status) ? (
@@ -323,13 +313,13 @@ export function TicketDetail({
                 <>
                   <dt className="text-dl-term">Application</dt>
                   <dd className="break-all">
-                    <Link url={t.previewUrl}>Open candidate</Link>
+                    <WorkLink url={t.previewUrl}>Open candidate</WorkLink>
                   </dd>
                 </>
               ) : null}
             </dl>
             {t.prId ? (
-              <Link
+              <WorkLink
                 url={
                   (azureInventoryMatchesProject(snapshot) && snapshot.azure.prs.find((pr) => pr.id === t.prId)?.url) ||
                   t.results['draft-pr']?.evidence.find((e) => e.kind === 'pr')?.url ||
@@ -337,7 +327,7 @@ export function TicketDetail({
                 }
               >
                 <GitPullRequest size={14} /> PR {t.prId}
-              </Link>
+              </WorkLink>
             ) : null}
           </Section>
         </DrawerTopic>

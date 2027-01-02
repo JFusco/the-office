@@ -167,9 +167,12 @@ These are examples traced by hand. Other areas received static checks only.
    [evidence refusals](../../server/qa/report-evidence.ts) and
    [sign-in record requirements](../../server/qa/sign-in-wait.ts) with
    their callers. Containment alone does not prove ownership or allow access.
-2. Keep the rule for clickable URLs consistent across [Azure operations](../../src/work/AzureOperations.tsx),
-   [ticket details](../../src/work/TicketDetail.tsx) and [queue evidence](../../src/work/QueueTicketDetail.tsx).
-   Test the plain text fallback as well as supported links before sharing a component.
+2. [WorkLink](../../src/work/WorkLink.tsx) now owns the choice between
+   a link and a plain label for [Azure operations](../../src/work/AzureOperations.tsx),
+   [ticket details](../../src/work/TicketDetail.tsx) and the
+   [queue ticket PR](../../src/work/QueueTicketDetail.tsx). Keep URL selection
+   with the screen. Queue evidence also supports relative Office artifact
+   URLs and needs its own rendering. See the [decision](../journal/2027-01-01-work-links.md).
 3. Share the paginated marker lookup in [parking](../../server/delivery/parking/park.ts)
    and [closeout](../../server/delivery/closeout/closeout.ts) when that behavior changes.
    Each action retains its own guards and write.

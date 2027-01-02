@@ -29,6 +29,10 @@ fall outside the duplicate detector.
 The [QA report change](../journal/2027-01-01-qa-report-paths.md) shares one
 path check across callers. Test matching report bytes on both sides of the
 root to distinguish a path refusal from a content mismatch.
+The [Work link change](../journal/2027-01-01-work-links.md) shares one
+renderer across three screens. Compare the destinations and the plain-text
+fallback before sharing a control. The queue PR uses that renderer while
+queue evidence keeps its project-specific artifact links.
 
 ## Shared code-map refresh
 
