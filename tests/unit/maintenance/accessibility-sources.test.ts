@@ -19,7 +19,7 @@ import { coordination } from '../../../server/scheduling/coordination';
 import { saveUnblockBrief, unblockBrief } from '../../../server/knowledge/unblock-brief';
 import type { MaintenanceResult, WorkTime } from '../../../src/shared';
 import { projectOutbox } from '../../../server/conversations/outbox';
-import type { command } from '../../../server/workers/process';
+import { CommandFailure, type command } from '../../../server/workers/process';
 import { observationMarker, type ManifestRow, type ScanOrigin } from '../../../server/maintenance/source-observation';
 import { sha } from '../../../server/store/readback-evidence';
 import { reconcileSourceEffects, sourceHandoff, sourceReviewFindings } from '../../../server/maintenance/accessibility-sources';
@@ -447,6 +447,100 @@ test('triage receives only the exact actionable scanner release after Backlog re
     expect(savedState(store).maintenance?.runs[0].sourceTriageReleases).toEqual(run.sourceTriageReleases);
 });
 
+function readTimeout() {
+    const failure = new CommandFailure('gh read timed out', 'transient-read', true);
+    failure.timedOut = true;
+    return failure;
+}
+
+test.each(['issues?state=all&per_page=100', 'issues/7'])('a single timeout on %s retries only that GET and keeps the saved review', async path => {
+    const { maintenance, execute, provider, runAgent } = setup();
+    const run = maintenance.request(true);
+    await maintenance.pump(run.id);
+    const saved = structuredClone(run.steps[0]);
+    const get = execute.getMockImplementation()!;
+    const endpoint = `repos/${project.repository}/${path}`;
+    let failed = false;
+    execute.mockClear().mockImplementation(async (name, args, options) => {
+        if (!failed && args[1] === endpoint) {
+            failed = true;
+            expect(options?.readOnly).toBe(true);
+            throw readTimeout();
+        }
+        return get(name, args, options);
+    });
+    await maintenance.pump(run.id);
+    expect(run.status).toBe('completed');
+    expect(run.steps[0]).toEqual(saved);
+    expect(runAgent).toHaveBeenCalledTimes(1);
+    expect(run.steps[1].result.summary).toContain(`GET ${endpoint} (attempt 1): gh read timed out. Retrying this read once. Retry succeeded.`);
+    const calls = execute.mock.calls;
+    const index = calls.findIndex(([, args]) => args[1] === endpoint);
+    expect(calls[index + 1]).toEqual(calls[index]);
+    expect(provider.writes).toEqual(['assign', 'add-card', 'move-card']);
+});
+
+test.each(['inventory', 'exact issue', 'shared budget', 'pause', 'drain', 'cancelled', 'survivors', 'ordinary failure', 'malformed'] as const)(
+    'handoff stops on %s without dispatching a write', async scenario => {
+        const { maintenance, execute, provider, store } = setup();
+        const run = maintenance.request(true);
+        await maintenance.pump(run.id);
+        const get = execute.getMockImplementation()!;
+        let attempts = 0;
+        const inventory = 'issues?state=all&per_page=100';
+        const path = ['exact issue', 'shared budget'].includes(scenario) ? 'issues/7' : inventory;
+        execute.mockImplementation(async (name, args, options) => {
+            if (scenario === 'shared budget' && args[1]?.endsWith(inventory) && !attempts) {
+                attempts++;
+                throw readTimeout();
+            }
+            if (args[1] === `repos/${project.repository}/${path}`) {
+                attempts++;
+                if (scenario === 'pause') store.state.paused = true;
+                if (scenario === 'drain') store.state.draining = true;
+                if (scenario === 'ordinary failure') throw new Error('gh read timed out');
+                if (scenario === 'malformed') return '{}';
+                const error = readTimeout();
+                if (scenario === 'cancelled') error.interrupted = true;
+                if (scenario === 'survivors') error.code = 'surviving-subprocesses';
+                throw error;
+            }
+            return get(name, args, options);
+        });
+        await maintenance.pump(run.id);
+        expect(run.status).toBe(scenario === 'pause' ? 'interrupted' : 'blocked');
+        expect(run.error).toContain(`GET repos/${project.repository}/${path} (attempt ${['inventory', 'exact issue'].includes(scenario) ? 2 : 1})`);
+        expect(attempts).toBe(['inventory', 'exact issue', 'shared budget'].includes(scenario) ? 2 : 1);
+        expect(provider.writes).toEqual([]);
+        expect(run.steps[1].result.receipts).toEqual([]);
+    });
+
+test('an inventory retry with an unclassifiable scanner issue blocks the handoff', async () => {
+    const { maintenance, execute, issue, provider, store } = setup();
+    const run = maintenance.request();
+    await maintenance.pump(run.id);
+    const get = execute.getMockImplementation()!;
+    const endpoint = `repos/${project.repository}/issues?state=all&per_page=100`;
+    let attempts = 0;
+    execute.mockImplementation(async (name, args, options) => {
+        if (args[1] !== endpoint) return get(name, args, options);
+        if (++attempts === 1) throw readTimeout();
+        return JSON.stringify([[issue], [{ ...issue, number: 8, node_id: 'source-issue-8', state: undefined }]]);
+    });
+    await maintenance.pump(run.id);
+
+    const saved = savedState(store).maintenance!.runs[0];
+    const handoff = saved.steps[1].result;
+    expect(saved.status).toBe('blocked');
+    expect(saved.error).toBe(handoff.blocker);
+    expect(handoff.blocker).toContain(`GET ${endpoint} (attempt 2): Error: Invalid GitHub issue inventory row`);
+    expect(handoff.summary).toContain(`GET ${endpoint} (attempt 1): gh read timed out`);
+    expect(handoff.summary).not.toContain('Retry succeeded');
+    expect(attempts).toBe(2);
+    expect(handoff.receipts).toEqual([]);
+    expect(provider.writes).toEqual([]);
+});
+
 test('the checkpoint saves a read-only assessment and verifies the issue, assignee and Ready card through Effects', async () => {
     const { maintenance, store, runAgent, issue, provider, downloads } = setup();
     const run = maintenance.request(true);
@@ -522,9 +616,10 @@ test('the Effect guard checks scanner authorship on the fresh issue read', async
     expect(provider.writes).toEqual([]);
 });
 
-test.each(['open', 'closed'])('an empty assessment checks the inventory when the matching issue is %s', async state => {
-    const { maintenance, store, issue, provider, assessment } = setup();
-    issue.state = state;
+test.each(['open', 'closed', 'empty'])('an empty assessment checks the %s inventory', async state => {
+    const { maintenance, store, issue, issues, provider, assessment } = setup();
+    if (state === 'empty') issues.length = 0;
+    else issue.state = state;
     assessment.findings = [];
     const run = maintenance.request();
     await maintenance.pump(run.id);
@@ -615,9 +710,10 @@ test.each([true, false])('a prepared accessibility assignment verifies the origi
 });
 
 test('a mismatched assignment readback blocks completion and keeps the write uncertain', async () => {
-    const { maintenance, store, provider, issue } = setup({ wrongAssignee: true });
+    const { maintenance, store, provider, issue, execute } = setup({ wrongAssignee: true });
     const run = maintenance.request();
     await maintenance.pump(run.id);
+    const [review] = savedState(store).maintenance!.runs[0].steps;
     await maintenance.pump(run.id);
     expect(run.status).toBe('blocked');
     expect(run.error).toContain('Independent read-back did not verify');
@@ -629,6 +725,29 @@ test('a mismatched assignment readback blocks completion and keeps the write unc
     // The provider catches up after the failed read. Recover from the saved
     // assessment and Effect at the interrupted handoff boundary.
     issue.assignees = [{ login: 'JFusco' }, { login: 'bob' }];
+    const get = execute.getMockImplementation()!;
+    const endpoint = `repos/${project.repository}/issues/7`;
+    execute.mockClear().mockImplementation(async (name, args, options) => {
+        if (args[1] === endpoint) {
+            expect(options?.readOnly).toBe(true);
+            throw readTimeout();
+        }
+        return get(name, args, options);
+    });
+    run.steps.pop();
+    run.status = 'queued';
+    await maintenance.pump(run.id);
+    const saved = savedState(store).maintenance!.runs[0];
+    const blocker = saved.steps.at(-1)!.result.blocker;
+    expect(saved.status).toBe('blocked');
+    expect(saved.error).toBe(blocker);
+    expect(blocker).toContain(`GET ${endpoint}: gh read timed out`);
+    expect(saved.steps[0]).toEqual(review);
+    expect(store.getEffect(assignment.id)?.status).toBe('uncertain');
+    expect(execute.mock.calls.filter(([, args]) => args[1] === endpoint)).toHaveLength(1);
+    expect(provider.writes).toEqual(['assign']);
+
+    execute.mockImplementation(get);
     run.steps.pop();
     run.status = 'queued';
     await maintenance.pump(run.id);

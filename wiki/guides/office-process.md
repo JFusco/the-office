@@ -3010,8 +3010,11 @@ Morgan or Joe:
   Retirement still allows the original issue to be recorded when the proposed publication matches
   the saved send. Closure is checked in the original provider and repository so only the
   owning issue can release improvement capacity.
-- An unpublished recommendation for the Office can still ask Morgan to route a fix after
-  the Office has shipped it. An operator who has checked the regression can record coverage
+- Harper routes an unpublished Office defect to the existing Office repair intake in
+  `JFusco/the-office`. The source project keeps the recommendation and its evidence.
+  Morgan still investigates uncertain publications or conflicting evidence. The Office
+  creates no issue automatically and keeps the routing question open until verified.
+  For completed work, an operator who checked the regression can record coverage
   with `POST /api/commands?project=<id>`, action `close-office-improvement`. Supply
   `resolution` with the recommendation's `id`, source `repository`, `digest`, single
   `incident`, and `completion` (completed checkpoint ID or delivery merge SHA), plus the
@@ -3021,7 +3024,15 @@ Morgan or Joe:
   diagnosis prevent closure. The original failure and review history remain available.
   Harper confirms the follow-up on the next pass. No issue, maintenance run, lesson or
   delivery grant is created. Repeating the same evidence preserves the decision. A new
-  incident or additional evidence goes back to Morgan for review. Existing trial requirements still apply.
+  incident or additional evidence gets a separate review. Existing trial requirements still apply.
+- For a failed maintenance checkpoint, **Verify original run** can reconcile earlier
+  actions while the original checkpoint stays blocked. After a passed read-back, an
+  operator can settle just the routing question with `record-office-referral` on the
+  same endpoint. Replace `completion` with the blocked `checkpoint` ID, the `repair`
+  incident ID and the Office `issue` number. The single open recommendation must match
+  the repair and its deployed PR binding, with no automatic resume. The same release,
+  publication, evidence and ownership checks apply. The referral preserves the failed
+  checkpoint and does not replay the run.
 - The IT diagnostics a worker prompt or Ellis's chat carries are capped at a fixed character budget
   (`server/it/bounded-diagnostics.ts`). The follow-up the run is about is kept first, whether the
   run is the investigation itself or Harper's follow-up about it, then follow-ups that are not
@@ -5343,6 +5354,12 @@ A document-wide entry has an empty fragment and its registered IDs. An empty
 list omits that entry. Even if the meaning seems unchanged, a changed passage
 cannot advance the baseline. Use a contract change only when warranted by
 the comparison. Otherwise leave the issue unchanged and explain why.
+
+The source handoff names the GitHub issue inventory or exact issue GET on failure.
+A command deadline on either read allows one extra GET across the handoff while
+the same run is active. The step retains the timeout and retry outcome. A pause,
+drain, cancellation or invalid response stops recovery. The retry never repeats
+the review, an assignment or a board change.
 
 A rejected comparison records the failed condition in the source-handoff
 blocker with the issue number, cited and saved evidence IDs and a fingerprint

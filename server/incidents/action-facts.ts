@@ -7,7 +7,7 @@ import { planningAction, type PlanningOwner } from './action-planning';
 import { maintenanceAction } from './action-maintenance';
 import { DISPLAY_PROBE, DISPLAY_PROJECT, displayIncident, isDisplayRecovery, knownDisplay, type DisplayReading } from './display-check';
 import { fingerprint } from './fingerprint';
-import { OFFICE_REPOSITORY } from './office-repository';
+import { officeImprovement } from './office-repository';
 import { stoppedRecord } from './sources/stopped-record';
 import { FAILURE_WINDOW_MS } from './sources/worker-failures';
 import { repairSubject } from './subject-digest';
@@ -73,7 +73,7 @@ function finding(incident: Incident, s: IncidentSubjectRecord, store: Source, no
         const proposals = state.knowledge?.improvements?.filter(row => row.id === id) ?? [];
         const proposal = proposals[0];
         if (proposals.length !== 1 || !proposal.digest || proposal.digest !== s.episode || proposal.status !== s.stage || proposal.status === 'closed' ||
-            !(proposal.destination === 'office-harness' || project.repository === OFFICE_REPOSITORY && proposal.destination === project.id)) return unknown;
+            !officeImprovement(proposal.destination, project.id, project.repository)) return unknown;
         const pending = store.db.prepare("SELECT 1 FROM effects WHERE work_key=? AND status IN ('uncertain','dispatching') LIMIT 1");
         if (pending.get(workKey({ projectId, kind: 'issue', id }))) return readback;
         return { basis: 'proposal', harper: true };

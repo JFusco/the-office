@@ -1,13 +1,18 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { readSaved, savedText } from '../../../server/store/saved-state';
 import { commandRoute } from '../../../server/office/http/commands';
-import { closeOfficeImprovement } from '../../../server/knowledge/close-office-improvement';
+import { closeOfficeImprovement, recordOfficeReferral } from '../../../server/knowledge/close-office-improvement';
 import { proposeImprovements } from '../../../server/knowledge/propose-improvements';
 import { reconcileBlockerFollowups } from '../../../server/knowledge/blocker-followups';
 import { teamFor } from '../../../server/initiative/records';
 import { trial } from '../../../server/initiative/trial';
 import { compareCall, fakeGitHub, historyCall, pull, pullCall, SHA } from '../incidents/github-fake';
-import { job, knowledgeStore, maintenanceRun } from './knowledge-fixture';
+import { AT, observe } from '../incidents/incident-fixture';
+import { planSync } from '../../../server/incidents/plan-sync';
+import { groupCandidates } from '../../../server/incidents/candidates';
+import { improvements } from '../../../server/incidents/sources/improvements';
+import { repairSubject } from '../../../server/incidents/subject-digest';
+import { job, knowledgeStore, maintenanceResult, maintenanceRun } from './knowledge-fixture';
 
 function fixture(kind: 'job' | 'maintenance' = 'job') {
     const { store, close } = knowledgeStore();
@@ -155,18 +160,137 @@ test('cannot close a job with an altered PR link, a wrong merge or an unfinished
     delivery.mergeCommit = SHA('d');
     await expect(check()).rejects.toThrow('Original work');
     delivery.mergeCommit = input.completion;
-    store.state.messages[0].status = 'queued';
+    // A pre-existing diagnosis from before automatic routing still owns the handoff.
+    const item = store.state.knowledge!.improvements![0];
+    item.status = 'uncertain';
+    reconcileBlockerFollowups(store);
+    item.status = 'needs-input';
+    reconcileBlockerFollowups(store);
+    expect(store.state.messages[0].status).toBe('queued');
     await expect(check()).rejects.toThrow('active diagnosis');
     expect(calls).toEqual([]);
 });
 
-test('the operator command requires explicit project scope and an open fence', async () => {
+test.each(['close-office-improvement', 'record-office-referral'])('%s requires explicit project scope and an open fence', async action => {
     const { store, input } = fixture();
     const call = (query: string) => {
         const url = new URL('http://localhost/api/commands' + query);
-        const request = new Request(url, { method: 'POST', body: JSON.stringify({ action: 'close-office-improvement', resolution: input }) });
+        const request = new Request(url, { method: 'POST', body: JSON.stringify({ action, resolution: action === 'record-office-referral' ? referralFixture().request : input }) });
         return commandRoute(request, url, { store, offices: { fenced: () => true } } as never);
     };
     expect((await call(''))?.status).toBe(400);
     await expect(call('?project=' + store.project.id)).rejects.toThrow('verified release');
+});
+
+function referralFixture() {
+    const f = fixture('maintenance');
+    const { store, input, release, item } = f;
+    const run = store.state.maintenance!.runs[0];
+    const at = store.clock.now().toISOString();
+    run.steps.push({ role: 'pm', stage: 'maintenance-readback', at, result: maintenanceResult() });
+    store.state.coordination!.checkpoints[0].status = 'blocked';
+    const [incident] = planSync([], groupCandidates(improvements(observe(store))), AT).incidents;
+    const subject = repairSubject(incident.subjects[0]);
+    incident.state = 'deployed';
+    incident.repair = { issue: { number: 8, repository: 'JFusco/the-office', url: 'https://github.com/JFusco/the-office/issues/8' },
+        event: 'repair', startedAt: at, subjects: [subject] };
+    incident.fixes = [{ event: 'fix', boundAt: at, commit: input.commit, onMain: true,
+        pullRequest: { number: input.pullRequest, head: pull(3).headRefOid, merged: true },
+        bindings: [{ ...subject, disposition: 'no-route', reason: 'Routing only' }], deployed: { event: 'served', release, at } }];
+    const { completion, ...review } = input;
+    const request = { ...review, checkpoint: completion, repair: incident.id, issue: 8 };
+    const refer = (patch = {}) => recordOfficeReferral(store, { ...request, ...patch }, f.execute, () => release, () => incident);
+    return { ...f, run, incident, request, refer, item };
+}
+
+test('routes Office defects through existing repair intake, with no new Morgan lookup or source publication', () => {
+    const { store, item, followup } = fixture();
+    expect(item.detail).toContain('JFusco/the-office');
+    expect(item.repository).toBe(store.project.repository);
+    expect(store.state.messages).toHaveLength(0);
+    item.detail = 'Legacy recommendation awaiting an owning destination';
+    reconcileBlockerFollowups(store);
+    expect(item.detail).toContain('Legacy');
+    expect(followup.nextAction).toContain('JFusco/the-office');
+    expect(store.state.messages).toHaveLength(0);
+    expect(improvements(observe(store)).map(row => row.subject.id)).toEqual([item.id]);
+    expect(item.status).toBe('needs-input');
+    store.db.prepare('INSERT INTO effects VALUES(?,?,?,?)').run('write', store.project.id + ':issue:' + item.id, 'uncertain', '{}');
+    reconcileBlockerFollowups(store);
+    expect(store.state.messages).toHaveLength(1);
+    expect(store.state.messages[0].to).toBe('pm');
+});
+
+test('Morgan still receives an uncertain Office publication for diagnosis', () => {
+    const { store, item } = fixture();
+    item.status = 'uncertain';
+    item.effectIds.push('attempt');
+    item.detail = 'Recover the uncertain publication';
+    reconcileBlockerFollowups(store);
+    expect(store.state.messages).toHaveLength(1);
+    expect(store.state.messages[0].body).toContain(item.detail);
+});
+
+test('only records an exact deployed referral, leaving the failed checkpoint, trial and readback intact', async () => {
+    const { store, item, run, request, refer, followup, input, execute, release } = referralFixture();
+    const before = structuredClone([run, store.state.coordination]);
+    await expect(closeOfficeImprovement(store, input, execute, () => release)).rejects.toThrow('Original work');
+    await refer();
+    reconcileBlockerFollowups(store);
+    expect([run, store.state.coordination]).toEqual(before);
+    expect(item.status).toBe('closed');
+    expect(item.officeResolution).toBeUndefined();
+    const { id, ...proof } = request;
+    expect(item.officeReferral).toMatchObject(proof);
+    expect(followup.disposition).toBe('confirmed');
+    const saved = JSON.parse(savedText(readSaved(store.db))!);
+    expect(saved.knowledge.improvements[0].officeReferral).toEqual(item.officeReferral);
+    expect(trial(store, teamFor(store)).ready).toBe(false);
+    expect(store.db.prepare('SELECT count(*) AS n FROM effects').get()).toEqual({ n: 0 });
+    await expect(refer()).rejects.toThrow('unchanged Office');
+    const repeat = (detail: string) => proposeImprovements(store, { kind: 'maintenance', id: run.id },
+        [{ ...item, destination: 'office', evidenceIds: ['proof'] }], { proof: { ...item.evidence[0], detail } });
+    repeat(item.evidence[0].detail);
+    expect(store.state.knowledge!.improvements).toHaveLength(1);
+    repeat('New proof');
+    expect(store.state.knowledge!.improvements![1]).toMatchObject({ status: 'needs-input', destination: 'office-harness' });
+    expect(item.id).toBe(id);
+});
+
+test.each(['ahead', 'diverged'])('checks a later serving release against the deployed fix (%s)', async status => {
+    const { incident, item, refer, release, request, answers, calls } = referralFixture();
+    incident.fixes![0].deployed!.release = { ...release, commit: SHA('c'), operation: 'earlier' };
+    const comparison = historyCall(request.commit, release.commit);
+    answers[comparison] = { status };
+
+    if (status === 'ahead') {
+        await refer();
+        expect(item.officeReferral?.release).toBe(release.commit);
+    } else {
+        await expect(refer()).rejects.toThrow('present in the serving release');
+        expect(item.status).toBe('needs-input');
+        expect(item.officeReferral).toBeUndefined();
+    }
+    expect(calls.at(-1)).toBe(comparison);
+});
+
+test('refuses stale, unresolved or unbound referrals, including changes during the GitHub check', async () => {
+    const { refer, run, incident, item, calls } = referralFixture();
+    await expect(refer({ issue: 9 })).rejects.toThrow('Original work');
+    await expect(refer({ checkpoint: crypto.randomUUID() })).rejects.toThrow('Original work');
+    run.status = 'blocked';
+    await expect(refer()).rejects.toThrow('Original work');
+    run.status = 'reconciled';
+    incident.state = 'shipped';
+    await expect(refer()).rejects.toThrow('Original work');
+    incident.state = 'deployed';
+    incident.subjects[0].episodeCount++;
+    await expect(refer()).rejects.toThrow('Original work');
+    incident.subjects[0].episodeCount--;
+    expect(calls).toHaveLength(0);
+    const pending = refer();
+    incident.fixes![0].bindings[0].digest = 'different';
+    await expect(pending).rejects.toThrow('Original work');
+    expect(item.status).toBe('needs-input');
+    expect(item.officeReferral).toBeUndefined();
 });

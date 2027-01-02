@@ -26,6 +26,7 @@ test('in the Office\'s own project a proposal saved under that project\'s ID is 
     const s = store();
     s.state.knowledge = { improvements: [{ id: 'imp-1', destination: s.project.id, status: 'open', cause: 'c', digest: 'd' }] } as any;
     expect(improvements(observe(s))).toEqual([]);
+    expect(improvements({ ...observe(s), repository: 'another/the-office' })).toEqual([]);
     expect(improvements({ ...observe(s), repository: 'JFusco/the-office' }).map(f => f.subject.id)).toEqual(['imp-1']);
 });
 

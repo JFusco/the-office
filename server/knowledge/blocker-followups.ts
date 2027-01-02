@@ -4,6 +4,8 @@ import { RETROSPECTIVE_RETRY, RETROSPECTIVE_RETRY_LOST, RETROSPECTIVE_RESOLUTION
 import { vendorReadbackAction, vendorReadbackInvestigation, vendorReadbackInvestigationAlias, requiresVendorReadback } from '../maintenance/vendor-readback-action';
 import { vendorReadbackDetail } from '../../src/contracts/vendor-review-readback';
 import { vendorReadbackConversationHistory } from '../conversations/vendor-readback-history';
+import { improvementDigest, unpublished } from './propose-improvements';
+import { OFFICE_REPAIR_ROUTE } from '../incidents/office-repository';
 import { freezeReads } from '../incidents/repair/freeze-reads';
 import { investigatesLimitRefusal, PROVIDER_RECOVERED } from '../it/investigations/provider-limit-resolution';
 import { FOLLOW_UP_SOURCE, investigatesFollowUp } from '../it/investigations/follow-up-source-resolution';
@@ -195,15 +197,21 @@ export function reconcileBlockerFollowups(store: Store): void {
         if (item.disposition === 'needs-input' && knowledge.enabled) handoff(store, item, evidence, due(item));
     }
     for (const improvement of knowledge.improvements || []) {
-        const resolution = improvement.officeResolution;
+        const resolution = improvement.officeResolution ?? improvement.officeReferral;
         if (improvement.status === 'closed' && resolution && resolution.digest === improvement.digest && !improvement.corroboration?.length) {
             observe({ kind: 'orchestration', id: improvement.id }, '', improvement.detail, 'confirmed', resolution,
                 { improvementId: improvement.id }, false, 'resolved');
             continue;
         }
         if (!['needs-input', 'uncertain'].includes(improvement.status)) continue;
-        const item = observe({ kind: 'orchestration', id: improvement.id }, improvement.providerId || '', improvement.detail, 'needs-input', { digest: improvement.digest, effects: improvement.effectIds, status: improvement.status }, { owner: 'Morgan', improvementId: improvement.id });
-        if (knowledge.enabled) handoff(store, item, evidence, due(item));
+        // The existing incident collector owns routing. Preserve old evidence and any diagnosis in progress.
+        const routed = improvement.origin === 'work' && improvement.destination === 'office-harness' &&
+            improvement.status === 'needs-input' && improvement.repository === store.project.repository &&
+            !improvement.corroboration?.length && improvement.digest === improvementDigest(improvement) &&
+            unpublished(store, improvement);
+        const item = observe({ kind: 'orchestration', id: improvement.id }, improvement.providerId || '', improvement.detail, 'needs-input', { digest: improvement.digest, effects: improvement.effectIds, status: improvement.status }, { owner: 'Morgan', improvementId: improvement.id },
+            true, undefined, routed ? OFFICE_REPAIR_ROUTE : undefined);
+        if (knowledge.enabled && !routed) handoff(store, item, evidence, due(item));
     }
     for (const item of records) if (!observed.has(item.id)) {
         // Losing a record is not resolution. Preserve its earlier proof as history.
